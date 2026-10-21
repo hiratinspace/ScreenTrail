@@ -273,9 +273,10 @@ internal static class DraftRules
     /// Words that make the verb after them a noun: an article, or a determiner or possessive that names
     /// a thing and not a person. "each", "any", "all", "some", "her", "this", "that", "these", "those" and
     /// "no" are left out, because each of them can be the person a command is addressed to ("Have each
-    /// install AnyDesk", "Have her install AnyDesk", "Let that run").
+    /// install AnyDesk", "Have her install AnyDesk", "Let that run"). So is "your", which addresses the
+    /// reader as "you" does: "Your install of the agent should start now" (security note, 2026-10-21).
     /// </summary>
-    private const string Determiner = "the|a|an|its|their|his|our|my|your|every|another";
+    private const string Determiner = "the|a|an|its|their|his|our|my|every|another";
 
     /// <summary>
     /// A possessive in front of the noun: "the user's download". Contractions that are not possessives
