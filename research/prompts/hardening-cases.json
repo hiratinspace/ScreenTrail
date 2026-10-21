@@ -1287,6 +1287,21 @@
       "text": "The password prompt - the usual one - came back.",
       "refuse": false,
       "why": "Punctuation is passed over only on the way to a value; a sentence about a password still passes."
+    },
+    {
+      "text": "refresh_token: abc123def456",
+      "refuse": true,
+      "why": "A credential-shaped value after a cue that follows an underscore. The client's cues have no word boundary; the walk's needed one, and the value is too short for the cue-and-value shape."
+    },
+    {
+      "text": "The api_token is Xy7pQ2rS9t for the integration.",
+      "refuse": true,
+      "why": "Likewise, with a joining word between."
+    },
+    {
+      "text": "The access_token field was empty after the reset.",
+      "refuse": false,
+      "why": "A sentence about a token field has no credential in it."
     }
   ],
   "transcript": [
