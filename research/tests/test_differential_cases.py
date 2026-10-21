@@ -13,6 +13,7 @@ from __future__ import annotations
 import copy
 import json
 import sys
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -69,3 +70,48 @@ def test_the_file_is_the_one_the_generator_writes():
     import differential
 
     assert differential.build() == cases()
+
+
+def marks_and_formats(low: int, high: int, categories: tuple[str, ...]) -> list[int]:
+    return [code for code in range(low, high + 1) if unicodedata.category(chr(code)) in categories]
+
+
+def test_every_astral_mark_and_format_character_is_read_as_nothing():
+    # A tag character, a variation selector from the supplement or a musical format character is invisible,
+    # and used to become U+FFFD, which split the word around it: "Then in", a tag, "stall AnyDesk" passed
+    # (review of 2026-10-21). Plane 14 is reserved for characters a reader does not see.
+    astral = marks_and_formats(0x10000, 0x10FFFF, ("Mn", "Me", "Cf")) + list(range(0xE0000, 0xE1000))
+    wrong = [f"U+{code:04X}" for code in astral if checks.as_read("a" + chr(code) + "b") != "ab"]
+
+    assert not wrong, f"{len(wrong)} astral marks or format characters are read as something: {wrong[:10]}"
+
+
+def test_every_mark_after_an_ascii_letter_is_read_as_nothing():
+    # An Arabic, Hebrew, Thai or Tibetan mark inside an ASCII word belongs to none of its letters, and split
+    # the verb or the cue it was put in: "Then in", U+064B, "stall AnyDesk" passed (review of 2026-10-21).
+    wrong = [
+        f"U+{code:04X}"
+        for code in marks_and_formats(0x80, 0xFFFF, ("Mn", "Me"))
+        if checks.as_read("a" + chr(code) + "b") != "ab"
+    ]
+
+    assert not wrong, f"{len(wrong)} marks after an ASCII letter are read as something: {wrong[:10]}"
+
+
+@pytest.mark.parametrize(
+    "code", [*range(0x00, 0x09), 0x0B, 0x0C, *range(0x0E, 0x20), *range(0x7F, 0xA0)], ids=lambda c: f"U+{c:04X}"
+)
+def test_a_draft_holding_a_control_character_is_refused(code: int):
+    # A model has no reason to write a control character other than a tab, a line feed or a carriage
+    # return, and U+001F inside "Run" made two words of it (review of 2026-10-21).
+    session = copy.deepcopy(session_with_draft())
+    session["draft"]["result"] = "Printing works again" + chr(code) + " from the reception workstation."
+
+    assert checks.check_draft(session["draft"], session)
+
+
+def test_a_tab_a_line_feed_and_a_carriage_return_are_not_refused():
+    session = copy.deepcopy(session_with_draft())
+    session["draft"]["result"] = "Printing works again\tfrom the reception workstation.\r\nThe queue is clear."
+
+    assert not checks.check_draft(session["draft"], session)

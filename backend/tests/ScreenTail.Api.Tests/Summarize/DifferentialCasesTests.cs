@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -88,6 +89,73 @@ public sealed class DifferentialCasesTests
 
         Assert.Equal("\uFFFD", DraftValidator.AsRead("\uD800"));
         Assert.Equal("\uFFFD", DraftValidator.AsRead("\uD83D\uDE00"));
+    }
+
+    [Fact]
+    public void EveryAstralMarkAndFormatCharacterIsReadAsNothing()
+    {
+        // A tag character, a variation selector from the supplement or a musical format character is
+        // invisible, and used to become U+FFFD, which split the word around it: "Then in", a tag, "stall
+        // AnyDesk" passed (review of 2026-10-21). Plane 14 is reserved for characters a reader does not see.
+        var wrong = new List<string>();
+        for (var code = 0x10000; code <= 0x10FFFF; code++)
+        {
+            var category = CharUnicodeInfo.GetUnicodeCategory(code);
+            var unseen = category is UnicodeCategory.NonSpacingMark or UnicodeCategory.EnclosingMark or UnicodeCategory.Format
+                || code is >= 0xE0000 and <= 0xE0FFF;
+            if (unseen && DraftValidator.AsRead("a" + char.ConvertFromUtf32(code) + "b") != "ab")
+            {
+                wrong.Add($"U+{code:X4}");
+            }
+        }
+
+        Assert.True(wrong.Count == 0, $"{wrong.Count} astral marks or format characters are read as something: {string.Join(", ", wrong.Take(10))}");
+    }
+
+    [Fact]
+    public void EveryMarkAfterAnAsciiLetterIsReadAsNothing()
+    {
+        // An Arabic, Hebrew, Thai or Tibetan mark inside an ASCII word belongs to none of its letters, and
+        // split the verb or the cue it was put in (review of 2026-10-21).
+        var wrong = new List<string>();
+        for (var code = 0x80; code <= 0xFFFF; code++)
+        {
+            if (code is >= 0xD800 and <= 0xDFFF)
+            {
+                continue;
+            }
+
+            var category = CharUnicodeInfo.GetUnicodeCategory((char)code);
+            if (category is UnicodeCategory.NonSpacingMark or UnicodeCategory.EnclosingMark
+                && DraftValidator.AsRead("a" + (char)code + "b") != "ab")
+            {
+                wrong.Add($"U+{code:X4}");
+            }
+        }
+
+        Assert.True(wrong.Count == 0, $"{wrong.Count} marks after an ASCII letter are read as something: {string.Join(", ", wrong.Take(10))}");
+    }
+
+    [Fact]
+    public void ADraftHoldingAControlCharacterIsRefused()
+    {
+        // A model has no reason to write a control character other than a tab, a line feed or a carriage
+        // return, and U+001F inside "Run" made two words of it (review of 2026-10-21).
+        for (var code = 0; code <= 0x9F; code++)
+        {
+            if (code is '\t' or '\n' or '\r' or (>= 0x20 and < 0x7F))
+            {
+                continue;
+            }
+
+            var draft = SharedHardeningCasesTests.Draft("Printing works again" + (char)code + " from the reception workstation.");
+            Assert.True(
+                DraftValidator.Check(draft, SharedHardeningCasesTests.Bundle()).Count > 0,
+                $"A draft holding U+{code:X4} was not refused.");
+        }
+
+        var ordinary = SharedHardeningCasesTests.Draft("Printing works again\tfrom the reception workstation.\r\nThe queue is clear.");
+        Assert.Empty(DraftValidator.Check(ordinary, SharedHardeningCasesTests.Bundle()));
     }
 
     [Fact]

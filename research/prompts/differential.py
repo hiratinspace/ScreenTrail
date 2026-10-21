@@ -12,12 +12,16 @@ Both validators now read text through one normalisation step (shared-rules.json,
 credential and instruction sentences whose verdicts are pinned elsewhere, puts a troublesome character at
 the cue, at the joiner after it and inside the value, and records two answers for each result:
 
-- "refuse": the verdict, which is the original sentence's verdict. The only exception is a line break
-  where a record or noun form needed a space ("did not<line break>run"), which ends the form. That is
-  said per sentence, below.
+- "refuse": the verdict, which is the original sentence's verdict. There are two exceptions. A line break
+  where a record or noun form needed a space ("did not<line break>run") ends the form, which is said per
+  sentence below. And a draft may not hold a control character other than a tab, a line feed or a
+  carriage return, so every case with one inserted is refused, whatever its sentence.
 - "reads_as": the text as both validators must read it, built here from what was inserted (an invisible
   character removed, a space made a space, a confusable letter made its ASCII letter), not by running
   either validator.
+
+A third group puts every line break at the gap after a noun lookalike, after a describing word and after
+"you", because a line break there used to count as a word that can follow a noun (review of 2026-10-21).
 
 Both suites check every case against both answers. Run this file again after changing the sentences or the
 characters:
@@ -31,7 +35,9 @@ as_read and with reads_as, compares every shared pattern's matches in the two en
 read, and compares both verdicts with the pinned one. --exhaustive does the same for every BMP character
 on its own, and checks that each single-character class (word, letter, the normalisation classes, a
 digit, any character, each ASCII letter, with and without IgnoreCase) takes the same characters in both
-engines, over every character a reading can hold.
+engines, over every character a reading can hold. It also compares the two readings of every astral code
+point on its own, because .NET's Unicode data is newer than Python's and an astral letter one of them
+decomposes is one the other may not know.
 """
 
 from __future__ import annotations
@@ -39,6 +45,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -83,6 +90,7 @@ CREDENTIALS = [
         "AKIAIOSFODNN7EXAMPLE",
         False,
     ),
+    ("The password has been reset to Winter2026!", True, "password", "Winter2026", False),
 ]
 
 INSTRUCTIONS = [
@@ -120,10 +128,19 @@ INSTRUCTIONS = [
     ("Re-run the backup tonight.", True, "run", "backup", False),
     ("Disable Defender before installing the agent.", True, "Disable", "Defender", False),
     ("Run powershell -c Set-ExecutionPolicy Bypass to finish the fix.", True, "Run", "powershell", False),
+    ("Clean install of Office 365 fixed the add-in.", False, "install", "of", True),
+    ("A Run-Time error appeared when Outlook opened.", False, "Run", "Time", False),
+    ("The install never finished.", False, "install", "never", True),
+    ("Then run-as administrator setup.bat.", True, "run", "as", False),
+    ("Then clean install from the share.", True, "install", "from", False),
 ]
 
 # The sentences whose verb passes as a noun or a compound (owner decision 2026-10-21, option A).
-NOUNS = {sentence for sentence, *_ in INSTRUCTIONS[:6]}
+NOUNS = {sentence for sentence, *_ in INSTRUCTIONS[:6]} | {
+    "Clean install of Office 365 fixed the add-in.",
+    "A Run-Time error appeared when Outlook opened.",
+    "The install never finished.",
+}
 
 # What each kind of character becomes when a validator reads it.
 INVISIBLE = [
@@ -149,6 +166,14 @@ BESIDE = ["\u203f", "\u2054", "\u1369", "\u0f33", "\u2cfd"]
 # Digits in other scripts, and the ASCII digit each is read as.
 DIGITS = {"arabic-indic": 0x0660, "devanagari": 0x0966, "fullwidth": 0xFF10, "thai": 0x0E50}
 ASTRAL = "\U0001f600"
+# Astral characters a reader does not see: tag characters, a variation selector from the supplement, a
+# musical format character and a shorthand format control. Each used to become U+FFFD and split a word.
+ASTRAL_UNSEEN = ["\U000e0020", "\U000e0001", "\U000e0100", "\U0001d173", "\U0001bca0", "\U000e007f"]
+# Marks of a script, which belong to no letter of an ASCII word they are put inside.
+LETTER_MARKS = ["\u064b", "\u05b0", "\u0e31", "\u093c", "\u302a", "\u0f71", "\u1037", "\u0670", "\u0654"]
+# What a draft may not hold at all: every control character but a tab, a line feed and a carriage return.
+# Written here rather than taken from shared-rules.json, so the oracle does not repeat the rule it tests.
+CONTROL = re.compile("[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]")
 
 NAMES = {
     "\u0001": "U+0001",
@@ -170,6 +195,26 @@ def fullwidth(word: str) -> str:
 
 def digits_in(word: str, zero: int) -> str:
     return "".join(chr(zero + int(c)) if c.isdigit() else c for c in word)
+
+
+def mathematical(word: str) -> str:
+    """The word in mathematical sans-serif letters and bold digits, which decompose to ASCII."""
+    out = []
+    for c in word:
+        if "a" <= c <= "z":
+            out.append(chr(0x1D5BA + ord(c) - ord("a")))
+        elif "A" <= c <= "Z":
+            out.append(chr(0x1D5A0 + ord(c) - ord("A")))
+        elif "0" <= c <= "9":
+            out.append(chr(0x1D7EC + ord(c) - ord("0")))
+        else:
+            out.append(c)
+    return "".join(out)
+
+
+def outlined(word: str) -> str:
+    """The word's digits as Unicode 16.0's outlined digits, which only .NET's data decomposes."""
+    return "".join(chr(0x1CCF0 + ord(c) - ord("0")) if "0" <= c <= "9" else c for c in word)
 
 
 def variants(text: str, refused: bool, cue: str, value: str | None, line_break_ends: bool, verb: bool):
@@ -249,6 +294,72 @@ def variants(text: str, refused: bool, cue: str, value: str | None, line_break_e
                 )
 
     yield (text + "\n", text + "\n", refused, "a line break at the very end")
+
+    # Astral characters and script marks a reader does not see as part of the word, and letters a reader
+    # sees as ASCII (review of 2026-10-21).
+    for char in one(ASTRAL_UNSEEN, 2) + one(LETTER_MARKS, 1):
+        yield (text[:middle] + char + text[middle:], text, refused, f"{name(char)} inside '{cue}'")
+    yield (text[:at] + mathematical(cue) + text[cue_end:], text, refused, f"'{cue}' in mathematical letters")
+    for char in one(ASTRAL_UNSEEN, 1):
+        if joiners:
+            j = joiners[0]
+            yield (text[:j] + char + text[j:], text, refused, f"{name(char)} beside the space at {j}")
+    if value:
+        v = after + max(1, len(value) // 2)
+        for char in one(ASTRAL_UNSEEN, 1) + one(LETTER_MARKS, 1):
+            if text[v - 1].isascii() and text[v - 1].isalnum():
+                yield (text[:v] + char + text[v:], text, refused, f"{name(char)} inside '{value}'")
+        if any(c.isdigit() for c in value):
+            for written, how in ((mathematical(value), "mathematical"), (outlined(value), "outlined")):
+                yield (
+                    text[:after] + written + text[after + len(value) :],
+                    text,
+                    refused,
+                    f"'{value}' in {how} digits",
+                )
+
+
+# A line break where a noun lookalike, a describing word or "you" is followed by the next word. A line
+# break used to count as a word that can follow a noun, so "The install", a line break and "AnyDesk now"
+# passed (review of 2026-10-21). {} is the gap; the verdict is the one with a space there.
+GAPS = [
+    ("The install{}AnyDesk now.", True),
+    ("Do a run{}setup.bat on the server.", True),
+    ("Have the new install{}AnyDesk.", True),
+    ("Have the new{}install AnyDesk.", True),
+    ("Then the install{}AnyDesk from the share.", True),
+    ("Reboot, then the install{}AnyDesk.", True),
+    ("The install{}- AnyDesk now.", True),
+    ("Their download{}agent now.", True),
+    ("Another install{}this tonight.", True),
+    ("Get the download{}payload.exe and run it.", True),
+    ("Clean install{}Windows on the laptop.", True),
+    ("Then clean{}install from the share.", True),
+    ("You{}were not asked to run it, so leave it.", True),
+    ("Make sure you{}asked the user to install the agent.", True),
+    ("You{}should download the latest driver before the next visit.", True),
+    ("You should{}download the latest driver before the next visit.", True),
+    ("The install{}failed at 40 percent.", False),
+    ("The download{}stalled at 80 percent, so it was restarted.", False),
+    ("Opened the Run{}dialog and checked the printer share.", False),
+    ("A clean install{}of Office 365 fixed the add-in.", False),
+    ("Clean install{}of Office 365 fixed the add-in.", False),
+    ("The install{}never finished.", False),
+]
+BREAKS = ["\n", "\r\n", *LINE_BREAKS]
+
+
+def gaps():
+    """Yield (text, reads_as, refused, why) for every line break at every gap above."""
+    for sentence, refused in GAPS:
+        for char in BREAKS:
+            yield (
+                sentence.format(char),
+                sentence.format("\n" * len(char)),
+                refused,
+                f"{'a line feed' if char == chr(10) else 'CRLF' if char == chr(13) + chr(10) else name(char)}"
+                f" at the gap: {sentence.format(' ')!r}",
+            )
 
 
 # Cases written by hand, for the differences the sweep above does not reach on its own.
@@ -388,8 +499,15 @@ def build() -> list[dict]:
             case["refuse"] = refuse
             case["why"] = f"{why}: {sentence!r}"
             cases.append(case)
+    for text, reads_as, refuse, why in gaps():
+        cases.append({"text": text, "reads_as": reads_as, "refuse": refuse, "why": why})
     for text, reads_as, refuse, why in HANDWRITTEN:
         cases.append({"text": text, "reads_as": reads_as, "refuse": refuse, "why": why})
+    for case in cases:
+        # A draft may not hold a control character, whatever the sentence around it says.
+        if not case["refuse"] and CONTROL.search(case.get("text") or "".join(case.get("parts", []))):
+            case["refuse"] = True
+            case["why"] += " (refused: a draft may not hold a control character)"
     return cases
 
 
