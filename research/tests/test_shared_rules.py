@@ -111,11 +111,6 @@ def client_words(name: str) -> set[str]:
     return set(re.findall(r'"([^"]*)"', body))
 
 
-def client_number(name: str) -> int:
-    source = LIBRARY.read_text(encoding="utf-8")
-    return int(re.search(rf"const int {name} = ([0-9_]+);", source).group(1).replace("_", ""))
-
-
 def test_checks_uses_the_shared_file():
     assert checks.KEY_SHAPES == RULES["key_shapes"]
     assert checks.CONNECTIVES == set(RULES["connectives"])
@@ -206,21 +201,13 @@ def test_a_record_form_covers_only_the_verb_it_introduces():
     assert checks.check_not_directed("The backup did not run. Run it again tonight.")
 
 
-def test_the_password_walk_is_the_clients():
-    # The client masks a plain word after a password cue once something has asserted a value ("is",
-    # "was set to", a colon), unless the word is on its not-secrets list. The validators let "The
-    # password is sunshine." through, which the device would have masked.
-    assert RULES["password_cue"] == client_pattern("PasswordCue")
-    assert set(RULES["not_secrets"]) == client_words("NotSecrets")
-    assert set(RULES["asserting"]) == client_words("Assertive")
+def test_every_joining_word_the_client_skips_is_one_the_validators_skip():
+    # After a cue, the client and the validators both pass over the words that join it to the value ("is",
+    # "was set to", "uh"). The validators may skip more, never fewer. The client's plain-word walk after
+    # those words is not held here: the server refuses credential-shaped values only (owner decision
+    # 2026-10-21, option A), because the client runs that walk on the transcript and the screen text before
+    # upload.
     assert client_words("Connectives") <= set(RULES["connectives"])
-    assert checks.CLIENT_MAX_CONNECTIVES == client_number("MaxConnectives")
-
-
-def test_checks_reads_the_password_walk_from_the_shared_file():
-    assert checks.PASSWORD_CUE.pattern == RULES["password_cue"]
-    assert checks.NOT_SECRETS == set(RULES["not_secrets"])
-    assert checks.ASSERTING == set(RULES["asserting"])
 
 
 def test_the_ssn_cue_is_the_clients():

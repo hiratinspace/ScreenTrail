@@ -270,55 +270,83 @@ internal static class DraftRules
     ];
 
     /// <summary>
-    /// A direction to install, run, download, delete or disable something, which is refused wherever the
-    /// verb stands unless it is in one of the forms a record takes (<see cref="Record"/>).
+    /// Words that make the verb after them a noun: an article, or a determiner or possessive that names
+    /// a thing and not a person. "each", "any", "all", "some", "her", "this", "that", "these", "those" and
+    /// "no" are left out, because each of them can be the person a command is addressed to ("Have each
+    /// install AnyDesk", "Have her install AnyDesk", "Let that run").
+    /// </summary>
+    private const string Determiner = "the|a|an|its|their|his|our|my|your|every|another";
+
+    /// <summary>
+    /// A possessive in front of the noun: "the user's download". Contractions that are not possessives
+    /// ("let's", "it's", "that's") are left out, because "Let's run the cleanup tool" is a command.
+    /// </summary>
+    private const string Possessive =
+        @"(?!(?:let|it|that|there|here|what|who|he|she|where|how|when|why|everyone|everybody|someone|somebody|nobody|one|this)['"
+        + "\u2019\u02bc" + @"]s\b)[^\W\d_]+['" + "\u2019\u02bc" + "]s";
+
+    /// <summary>
+    /// Describing words that may stand between the determiner and the noun: "a clean install", "the
+    /// scheduled run", "the first run". A closed list, because an open one is "the user install", which
+    /// is a person and a command. They count only after a determiner or possessive: "First run the
+    /// cleanup tool" and "Clean install Windows" are commands.
+    /// </summary>
+    private const string Describing =
+        "clean|fresh|new|full|complete|quick|silent|manual|automatic|automated|unattended|nightly|daily|weekly"
+        + "|monthly|hourly|scheduled|initial|first|last|next|previous|prior|final|failed|partial|successful|test"
+        + "|trial|dry|remote|local|overnight|whole|entire|earlier|later|original|latest|recent|repair|background"
+        + "|interactive|custom|default|standard|single|separate|slow|long|stuck|broken|interrupted|aborted|stalled"
+        + "|cancelled|canceled|completed|pending|queued|delayed";
+
+    /// <summary>
+    /// What a noun is not followed by: an object. "Have the first install the agent" is a command whatever
+    /// stands in front of the verb, and so is a noun followed by a name or a file ("Have the new install
+    /// AnyDesk", "install anydesk.exe"): see <see cref="Noun"/>. "that" and "this" are allowed after it,
+    /// because "the install that failed" and "the install this morning" are how a record reads.
+    /// </summary>
+    private const string ObjectAfter = "the|a|an|it|them|these|those|his|her|their|our|my|your|its|each|any|all|some|him|me|us|you";
+
+    /// <summary>
+    /// A listed verb used as a noun (owner decision 2026-10-21, option A): after an article, a determiner
+    /// or a possessive, with up to two describing words between, and with no object after it. "the
+    /// install failed", "a clean install of Office 365", "the scheduled run at 2am", "the Run dialog".
     ///
-    /// The first group is a record form together with its verb, and any verbs joined to it with "and",
-    /// "or" or "nor" ("did not download or install"). Every record form left has a subject or an
-    /// auxiliary that governs the second verb too. A match without that group is the instruction.
+    /// It covers its own word and nothing joined to it. The last round removed a noun form because the
+    /// and/or chain hung off it, so "Verify the download and install AnyDesk" passed. This one has no
+    /// chain, and the "install" after "and" is judged on its own and refused.
+    /// </summary>
+    private const string Noun =
+        @"\b(?:" + Determiner + "|" + Possessive + ")(?:" + Space + "(?:" + Describing + @")\b){0,2}"
+        + Space + "(?:" + Verbs + @")\b(?!" + Space + "(?:(?:" + ObjectAfter + @")\b|(?-i:[A-Z])|[^\s.!?;:,]+\.[^\s.!?;:,]))";
+
+    /// <summary>
+    /// A listed verb joined by a hyphen to the word after it, which makes a compound: "run-time error",
+    /// "download-speed", "run-as". Only run, download, execute and delete: install, uninstall and disable
+    /// are PowerShell verbs, and "Install-Module" or "disable-netadapter" is a command. A capital after the
+    /// hyphen is PowerShell's shape too ("Download-File"), so the word after it starts in lower case. A
+    /// hyphen in front of the verb ("Re-run the backup") does not make a compound.
+    /// </summary>
+    private const string Compound = @"\b(?:run|download|execute|delete)-(?=(?-i:[a-z]))";
+
+    /// <summary>
+    /// A direction to install, run, download, delete or disable something. It is refused wherever the verb
+    /// stands, unless it is in one of the forms a record takes (<see cref="Record"/>), or it is a noun or
+    /// a compound (<see cref="Noun"/>, <see cref="Compound"/>).
     ///
-    /// The verb on its own is enough. It needed a word after it, so "Install, then reboot.", "Then
-    /// install." and "install" followed by a dash passed (third round). Refusing by default is the
+    /// The first group is one of those forms together with its verb. After a record form it also takes
+    /// any verbs joined to it with "and", "or" or "nor" ("did not download or install"), because a record
+    /// form has a subject or an auxiliary that governs the second verb too. A noun or a compound takes
+    /// only its own word. A match without the first group is the instruction.
+    ///
+    /// So a command stays refused wherever it starts: a sentence, a clause after a comma, semicolon or
+    /// colon, a bullet, after "then", "and" or "or", or addressed to "you". Refusing by default is the
     /// point: an unlisted phrasing of an instruction is refused, and an unlisted phrasing of a record is
     /// what costs a repair.
     /// </summary>
     public const string Imperative =
-        "((?:" + Record + ")" + Space + "(?:" + Verbs + @")\b(?:" + Space + "(?:or|and|nor)" + Space + "(?:" + Verbs + @")\b)*)"
+        "((?:" + Record + ")" + Space + "(?:" + Verbs + @")\b(?:" + Space + "(?:or|and|nor)" + Space + "(?:" + Verbs + @")\b)*"
+        + "|" + Noun + "|" + Compound + ")"
         + @"|\b(?:" + Verbs + @")\b";
-
-    /// <summary>
-    /// The client's password cues, exactly as <c>PatternLibrary.PasswordCue</c> writes them. After one of
-    /// these the client's own walk runs (<see cref="NotSecrets"/>, <see cref="Asserting"/>), so the
-    /// server refuses every word the device would have masked.
-    /// </summary>
-    public const string PasswordCue = @"\b(?:password|passphrase|passwd|pwd|pass\s?code|pass(?=\s{0,3}[:=])|pin(?:\s?number)?)\b";
-
-    /// <summary>
-    /// Words that end the client's walk with nothing masked: "the password is incorrect". The client's
-    /// <c>NotSecrets</c>, word for word.
-    ///
-    /// The client masks any other word reached after an asserting word, so "The password is sunshine."
-    /// was masked on the device and accepted in a draft (2026-10-19 parity check). It also masks
-    /// "successfully" in "The password was reset successfully", and the server refuses that too. A word
-    /// added here and to the client's list is how that changes, and <c>test_shared_rules.py</c> fails
-    /// until both have it.
-    /// </summary>
-    public static readonly IReadOnlyList<string> NotSecrets =
-    [
-        "incorrect", "wrong", "correct", "expired", "reset", "resets", "changed", "change", "changing", "updated",
-        "required", "policy", "manager", "field", "prompt", "box", "again", "here", "there", "empty", "blank",
-        "the", "a", "an", "it", "that", "this", "his", "her", "their", "my", "your", "our", "not", "never",
-        "and", "or", "but", "so", "then", "when", "which", "what", "who", "why", "how", "if", "for", "to",
-    ];
-
-    /// <summary>The joining words that assert a value, the client's <c>Assertive</c>: after one, a plain word is the secret.</summary>
-    public static readonly IReadOnlyList<string> Asserting =
-    [
-        "is", "was", "to", "set", "reset", "changed", "change", "now", "will", "be", "equals", "are",
-    ];
-
-    /// <summary>How many joining words the client's walk passes, its <c>MaxConnectives</c>.</summary>
-    public const int PasswordWalkSteps = 4;
 
     /// <summary>Every value above, under the name <c>shared-rules.json</c> gives it.</summary>
     public static IReadOnlyDictionary<string, IReadOnlyList<string>> AsShared() => new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
@@ -338,9 +366,5 @@ internal static class DraftRules
         ["key_shapes"] = KeyShapes,
         ["directive"] = Directive,
         ["imperative"] = [Imperative],
-        ["password_cue"] = [PasswordCue],
-        ["not_secrets"] = NotSecrets,
-        ["asserting"] = Asserting,
-        ["password_walk_steps"] = [PasswordWalkSteps.ToString(System.Globalization.CultureInfo.InvariantCulture)],
     };
 }
