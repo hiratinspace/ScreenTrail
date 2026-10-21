@@ -1302,6 +1302,41 @@
       "text": "The access_token field was empty after the reset.",
       "refuse": false,
       "why": "A sentence about a token field has no credential in it."
+    },
+    {
+      "text": "The install anydesk now.",
+      "refuse": true,
+      "why": "A noun lookalike followed by a lower-case name is a command: a noun passes only before a word that can follow one (security note 2026-10-21)."
+    },
+    {
+      "text": "Have the new install screenconnect tonight.",
+      "refuse": true,
+      "why": "Likewise after a describing word (security note 2026-10-21)."
+    },
+    {
+      "text": "Their download agent now.",
+      "refuse": true,
+      "why": "Likewise after a possessive determiner (security note 2026-10-21)."
+    },
+    {
+      "text": "The download link was dead, so it was fetched again by hand.",
+      "refuse": false,
+      "why": "'link' can follow the noun: 'the download link' (owner decision 2026-10-21, option A)."
+    },
+    {
+      "text": "The install and the reboot took ten minutes.",
+      "refuse": false,
+      "why": "'and' can follow the noun; a verb after it would be judged on its own (owner decision 2026-10-21, option A)."
+    },
+    {
+      "text": "The run key held an old entry.",
+      "refuse": false,
+      "why": "'the run key' names the registry key (owner decision 2026-10-21, option A)."
+    },
+    {
+      "text": "Checked the install.",
+      "refuse": false,
+      "why": "A noun at the end of a sentence (owner decision 2026-10-21, option A)."
     }
   ],
   "transcript": [
