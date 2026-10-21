@@ -1262,6 +1262,31 @@
       "text": "Your install of the agent should start now.",
       "refuse": true,
       "why": "'your' addresses the reader as 'you' does, so it does not make the verb a noun (security note 2026-10-21)."
+    },
+    {
+      "text": "The password is - Winter2026",
+      "refuse": true,
+      "why": "A hyphen between the cue and the value is punctuation, not the value. Main refused this; the walk stopped at the hyphen."
+    },
+    {
+      "text": "The password is \u2014 Winter2026",
+      "refuse": true,
+      "why": "Likewise with an em dash, which main let through too."
+    },
+    {
+      "text": "password: -> Winter2026",
+      "refuse": true,
+      "why": "Likewise with an arrow typed as two characters."
+    },
+    {
+      "text": "token \u2192 abcdefghijklmnopqrstuvwxyz0123",
+      "refuse": true,
+      "why": "Likewise with an arrow character before a long value."
+    },
+    {
+      "text": "The password prompt - the usual one - came back.",
+      "refuse": false,
+      "why": "Punctuation is passed over only on the way to a value; a sentence about a password still passes."
     }
   ],
   "transcript": [
