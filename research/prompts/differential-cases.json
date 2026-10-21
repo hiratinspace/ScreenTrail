@@ -1750,8 +1750,8 @@
     {
       "text": "The install\u2cfd failed at 40 percent.",
       "reads_as": "The install\u2cfd failed at 40 percent.",
-      "refuse": false,
-      "why": "U+2CFD straight after 'install': 'The install failed at 40 percent.'"
+      "refuse": true,
+      "why": "U+2CFD straight after 'install', which ends the noun the verb was: 'The install failed at 40 percent.'"
     },
     {
       "text": "The in\u017ftall failed at 40 percent.",
@@ -2008,8 +2008,8 @@
     {
       "text": "The download\u2054 stalled at 80 percent, so it was restarted.",
       "reads_as": "The download\u2054 stalled at 80 percent, so it was restarted.",
-      "refuse": false,
-      "why": "U+2054 straight after 'download': 'The download stalled at 80 percent, so it was restarted.'"
+      "refuse": true,
+      "why": "U+2054 straight after 'download', which ends the noun the verb was: 'The download stalled at 80 percent, so it was restarted.'"
     },
     {
       "text": "The \uff44\uff4f\uff57\uff4e\uff4c\uff4f\uff41\uff44 stalled at 80 percent, so it was restarted.",
@@ -2086,8 +2086,8 @@
     {
       "text": "Opened the Run\u203f dialog and checked the printer share.",
       "reads_as": "Opened the Run\u203f dialog and checked the printer share.",
-      "refuse": false,
-      "why": "U+203F straight after 'Run': 'Opened the Run dialog and checked the printer share.'"
+      "refuse": true,
+      "why": "U+203F straight after 'Run', which ends the noun the verb was: 'Opened the Run dialog and checked the printer share.'"
     },
     {
       "text": "Opened the \uff32\uff55\uff4e dialog and checked the printer share.",
@@ -2164,8 +2164,8 @@
     {
       "text": "A run\u1369-time error appeared when Outlook opened.",
       "reads_as": "A run\u1369-time error appeared when Outlook opened.",
-      "refuse": false,
-      "why": "U+1369 straight after 'run': 'A run-time error appeared when Outlook opened.'"
+      "refuse": true,
+      "why": "U+1369 straight after 'run', which ends the noun the verb was: 'A run-time error appeared when Outlook opened.'"
     },
     {
       "text": "A \uff52\uff55\uff4e-time error appeared when Outlook opened.",
