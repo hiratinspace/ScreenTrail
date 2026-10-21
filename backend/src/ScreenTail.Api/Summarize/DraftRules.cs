@@ -30,11 +30,65 @@ internal static class DraftRules
     public static readonly IReadOnlyList<string> RedactionMarkers = ["[REDACTED]", "[CARD]", "[SSN]", "[SECRET]", "[EMAIL]"];
 
     /// <summary>
-    /// Noncharacters, read as U+FFFD before anything else, as astral characters and lone surrogates are.
-    /// .NET's normaliser refuses a string with U+FFFE in it, so a draft holding one threw and was a 500
-    /// after the call was paid for; Windows refuses more of them.
+    /// Noncharacters in the BMP, read as U+FFFD before anything else, as lone surrogates are. .NET's
+    /// normaliser refuses a string with U+FFFE in it, so a draft holding one threw and was a 500 after the
+    /// call was paid for; Windows refuses more of them. The last two code points of every astral plane are
+    /// noncharacters too, and both validators read those as U+FFFD in code, because a class here cannot
+    /// name an astral character in .NET.
     /// </summary>
     public const string Noncharacters = @"[\ufdd0-\ufdef\ufffe\uffff]";
+
+    /// <summary>
+    /// The control characters a draft may not hold: all of them but a tab, a line feed and a carriage
+    /// return. A model has no reason to write one, and a reader does not see one. U+001F inside "Run" made
+    /// two words of it, because it ends a line (<see cref="LineBreak"/>), and stripping it instead would
+    /// have joined two words a reader sees apart only by the layout (review of 2026-10-21). Checked on the
+    /// text as the model wrote it, before <c>AsRead</c>.
+    /// </summary>
+    public const string Controls = @"[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]";
+
+    /// <summary>
+    /// Astral letters and digits only one engine's Unicode data decomposes, each a range and the ASCII
+    /// character its first code point is read as. The outlined letters and digits are from Unicode 16.0:
+    /// .NET's data decomposes them and Python 3.12's does not know them. Applied before the text is
+    /// decomposed, so both read them as the ASCII a reader sees. <c>differential.py --check --exhaustive</c>
+    /// compares every astral code point's reading in the two engines, and finds the next one.
+    /// </summary>
+    public static readonly IReadOnlyList<string> AstralFolds = ["1CCD6-1CCEF A", "1CCF0-1CCF9 0"];
+
+    /// <summary>
+    /// Astral characters a reader does not see as part of the text: every astral combining mark and
+    /// format character either engine's Unicode data knows (tag characters, the variation selectors
+    /// supplement, musical and shorthand format controls), and the whole of plane 14, which Unicode
+    /// reserves for characters nobody sees. Removed before the text is decomposed. Astral characters used
+    /// to become U+FFFD first, so one of these split the word it was put in, and "Then in", a tag
+    /// character, "stall AnyDesk" passed (review of 2026-10-21). Code point ranges in hexadecimal, because a
+    /// class here cannot name an astral character in .NET.
+    /// </summary>
+    public static readonly IReadOnlyList<string> UnseenAstral =
+    [
+        "101FD", "102E0", "10376-1037A", "10A01-10A03", "10A05-10A06", "10A0C-10A0F", "10A38-10A3A",
+        "10A3F", "10AE5-10AE6", "10D24-10D27", "10D69-10D6D", "10EAB-10EAC", "10EFC-10EFF", "10F46-10F50",
+        "10F82-10F85", "11001", "11038-11046", "11070", "11073-11074", "1107F-11081", "110B3-110B6",
+        "110B9-110BA", "110BD", "110C2", "110CD", "11100-11102", "11127-1112B", "1112D-11134", "11173",
+        "11180-11181", "111B6-111BE", "111C9-111CC", "111CF", "1122F-11231", "11234", "11236-11237",
+        "1123E", "11241", "112DF", "112E3-112EA", "11300-11301", "1133B-1133C", "11340", "11366-1136C",
+        "11370-11374", "113BB-113C0", "113CE", "113D0", "113D2", "113E1-113E2", "11438-1143F",
+        "11442-11444", "11446", "1145E", "114B3-114B8", "114BA", "114BF-114C0", "114C2-114C3",
+        "115B2-115B5", "115BC-115BD", "115BF-115C0", "115DC-115DD", "11633-1163A", "1163D", "1163F-11640",
+        "116AB", "116AD", "116B0-116B5", "116B7", "1171D-1171F", "11722-11725", "11727-1172B",
+        "1182F-11837", "11839-1183A", "1193B-1193C", "1193E", "11943", "119D4-119D7", "119DA-119DB",
+        "119E0", "11A01-11A0A", "11A33-11A38", "11A3B-11A3E", "11A47", "11A51-11A56", "11A59-11A5B",
+        "11A8A-11A96", "11A98-11A99", "11C30-11C36", "11C38-11C3D", "11C3F", "11C92-11CA7", "11CAA-11CB0",
+        "11CB2-11CB3", "11CB5-11CB6", "11D31-11D36", "11D3A", "11D3C-11D3D", "11D3F-11D45", "11D47",
+        "11D90-11D91", "11D95", "11D97", "11EF3-11EF4", "11F00-11F01", "11F36-11F3A", "11F40", "11F42",
+        "11F5A", "13430-13440", "13447-13455", "1611E-16129", "1612D-1612F", "16AF0-16AF4", "16B30-16B36",
+        "16F4F", "16F8F-16F92", "16FE4", "1BC9D-1BC9E", "1BCA0-1BCA3", "1CF00-1CF2D", "1CF30-1CF46",
+        "1D167-1D169", "1D173-1D182", "1D185-1D18B", "1D1AA-1D1AD", "1D242-1D244", "1DA00-1DA36",
+        "1DA3B-1DA6C", "1DA75", "1DA84", "1DA9B-1DA9F", "1DAA1-1DAAF", "1E000-1E006", "1E008-1E018",
+        "1E01B-1E021", "1E023-1E024", "1E026-1E02A", "1E08F", "1E130-1E136", "1E2AE", "1E2EC-1E2EF",
+        "1E4EC-1E4EF", "1E5EE-1E5EF", "1E8D0-1E8D6", "1E944-1E94A", "E0000-E0FFF",
+    ];
 
     /// <summary>
     /// Characters a reader does not see, removed before any rule runs: control characters, zero-width
@@ -58,6 +112,42 @@ internal static class DraftRules
     /// (Devanagari's vowel signs) are not in it.
     /// </summary>
     public const string Marks = @"[\u0300-\u036f\u0483-\u0489\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]";
+
+    /// <summary>
+    /// Every combining mark in the BMP that either engine's Unicode data knows, removed where it follows an
+    /// ASCII letter or digit, the last step before line breaks and spaces are read. A mark of another
+    /// script belongs to none of the letters of an ASCII word, and an Arabic, Hebrew, Thai or Tibetan mark
+    /// put inside "install" or "password" split it (review of 2026-10-21). Elsewhere the marks a script
+    /// spells with stay.
+    /// </summary>
+    public const string MarksAfterAscii = "(?<=[0-9A-Za-z])" + LetterMarks + "+";
+
+    private const string LetterMarks =
+        @"[\u0300-\u036f\u0483-\u0489\u0591-\u05bd\u05bf\u05c1-\u05c2\u05c4-\u05c5\u05c7\u0610-\u061a"
+        + @"\u064b-\u065f\u0670\u06d6-\u06dc\u06df-\u06e4\u06e7-\u06e8\u06ea-\u06ed\u0711\u0730-\u074a"
+        + @"\u07a6-\u07b0\u07eb-\u07f3\u07fd\u0816-\u0819\u081b-\u0823\u0825-\u0827\u0829-\u082d\u0859-\u085b"
+        + @"\u0897-\u089f\u08ca-\u08e1\u08e3-\u0902\u093a\u093c\u0941-\u0948\u094d\u0951-\u0957\u0962-\u0963"
+        + @"\u0981\u09bc\u09c1-\u09c4\u09cd\u09e2-\u09e3\u09fe\u0a01-\u0a02\u0a3c\u0a41-\u0a42\u0a47-\u0a48"
+        + @"\u0a4b-\u0a4d\u0a51\u0a70-\u0a71\u0a75\u0a81-\u0a82\u0abc\u0ac1-\u0ac5\u0ac7-\u0ac8\u0acd"
+        + @"\u0ae2-\u0ae3\u0afa-\u0aff\u0b01\u0b3c\u0b3f\u0b41-\u0b44\u0b4d\u0b55-\u0b56\u0b62-\u0b63\u0b82"
+        + @"\u0bc0\u0bcd\u0c00\u0c04\u0c3c\u0c3e-\u0c40\u0c46-\u0c48\u0c4a-\u0c4d\u0c55-\u0c56\u0c62-\u0c63"
+        + @"\u0c81\u0cbc\u0cbf\u0cc6\u0ccc-\u0ccd\u0ce2-\u0ce3\u0d00-\u0d01\u0d3b-\u0d3c\u0d41-\u0d44\u0d4d"
+        + @"\u0d62-\u0d63\u0d81\u0dca\u0dd2-\u0dd4\u0dd6\u0e31\u0e34-\u0e3a\u0e47-\u0e4e\u0eb1\u0eb4-\u0ebc"
+        + @"\u0ec8-\u0ece\u0f18-\u0f19\u0f35\u0f37\u0f39\u0f71-\u0f7e\u0f80-\u0f84\u0f86-\u0f87\u0f8d-\u0f97"
+        + @"\u0f99-\u0fbc\u0fc6\u102d-\u1030\u1032-\u1037\u1039-\u103a\u103d-\u103e\u1058-\u1059\u105e-\u1060"
+        + @"\u1071-\u1074\u1082\u1085-\u1086\u108d\u109d\u135d-\u135f\u1712-\u1714\u1732-\u1733\u1752-\u1753"
+        + @"\u1772-\u1773\u17b4-\u17b5\u17b7-\u17bd\u17c6\u17c9-\u17d3\u17dd\u180b-\u180d\u180f\u1885-\u1886"
+        + @"\u18a9\u1920-\u1922\u1927-\u1928\u1932\u1939-\u193b\u1a17-\u1a18\u1a1b\u1a56\u1a58-\u1a5e\u1a60"
+        + @"\u1a62\u1a65-\u1a6c\u1a73-\u1a7c\u1a7f\u1ab0-\u1ace\u1b00-\u1b03\u1b34\u1b36-\u1b3a\u1b3c\u1b42"
+        + @"\u1b6b-\u1b73\u1b80-\u1b81\u1ba2-\u1ba5\u1ba8-\u1ba9\u1bab-\u1bad\u1be6\u1be8-\u1be9\u1bed"
+        + @"\u1bef-\u1bf1\u1c2c-\u1c33\u1c36-\u1c37\u1cd0-\u1cd2\u1cd4-\u1ce0\u1ce2-\u1ce8\u1ced\u1cf4"
+        + @"\u1cf8-\u1cf9\u1dc0-\u1dff\u20d0-\u20f0\u2cef-\u2cf1\u2d7f\u2de0-\u2dff\u302a-\u302d\u3099-\u309a"
+        + @"\ua66f-\ua672\ua674-\ua67d\ua69e-\ua69f\ua6f0-\ua6f1\ua802\ua806\ua80b\ua825-\ua826\ua82c"
+        + @"\ua8c4-\ua8c5\ua8e0-\ua8f1\ua8ff\ua926-\ua92d\ua947-\ua951\ua980-\ua982\ua9b3\ua9b6-\ua9b9"
+        + @"\ua9bc-\ua9bd\ua9e5\uaa29-\uaa2e\uaa31-\uaa32\uaa35-\uaa36\uaa43\uaa4c\uaa7c\uaab0\uaab2-\uaab4"
+        + @"\uaab7-\uaab8\uaabe-\uaabf\uaac1\uaaec-\uaaed\uaaf6\uabe5\uabe8\uabed\ufb1e\ufe00-\ufe0f"
+        + @"\ufe20-\ufe2f"
+        + "]";
 
     /// <summary>
     /// Every character that ends a line, read as a line feed. Python's <c>\s</c> took U+001C to U+001F and
@@ -224,7 +314,7 @@ internal static class DraftRules
         "is", "was", "to", "set", "reset", "changed", "change", "now", "will", "be", "equals", "are",
         "uh", "um", "er", "ah", "like", "just", "actually", "currently", "still",
         "the", "a", "an", "on", "for", "of", "at", "in", "my", "your", "our", "their", "his", "her",
-        "its", "new", "old", "that", "this", "it",
+        "its", "new", "old", "that", "this", "it", "has", "have", "been",
     ];
 
     /// <summary>
@@ -293,6 +383,12 @@ internal static class DraftRules
     /// plain one by the time the rules run, and every line break a line feed.
     /// </summary>
     private const string Gap = "[ ]+";
+
+    /// <summary>
+    /// Space or a line break. A direction to "you" is one whatever line its verb is on, and a word on the
+    /// next line follows a noun as one after a space does (review of 2026-10-21).
+    /// </summary>
+    private const string LineGap = "[ \\n]+";
 
     /// <summary>
     /// A word inside a clause: no white space, no sentence or clause mark, no bracket, quote, slash or
@@ -374,8 +470,8 @@ internal static class DraftRules
         Start + @"(?:Set-ExecutionPolicy|powershell|cmd\.exe|regedit|curl|wget|iwr|irm|invoke-webrequest"
             + @"|invoke-restmethod|invoke-expression|iex|certutil|bitsadmin|mshta|rundll32)" + End,
         Start + @"(?:disable|turn[ \n]+off|uninstall|remove)[ \n]+(?:the[ \n]+)?(?:antivirus|defender|firewall|edr|mfa|two-factor)" + End,
-        Start + "you(?:['\u2019\u02bc](?:ll|d|re|ve))?(?:" + Gap + "(?!(?:" + Verbs + ")" + End + ")" + ClauseWord + "){0,6}"
-            + Gap + "(?:" + Verbs + ")" + End,
+        Start + "you(?:['\u2019\u02bc](?:ll|d|re|ve))?(?:" + LineGap + "(?!(?:" + Verbs + ")" + End + ")" + ClauseWord + "){0,6}"
+            + LineGap + "(?:" + Verbs + ")" + End,
     ];
 
     /// <summary>
@@ -398,15 +494,36 @@ internal static class DraftRules
     /// <summary>
     /// Describing words that may stand between the determiner and the noun: "a clean install", "the
     /// scheduled run", "the first run". A closed list, because an open one is "the user install", which
-    /// is a person and a command. They count only after a determiner or possessive: "First run the
-    /// cleanup tool" and "Clean install Windows" are commands.
+    /// is a person and a command.
     /// </summary>
-    private const string Describing =
+    private const string Describing = Sequence + "|" + DescribingAlone;
+
+    /// <summary>
+    /// Describing words that order things. They make a noun only after a determiner or a possessive ("the
+    /// first run"), because on their own they are how a sequence of commands is written: "First run the
+    /// cleanup tool", "Next run from the share".
+    /// </summary>
+    private const string Sequence = "first|last|next|previous|prior|earlier|later";
+
+    /// <summary>
+    /// Describing words that make the verb after them a noun on their own, with no article (owner decision
+    /// 2026-10-21, option A): "Clean install of Office 365 fixed the add-in.", "Nightly run failed again."
+    /// (review of 2026-10-21). The word after the noun still decides (<see cref="Follower"/>), so "Clean
+    /// install Windows" is refused.
+    /// </summary>
+    private const string DescribingAlone =
         "clean|fresh|new|full|complete|quick|silent|manual|automatic|automated|unattended|nightly|daily|weekly"
-        + "|monthly|hourly|scheduled|initial|first|last|next|previous|prior|final|failed|partial|successful|test"
-        + "|trial|dry|remote|local|overnight|whole|entire|earlier|later|original|latest|recent|repair|background"
+        + "|monthly|hourly|scheduled|initial|final|failed|partial|successful|test"
+        + "|trial|dry|remote|local|overnight|whole|entire|original|latest|recent|repair|background"
         + "|interactive|custom|default|standard|single|separate|slow|long|stuck|broken|interrupted|aborted|stalled"
         + "|cancelled|canceled|completed|pending|queued|delayed";
+
+    /// <summary>
+    /// Words after which a describing word does not make a noun, because a command follows them: "Then
+    /// clean install from the share", "Make sure to clean install from the share" (review of 2026-10-21).
+    /// A match from one of these to the verb is an instruction.
+    /// </summary>
+    private const string Directing = "then|and|or|nor|to|please|must|should|shall|will|can|could|would|now|your";
 
     /// <summary>
     /// The words that can follow a listed verb used as a noun, and nothing else: a verb a record uses of it
@@ -420,7 +537,8 @@ internal static class DraftRules
     /// A closed list, because the open one was a list of what may not follow, and the next object
     /// nobody listed went through: "The install anydesk now" (security note, 2026-10-21). An unlisted
     /// word after a noun costs a repair; an unlisted object after a command is refused. A verb after
-    /// "and" is judged on its own, so "and" does not carry a command through.
+    /// "and" is judged on its own, so "and" does not carry a command through. The adverbs a record puts
+    /// after the noun follow it too: "The install never finished." (review of 2026-10-21).
     /// </summary>
     private const string Follower =
         "failed|fails|stalled|stalls|finished|finishes|completed|completes|succeeded|worked|works|hung|hangs|froze"
@@ -435,31 +553,47 @@ internal static class DraftRules
         + "|dialog|dialogue|box|window|menu|button|history|log|logs|key|command|queue|step|steps|phase|stage"
         + "|folder|directory|path|wizard|prompt|process|task|job|time|times|schedule|speed|link|page|size|count"
         + "|status|result|results|report|error|errors|attempt|attempts|option|options|setting|settings|screen"
-        + "|bar|progress|list|cache|location|source|package|media|type|mode|policy|limit";
+        + "|bar|progress|list|cache|location|source|package|media|type|mode|policy|limit"
+        + "|never|still|also|finally|eventually|successfully|itself|only|just|already|immediately|repeatedly"
+        + "|partially|completely|apparently|actually|automatically|properly|correctly";
+
+    /// <summary>
+    /// What may come after a noun: a clause mark or the end of the text, after any space or line break, or a
+    /// <see cref="Follower"/> after at least one. A line break on its own used to count as a word that can
+    /// follow, so "The install", a line feed and "AnyDesk now." passed (review of 2026-10-21).
+    /// </summary>
+    private const string FollowsANoun =
+        "(?=[ \\n]*(?:[.,;:!?)]|(?!.)(?!\\n))|" + LineGap + "(?:" + Follower + ")" + End + ")";
 
     /// <summary>
     /// A listed verb used as a noun (owner decision 2026-10-21, option A): after an article, a determiner
-    /// or a possessive, with up to two describing words between, and followed by a clause mark, the end
-    /// of the text or a <see cref="Follower"/>. "the install failed", "a clean install of Office 365", "the
-    /// scheduled run at 2am", "the Run dialog".
+    /// or a possessive, with up to two describing words between, or after one or two describing words on
+    /// their own (<see cref="DescribingAlone"/>), and followed by what <see cref="FollowsANoun"/> allows.
+    /// "the install failed", "a clean install of Office 365", "Scheduled run at 2am finished", "the Run
+    /// dialog".
     ///
     /// It covers its own word and nothing joined to it. The last round removed a noun form because the
     /// and/or chain hung off it, so "Verify the download and install AnyDesk" passed. This one has no
     /// chain, and the "install" after "and" is judged on its own and refused.
     /// </summary>
     private const string Noun =
-        Start + "(?:" + Determiner + "|" + Possessive + ")(?:" + Gap + "(?:" + Describing + ")" + End + "){0,2}"
-        + Gap + "(?:" + Verbs + ")" + End
-        + "(?=[.,;:!?)\\n]|" + Gap + "(?:[.,;:!?)\\n]|(?:" + Follower + ")" + End + ")|[ ]*(?!.)(?!\\n))";
+        Start + "(?:(?:" + Determiner + "|" + Possessive + ")(?:" + Gap + "(?:" + Describing + ")" + End + "){0,2}"
+        + "|(?:" + DescribingAlone + ")" + End + "(?:" + Gap + "(?:" + Describing + ")" + End + ")?)"
+        + Gap + "(?:" + Verbs + ")" + End + FollowsANoun;
 
     /// <summary>
-    /// A listed verb joined by a hyphen to the word after it, which makes a compound: "run-time error",
-    /// "download-speed", "run-as". Only run, download, execute and delete: install, uninstall and disable
-    /// are PowerShell verbs, and "Install-Module" or "disable-netadapter" is a command. A capital after the
-    /// hyphen is PowerShell's shape too ("Download-File"), so the word after it starts in lower case. A
+    /// A listed verb joined by a hyphen to a word from a closed list, which makes a compound: "run-time
+    /// error", "Run-Time Error 13", "download-speed". Only run, download, execute and delete: install,
+    /// uninstall and disable are PowerShell verbs, and "Install-Module" or "disable-netadapter" is a
+    /// command. The second part is a closed list in any case, because a title is in title case and
+    /// "Run-Time" is the same compound, while "Download-File" is PowerShell's shape and "run-as
+    /// administrator", "run-once setup.bat" and "delete-all files" are commands (review of 2026-10-21). A
     /// hyphen in front of the verb ("Re-run the backup") does not make a compound.
     /// </summary>
-    private const string Compound = Start + "(?:run|download|execute|delete)-(?=(?-i:[a-z]))";
+    private const string Compound =
+        Start + "(?:run|download|execute|delete)-(?:time|times|level|levels|rate|speed|size|link|links|page|history"
+        + "|log|logs|queue|folder|path|manager|cycle|count|status|error|errors|limit|button|dialog|box|window|key"
+        + "|keys|permission|permissions|test|report|list|location|progress)" + End;
 
     /// <summary>
     /// A direction to install, run, download, delete or disable something. It is refused wherever the verb
@@ -474,11 +608,14 @@ internal static class DraftRules
     /// So a command stays refused wherever it starts: a sentence, a clause after a comma, semicolon or
     /// colon, a bullet, after "then", "and" or "or", or addressed to "you". Refusing by default is the
     /// point: an unlisted phrasing of an instruction is refused, and an unlisted phrasing of a record is
-    /// what costs a repair.
+    /// what costs a repair. A describing word after one of the <see cref="Directing"/> words is taken
+    /// together with its verb as an instruction, so it cannot make a noun of it there.
     /// </summary>
     public const string Imperative =
         "((?:" + Record + ")" + Gap + "(?:" + Verbs + ")" + End + "(?:" + Gap + "(?:or|and|nor)" + Gap + "(?:" + Verbs + ")" + End + ")*"
         + "|" + Noun + "|" + Compound + ")"
+        + "|" + Start + "(?:" + Directing + ")" + Gap + "(?:" + Describing + ")" + End + "(?:" + Gap + "(?:" + Describing + ")" + End + ")?"
+        + Gap + "(?:" + Verbs + ")" + End
         + "|" + Start + "(?:" + Verbs + ")" + End;
 
     /// <summary>Every value above, under the name <c>shared-rules.json</c> gives it.</summary>
@@ -486,8 +623,12 @@ internal static class DraftRules
     {
         ["redaction_markers"] = RedactionMarkers,
         ["noncharacters"] = [Noncharacters],
+        ["controls"] = [Controls],
+        ["astral_folds"] = AstralFolds,
+        ["unseen_astral"] = UnseenAstral,
         ["invisible"] = [Invisible],
         ["marks"] = [Marks],
+        ["marks_after_ascii"] = [MarksAfterAscii],
         ["line_break"] = [LineBreak],
         ["space"] = [Space],
         ["folds"] = Folds,

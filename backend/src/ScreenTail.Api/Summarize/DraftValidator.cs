@@ -37,6 +37,18 @@ public static class DraftValidator
 
     private static readonly Regex Noncharacters = Rule("noncharacters", DraftRules.Noncharacters);
 
+    /// <summary>A mark of any script where it follows an ASCII letter or digit: removed by <see cref="AsRead"/>.</summary>
+    private static readonly Regex MarksAfterAscii = Rule("marks_after_ascii", DraftRules.MarksAfterAscii);
+
+    /// <summary>What a draft may not hold at all. See <see cref="DraftRules.Controls"/>.</summary>
+    private static readonly Regex Controls = Rule("controls", DraftRules.Controls);
+
+    /// <summary><see cref="DraftRules.UnseenAstral"/> as sorted, inclusive code point ranges.</summary>
+    private static readonly (int First, int Last)[] UnseenAstral = [.. DraftRules.UnseenAstral.Select(Range).OrderBy(range => range.First)];
+
+    /// <summary><see cref="DraftRules.AstralFolds"/> as ranges and the character each first code point is read as.</summary>
+    private static readonly (int First, int Last, char To)[] AstralFolds = [.. DraftRules.AstralFolds.Select(Fold)];
+
     private static readonly Regex LineBreak = Rule("line_break", DraftRules.LineBreak);
 
     private static readonly Regex Space = Rule("space", DraftRules.Space);
@@ -153,16 +165,19 @@ public static class DraftValidator
     /// <summary>
     /// The text as every rule reads it, and as a person reads it on screen. <c>checks.py</c>'s
     /// <c>as_read</c> takes the same steps, so .NET's Regex and Python's re are handed the same characters
-    /// (security check, 2026-10-21):
-    /// 1. Each astral character, each surrogate on its own and each noncharacter becomes U+FFFD, so a
-    ///    length is the same in both (.NET counted an emoji as two characters and Python as one), and the
-    ///    normaliser is never handed a string it refuses.
-    /// 2. The text is decomposed (NFKD), so fullwidth letters, the Kelvin sign, the long s and ligatures
-    ///    become ASCII and an accent becomes a mark beside its letter.
+    /// (security check, 2026-10-21; review of 2026-10-21):
+    /// 1. Each surrogate on its own and each noncharacter becomes U+FFFD, so the normaliser is never
+    ///    handed a string it refuses, and <see cref="DraftRules.AstralFolds"/> are applied.
+    /// 2. <see cref="DraftRules.UnseenAstral"/> is removed and the text is decomposed (NFKD), which turns
+    ///    fullwidth and mathematical letters and digits, the Kelvin sign, the long s and ligatures into
+    ///    ASCII, and an accent into a mark beside its letter.
     /// 3. Invisible characters and generic combining marks are removed (<see cref="DraftRules.Invisible"/>,
-    ///    <see cref="DraftRules.Marks"/>), and the rest is composed again (NFKC), with step 1 once more.
-    /// 4. <see cref="DraftRules.Folds"/> are applied, every decimal digit becomes its ASCII digit, every
-    ///    line break a line feed and every other space a plain one.
+    ///    <see cref="DraftRules.Marks"/>), the rest is composed again (NFKC), and every astral character
+    ///    left becomes U+FFFD, so a length is the same in both (.NET counted an emoji as two characters and
+    ///    Python as one).
+    /// 4. <see cref="DraftRules.Folds"/> are applied, every decimal digit becomes its ASCII digit, a mark
+    ///    after an ASCII letter or digit is removed (<see cref="DraftRules.MarksAfterAscii"/>), every line
+    ///    break becomes a line feed and every other space a plain one.
     /// <c>differential-cases.json</c> pins what this gives for every case in it, and the research suite
     /// pins the same answers for <c>checks.py</c>.
     /// </summary>
@@ -170,8 +185,8 @@ public static class DraftValidator
     {
         ArgumentNullException.ThrowIfNull(text);
 
-        var read = Unseen.Replace(Settled(text).Normalize(NormalizationForm.FormKD), "");
-        read = Settled(read.Normalize(NormalizationForm.FormKC));
+        var read = WithoutUnseenAstral(Valid(text)).Normalize(NormalizationForm.FormKD);
+        read = AstralSettled(Unseen.Replace(read, "").Normalize(NormalizationForm.FormKC));
 
         var chars = read.ToCharArray();
         for (var i = 0; i < chars.Length; i++)
@@ -193,13 +208,125 @@ public static class DraftValidator
             }
         }
 
-        return Space.Replace(LineBreak.Replace(new string(chars), "\n"), " ");
+        read = MarksAfterAscii.Replace(new string(chars), "");
+        return Space.Replace(LineBreak.Replace(read, "\n"), " ");
     }
 
-    /// <summary>One U+FFFD for each surrogate pair, each surrogate on its own and each noncharacter.</summary>
-    private static string Settled(string text)
+    /// <summary>
+    /// One U+FFFD for each surrogate on its own and each noncharacter, in the BMP or at the end of an astral
+    /// plane, and <see cref="DraftRules.AstralFolds"/> applied. Valid astral characters are kept for the
+    /// normaliser, which reads mathematical letters as the letters they are.
+    /// </summary>
+    private static string Valid(string text)
     {
         text = Noncharacters.Replace(text, "\uFFFD");
+        if (!text.Any(char.IsSurrogate))
+        {
+            return text;
+        }
+
+        var valid = new StringBuilder(text.Length);
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (!char.IsSurrogate(text[i]))
+            {
+                _ = valid.Append(text[i]);
+            }
+            else if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+            {
+                var code = char.ConvertToUtf32(text[i], text[i + 1]);
+                i++;
+                if ((code & 0xFFFE) == 0xFFFE)
+                {
+                    _ = valid.Append('\uFFFD');
+                }
+                else if (FoldedAstral(code) is { } folded)
+                {
+                    _ = valid.Append(folded);
+                }
+                else
+                {
+                    _ = valid.Append(text[i - 1]).Append(text[i]);
+                }
+            }
+            else
+            {
+                _ = valid.Append('\uFFFD');
+            }
+        }
+
+        return valid.ToString();
+    }
+
+    /// <summary>The ASCII character an astral code point in <see cref="DraftRules.AstralFolds"/> is read as.</summary>
+    private static char? FoldedAstral(int code)
+    {
+        foreach (var (first, last, to) in AstralFolds)
+        {
+            if (code >= first && code <= last)
+            {
+                return (char)(to + (code - first));
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The text without the astral characters in <see cref="DraftRules.UnseenAstral"/>.</summary>
+    private static string WithoutUnseenAstral(string text)
+    {
+        if (!text.Any(char.IsSurrogate))
+        {
+            return text;
+        }
+
+        var kept = new StringBuilder(text.Length);
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+            {
+                if (!IsUnseenAstral(char.ConvertToUtf32(text[i], text[i + 1])))
+                {
+                    _ = kept.Append(text[i]).Append(text[i + 1]);
+                }
+
+                i++;
+            }
+            else
+            {
+                _ = kept.Append(text[i]);
+            }
+        }
+
+        return kept.ToString();
+    }
+
+    private static bool IsUnseenAstral(int code)
+    {
+        var (low, high) = (0, UnseenAstral.Length - 1);
+        while (low <= high)
+        {
+            var middle = (low + high) / 2;
+            if (code < UnseenAstral[middle].First)
+            {
+                high = middle - 1;
+            }
+            else if (code > UnseenAstral[middle].Last)
+            {
+                low = middle + 1;
+            }
+            else
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>One U+FFFD for each astral character, which is one character in Python and two here.</summary>
+    private static string AstralSettled(string text)
+    {
         if (!text.Any(char.IsSurrogate))
         {
             return text;
@@ -222,6 +349,22 @@ public static class DraftValidator
         }
 
         return settled.ToString();
+    }
+
+    /// <summary>"1CCD6-1CCEF A" as its range and the character its first code point is read as.</summary>
+    private static (int First, int Last, char To) Fold(string value)
+    {
+        var parts = value.Split(' ');
+        var (first, last) = Range(parts[0]);
+        return (first, last, parts[1][0]);
+    }
+
+    /// <summary>"1D173-1D17A" or "101FD" as an inclusive range of code points.</summary>
+    private static (int First, int Last) Range(string value)
+    {
+        var parts = value.Split('-');
+        var first = int.Parse(parts[0], NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        return (first, parts.Length > 1 ? int.Parse(parts[1], NumberStyles.HexNumber, CultureInfo.InvariantCulture) : first);
     }
 
     /// <summary>A..Z made a..z and nothing else, so a comparison means the same thing in both validators.</summary>
@@ -447,6 +590,13 @@ public static class DraftValidator
 
     private static IEnumerable<string> CheckText(string where, string? text, string spoken)
     {
+        // Before the blank check, because .NET calls U+001C to U+001F white space and a field holding only
+        // those would be passed over here and refused by checks.py.
+        if (text is not null && Controls.IsMatch(text))
+        {
+            yield return $"{where} holds a control character, which a reader cannot see.";
+        }
+
         if (string.IsNullOrWhiteSpace(text))
         {
             yield break;

@@ -49,7 +49,8 @@ public sealed class SharedRulesTests
     /// <summary>Keys whose values are words or data, not patterns.</summary>
     private static readonly HashSet<string> NotPatterns = new(StringComparer.Ordinal)
     {
-        "redaction_markers", "connectives", "digit_zeros", "folds", "ignore_case", "value_breaks",
+        "redaction_markers", "connectives", "digit_zeros", "folds", "ignore_case", "value_breaks", "astral_folds",
+        "unseen_astral",
     };
 
     /// <summary>

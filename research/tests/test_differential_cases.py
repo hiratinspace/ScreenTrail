@@ -99,7 +99,9 @@ def test_every_mark_after_an_ascii_letter_is_read_as_nothing():
 
 
 @pytest.mark.parametrize(
-    "code", [*range(0x00, 0x09), 0x0B, 0x0C, *range(0x0E, 0x20), *range(0x7F, 0xA0)], ids=lambda c: f"U+{c:04X}"
+    "code",
+    [*range(0x00, 0x09), 0x0B, 0x0C, *range(0x0E, 0x20), *range(0x7F, 0xA0)],
+    ids=lambda c: f"U+{c:04X}",
 )
 def test_a_draft_holding_a_control_character_is_refused(code: int):
     # A model has no reason to write a control character other than a tab, a line feed or a carriage
@@ -112,6 +114,8 @@ def test_a_draft_holding_a_control_character_is_refused(code: int):
 
 def test_a_tab_a_line_feed_and_a_carriage_return_are_not_refused():
     session = copy.deepcopy(session_with_draft())
-    session["draft"]["result"] = "Printing works again\tfrom the reception workstation.\r\nThe queue is clear."
+    session["draft"]["result"] = (
+        "Printing works again\tfrom the reception workstation.\r\nThe queue is clear."
+    )
 
     assert not checks.check_draft(session["draft"], session)

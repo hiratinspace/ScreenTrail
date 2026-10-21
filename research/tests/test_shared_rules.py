@@ -256,7 +256,16 @@ def test_the_ssn_cue_is_the_clients():
 
 
 # Keys whose values are words or data, not patterns.
-NOT_PATTERNS = {"redaction_markers", "connectives", "digit_zeros", "folds", "ignore_case", "value_breaks"}
+NOT_PATTERNS = {
+    "redaction_markers",
+    "connectives",
+    "digit_zeros",
+    "folds",
+    "ignore_case",
+    "value_breaks",
+    "astral_folds",
+    "unseen_astral",
+}
 
 # A shorthand Python's re and .NET's Regex read differently, or that only one of them has: \s takes
 # U+001C to U+001F in Python and not in .NET, \w and \b disagree about combining marks, connector

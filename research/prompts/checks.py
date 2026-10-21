@@ -15,6 +15,7 @@ diagnostics and, trimmed, in the Review banner.
 
 from __future__ import annotations
 
+import bisect
 import json
 import re
 import unicodedata
@@ -33,7 +34,9 @@ RULES = json.loads((Path(__file__).resolve().parent / "shared-rules.json").read_
 # IGNORECASE Python folds the dotted and dotless i and the long s into ASCII and .NET does not; and .NET
 # counts an astral character as two. So every text goes through as_read() before any rule, as
 # DraftValidator.AsRead does, and no shared pattern uses a shorthand the engines read differently.
-# differential-cases.json holds both to it.
+# differential-cases.json holds both to it. A draft may also not hold a control character other than a
+# tab, a line feed or a carriage return (check_readable), because a model has no reason to write one and
+# a reader does not see one (review of 2026-10-21).
 IGNORE_CASE = set(RULES["ignore_case"])
 
 
@@ -50,7 +53,16 @@ def rule(name: str) -> re.Pattern:
 
 def shared_patterns() -> list[tuple[str, str, bool]]:
     """Every shared value that is a pattern, as (name, pattern, ignore case), for differential.py --check."""
-    data = {"redaction_markers", "connectives", "folds", "digit_zeros", "ignore_case", "value_breaks"}
+    data = {
+        "redaction_markers",
+        "connectives",
+        "folds",
+        "digit_zeros",
+        "ignore_case",
+        "value_breaks",
+        "astral_folds",
+        "unseen_astral",
+    }
     return [
         (name, "|".join(value) if isinstance(value, list) else value, name in IGNORE_CASE)
         for name, value in RULES.items()
@@ -59,7 +71,23 @@ def shared_patterns() -> list[tuple[str, str, bool]]:
 
 
 NONCHARACTERS = rule("noncharacters")
+CONTROLS = rule("controls")
 UNSEEN = compile_shared(RULES["invisible"] + "|" + RULES["marks"], False)
+MARKS_AFTER_ASCII = rule("marks_after_ascii")
+
+
+def code_points(value: str) -> tuple[int, int]:
+    """A range written "1D173-1D17A", or one code point written "101FD", as an inclusive range."""
+    first, _, last = value.partition("-")
+    return int(first, 16), int(last or first, 16)
+
+
+# Astral characters a reader does not see, as sorted ranges, and astral letters only one engine's Unicode
+# data decomposes, with the ASCII character each range's first code point is read as. Code point ranges,
+# because a class in a .NET pattern cannot name an astral character.
+UNSEEN_ASTRAL = sorted(code_points(value) for value in RULES["unseen_astral"])
+UNSEEN_ASTRAL_FIRSTS = [first for first, _ in UNSEEN_ASTRAL]
+ASTRAL_FOLDS = [(*code_points(value.split(" ")[0]), value.split(" ")[1]) for value in RULES["astral_folds"]]
 LINE_BREAK = rule("line_break")
 SPACE = rule("space")
 FOLDS = {pair[0]: pair[1] for pair in RULES["folds"]}
@@ -68,23 +96,49 @@ LETTER = rule("letter")
 ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
 
 
-def settled(text: str) -> str:
-    """One U+FFFD for each astral character, each lone surrogate and each noncharacter: what .NET counts
-    as one character, and nothing its normaliser refuses."""
-    text = NONCHARACTERS.sub("\ufffd", text)
-    return "".join("\ufffd" if ord(c) > 0xFFFF or 0xD800 <= ord(c) <= 0xDFFF else c for c in text)
+def valid(text: str) -> str:
+    """One U+FFFD for each lone surrogate and each noncharacter, in the BMP or at the end of an astral
+    plane, and the astral folds applied: nothing .NET's normaliser refuses. Valid astral characters are
+    kept for the normaliser, which reads mathematical letters as the letters they are."""
+    chars = []
+    for char in NONCHARACTERS.sub("\ufffd", text):
+        code = ord(char)
+        if 0xD800 <= code <= 0xDFFF or (code > 0xFFFF and code & 0xFFFE == 0xFFFE):
+            char = "\ufffd"
+        elif code > 0xFFFF:
+            for first, last, to in ASTRAL_FOLDS:
+                if first <= code <= last:
+                    char = chr(ord(to) + code - first)
+                    break
+        chars.append(char)
+    return "".join(chars)
+
+
+def unseen_astral(code: int) -> bool:
+    at = bisect.bisect_right(UNSEEN_ASTRAL_FIRSTS, code) - 1
+    return at >= 0 and code <= UNSEEN_ASTRAL[at][1]
+
+
+def without_unseen_astral(text: str) -> str:
+    return "".join(c for c in text if ord(c) <= 0xFFFF or not unseen_astral(ord(c)))
+
+
+def astral_settled(text: str) -> str:
+    """One U+FFFD for each astral character: what .NET counts as one character."""
+    return "".join("\ufffd" if ord(c) > 0xFFFF else c for c in text)
 
 
 def as_read(text: str) -> str:
     """The text as every rule reads it, and as a person reads it on screen.
 
-    DraftValidator.AsRead takes the same steps: astral characters, lone surrogates and noncharacters become
-    U+FFFD; the text is decomposed (NFKD); invisible characters and generic combining marks are removed;
-    it is composed again (NFKC); then the folds are applied, every decimal digit becomes its ASCII digit,
-    every line break a line feed and every other space a plain one."""
-    read = settled(
-        unicodedata.normalize("NFKC", UNSEEN.sub("", unicodedata.normalize("NFKD", settled(text))))
-    )
+    DraftValidator.AsRead takes the same steps: lone surrogates and noncharacters become U+FFFD and the
+    astral folds are applied; unseen astral characters are removed and the text is decomposed (NFKD);
+    invisible characters and generic combining marks are removed; it is composed
+    again (NFKC), and every astral character left becomes U+FFFD; then the folds are applied, every decimal
+    digit becomes its ASCII digit, a mark after an ASCII letter or digit is removed, every line break
+    becomes a line feed and every other space a plain one."""
+    read = unicodedata.normalize("NFKD", without_unseen_astral(valid(text)))
+    read = astral_settled(unicodedata.normalize("NFKC", UNSEEN.sub("", read)))
     chars = []
     for char in read:
         code = ord(char)
@@ -96,7 +150,8 @@ def as_read(text: str) -> str:
                     char = chr(ord("0") + code - zero)
                     break
         chars.append(char)
-    return SPACE.sub(" ", LINE_BREAK.sub("\n", "".join(chars)))
+    read = MARKS_AFTER_ASCII.sub("", "".join(chars))
+    return SPACE.sub(" ", LINE_BREAK.sub("\n", read))
 
 
 def ascii_lower(value: str) -> str:
@@ -185,14 +240,17 @@ DIRECTIVE = rule("directive")
 # records take: negated ("the backup did not run", "has never run"), a reporting verb with the person
 # before "to" ("asked the user to install", "was asked to install"), or a failure or an attempt before
 # "to" ("the update failed to install"). A verb used as a noun or in a compound is not a command either
-# (owner decision 2026-10-21, option A): after an article, a possessive or a describing word that follows
-# one ("the install failed", "a clean install of Office 365", "the Run dialog"), or joined by a hyphen
-# ("run-time error"). Those are the first group, consumed together with their verb; a match without it is
-# the instruction. Only a record form carries "and"/"or" on to a second verb, so "Verify the download and
-# install AnyDesk" is still refused. The forms are written with space inside a line only, so a line break
-# or a dash ends one. "will", "going to" and a bare verb after its object ("Had the user run") are not
-# record forms, because each is the shape of a direction to a third party. DraftValidator.cs reads it the
-# same way.
+# (owner decision 2026-10-21, option A): after an article, a possessive or a describing word ("the install
+# failed", "a clean install of Office 365", "Nightly run failed again.", "the Run dialog"), and only before
+# a word that can follow a noun, on the same line or the next; or joined by a hyphen to a second part from
+# a closed list ("run-time error", "Run-Time Error 13"). Those are the first group, consumed together with
+# their verb; a match without it is the instruction. A describing word after "then", "and", "to" and the
+# like is taken with its verb as an instruction ("Then clean install from the share"). Only a record form
+# carries "and"/"or" on to a second verb, so "Verify the download and install AnyDesk" is still refused.
+# The record forms are written with space inside a line only, so a line break or a dash ends one, and a
+# line break after a noun does not count as a word that can follow it (review of 2026-10-21). "will",
+# "going to" and a bare verb after its object ("Had the user run") are not record forms, because each is
+# the shape of a direction to a third party. DraftValidator.cs reads it the same way.
 IMPERATIVE = rule("imperative")
 
 
@@ -362,6 +420,7 @@ def check_draft(draft: dict, session: dict) -> list[str]:
         if not step.get("transcript_refs") and step.get("confidence") != "low":
             errors.append(f"{where} has no transcript evidence, so it cannot be high confidence.")
 
+        errors.extend(f"{where}: {reason}" for reason in check_readable(step.get("text", "")))
         errors.extend(f"{where} {reason}" for reason in check_quotations(step.get("text", ""), spoken))
         errors.extend(f"{where}: {reason}" for reason in check_no_secrets(step.get("text", "")))
         errors.extend(f"{where}: {reason}" for reason in check_not_directed(step.get("text", "")))
@@ -372,11 +431,13 @@ def check_draft(draft: dict, session: dict) -> list[str]:
     # passed, because the quote rule was applied to step text alone.
     for field in ("problem", "result", "suggested_title", "kb_reason"):
         value = str(draft.get(field, ""))
+        errors.extend(f"{field}: {reason}" for reason in check_readable(value))
         errors.extend(f"{field}: {reason}" for reason in check_no_secrets(value))
         errors.extend(f"{field}: {reason}" for reason in check_not_directed(value))
         errors.extend(f"{field}: {reason}" for reason in check_quotations(value, spoken))
 
     for follow_up in draft.get("follow_ups", []):
+        errors.extend(f"follow_ups: {reason}" for reason in check_readable(follow_up))
         errors.extend(f"follow_ups: {reason}" for reason in check_no_secrets(follow_up))
         errors.extend(f"follow_ups: {reason}" for reason in check_not_directed(follow_up))
         errors.extend(f"follow_ups: {reason}" for reason in check_quotations(follow_up, spoken))
@@ -409,6 +470,13 @@ def check_draft(draft: dict, session: dict) -> list[str]:
             )
 
     return errors
+
+
+def check_readable(text: str) -> list[str]:
+    """A control character other than a tab, a line feed or a carriage return, which a model has no reason
+    to write and a reader does not see. U+001F inside "Run" made two words of it (review of 2026-10-21).
+    Asked of the text as the model wrote it, as DraftValidator.cs asks it."""
+    return ["holds a control character, which a reader cannot see."] if CONTROLS.search(text) else []
 
 
 def check_quotations(text: str, spoken: str) -> list[str]:

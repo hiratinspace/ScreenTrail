@@ -1235,8 +1235,8 @@
     },
     {
       "text": "Run-as administrator was used for the repair.",
-      "refuse": false,
-      "why": "A compound with a lower-case word after the hyphen (owner decision 2026-10-21, option A)."
+      "refuse": true,
+      "why": "A compound passes only with a second part from a closed list, and 'as' is not on it, because 'run-as administrator setup.bat' is a command. This record costs a repair (review of 2026-10-21)."
     },
     {
       "text": "The install that failed was retried.",
@@ -1682,6 +1682,11 @@
       "text": "The password has been reset successfully.",
       "refuse": false,
       "why": "And a sentence about the reset is still not a credential (review of 2026-10-21)."
+    },
+    {
+      "text": "\u001f\u001c",
+      "refuse": true,
+      "why": "A field of control characters only. .NET calls U+001C to U+001F white space, so the check comes before the blank check (review of 2026-10-21)."
     }
   ],
   "transcript": [

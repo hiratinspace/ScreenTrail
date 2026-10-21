@@ -532,14 +532,20 @@ def write(cases: list[dict]) -> None:
     OUT.write_text(text, encoding="utf-8")
 
 
-def ask_dotnet(texts: list[str], patterns: list[tuple[str, str, bool]], characters: list[str]) -> dict:
-    """What .NET reads, finds and refuses, from engine_probe.cs."""
+def ask_dotnet(
+    texts: list[str],
+    patterns: list[tuple[str, str, bool]],
+    characters: list[str],
+    read_only: list[str] | None = None,
+) -> dict:
+    """What .NET reads, finds and refuses, from engine_probe.cs. For read_only, only what it reads."""
     with tempfile.TemporaryDirectory() as scratch:
         request, answer = Path(scratch) / "request.json", Path(scratch) / "answer.json"
         body = {
             "texts": texts,
             "characters": characters,
             "patterns": [{"name": n, "pattern": p, "ignore_case": i} for n, p, i in patterns],
+            "read_only": read_only or [],
         }
         request.write_text(json.dumps(body), encoding="utf-8")
         dotnet = os.environ.get("DOTNET", str(Path.home() / ".dotnet" / "dotnet"))
@@ -564,14 +570,18 @@ def check(cases: list[dict], exhaustive: bool) -> int:
     pinned = [c["refuse"] for c in cases]
     whys = [c["why"] for c in cases]
     characters: list[str] = []
+    astral: list[str] = []
     if exhaustive:
         every = [chr(c) for c in range(0x10000) if not 0xD800 <= c <= 0xDFFF]
         texts += every
         expected += [None] * len(every)
         pinned += [None] * len(every)
         whys += [f"U+{ord(c):04X} on its own" for c in every]
+        # Every astral code point is compared by its reading alone, between two ASCII letters, because
+        # one inside a word is where a difference matters and a million texts are too many to match.
+        astral = ["a" + chr(c) + "b" for c in range(0x10000, 0x110000)]
         characters = sorted(
-            {c for text in every for c in checks.as_read(text)} | set("abcdefghijklmnopqrstuvwxyz")
+            {c for text in every + astral for c in checks.as_read(text)} | set("abcdefghijklmnopqrstuvwxyz")
         )
 
     patterns = checks.shared_patterns()
@@ -585,7 +595,7 @@ def check(cases: list[dict], exhaustive: bool) -> int:
     probes = patterns + [(n + " ignoring case", p, True) for n, p, i in single if n in ("word", "letter")]
     probes += [("digit", "[0-9]", False), ("any", ".", False)]
     probes += [(f"'{x}' ignoring case", x, True) for x in "abcdefghijklmnopqrstuvwxyz"]
-    net = ask_dotnet(texts, probes, characters)
+    net = ask_dotnet(texts, probes, characters, astral)
 
     failures = 0
 
@@ -602,6 +612,13 @@ def check(cases: list[dict], exhaustive: bool) -> int:
                 f"reads differently: {whys[i]}: python {ours!r}, .NET {net['as_read'][i]!r}, "
                 f"pinned {expected[i]!r}"
             )
+    if len(net["read_only"]) != len(astral):
+        differ(f".NET read {len(net['read_only'])} astral texts of {len(astral)}")
+    else:
+        for text, theirs in zip(astral, net["read_only"], strict=True):
+            ours = checks.as_read(text)
+            if ours != theirs:
+                differ(f"reads differently: U+{ord(text[1]):04X} in a word: python {ours!r}, .NET {theirs!r}")
     for name_, pattern, ignore_case in probes:
         compiled = checks.compile_shared(pattern, ignore_case)
         for i, reads in enumerate(net["as_read"]):
@@ -624,7 +641,8 @@ def check(cases: list[dict], exhaustive: bool) -> int:
                 )
     for i, text in enumerate(texts):
         ours = bool(
-            checks.check_quotations(text, "")
+            checks.check_readable(text)
+            or checks.check_quotations(text, "")
             or checks.check_no_secrets(text)
             or checks.check_not_directed(text)
         )
@@ -633,7 +651,8 @@ def check(cases: list[dict], exhaustive: bool) -> int:
                 f"judged differently: {whys[i]}: python {ours}, .NET {net['refused'][i]}, pinned {pinned[i]}"
             )
     print(
-        f"{len(cases)} cases, {len(texts) - len(cases)} more characters, {len(probes)} patterns, "
+        f"{len(cases)} cases, {len(texts) - len(cases)} more characters, {len(astral)} astral readings, "
+        f"{len(probes)} patterns, "
         f"{len(characters)} characters a reading can hold: {failures} differences"
     )
     return failures

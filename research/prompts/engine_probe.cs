@@ -11,7 +11,7 @@
 // text, DraftValidator.AsRead of it and whether DraftValidator refuses a draft whose result is the text;
 // and for each pattern, compiled as the validator compiles it, every match in each text as read: its value
 // and whether the first group took part. With "classes", it also answers, for each single-character
-// pattern, which of the given characters it matches.
+// pattern, which of the given characters it matches. For each of "read_only", it answers only AsRead.
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using ScreenTail.Api.Summarize;
@@ -42,7 +42,11 @@ foreach (var p in request.GetProperty("patterns").EnumerateArray())
     }
 }
 
-File.WriteAllText(args[1], JsonSerializer.Serialize(new { as_read = read, refused, matches, classes }));
+var readOnly = request.TryGetProperty("read_only", out var only)
+    ? only.EnumerateArray().Select(t => DraftValidator.AsRead(t.GetString()!)).ToList()
+    : [];
+
+File.WriteAllText(args[1], JsonSerializer.Serialize(new { as_read = read, refused, matches, classes, read_only = readOnly }));
 
 static DraftJson Draft(string result) => new()
 {
