@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using ScreenTail.Api.Summarize;
 
 namespace ScreenTail.Api.Tests.Summarize;
@@ -43,6 +44,33 @@ public sealed class SharedRulesTests
         var shared = Shared();
 
         Assert.All(DraftRules.AsShared().Keys, name => Assert.True(shared.ContainsKey(name), $"DraftRules has '{name}' and shared-rules.json does not."));
+    }
+
+    /// <summary>Keys whose values are words or data, not patterns.</summary>
+    private static readonly HashSet<string> NotPatterns = new(StringComparer.Ordinal)
+    {
+        "redaction_markers", "connectives", "digit_zeros", "folds", "ignore_case", "value_breaks",
+    };
+
+    /// <summary>
+    /// A shorthand .NET's Regex and Python's re read differently, or that only one of them has. <c>\s</c>
+    /// takes U+001C to U+001F in Python and not here, <c>\w</c> and <c>\b</c> disagree about combining
+    /// marks, connector punctuation and other-number characters, <c>\d</c> about which digits count,
+    /// <c>\Z</c> about a final line break, and <c>\p</c> does not exist in Python's re (security check,
+    /// 2026-10-21). An escaped backslash before the letter is not one.
+    /// </summary>
+    private static readonly Regex Shorthand = new(@"(?<!\\)(?:\\\\)*\\[wWdDsSbBpPzZAG]", RegexOptions.CultureInvariant);
+
+    [Fact]
+    public void NoRuleUsesAShorthandTheEnginesReadDifferently()
+    {
+        foreach (var (name, values) in DraftRules.AsShared().Where(rule => !NotPatterns.Contains(rule.Key)))
+        {
+            foreach (var pattern in values)
+            {
+                Assert.False(Shorthand.IsMatch(pattern), $"{name} uses '{Shorthand.Match(pattern).Value}'.");
+            }
+        }
     }
 
     private static Dictionary<string, IReadOnlyList<string>> Shared()

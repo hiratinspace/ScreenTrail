@@ -215,3 +215,21 @@ def test_the_ssn_cue_is_the_clients():
     # "SSN123456789" are masked there. The validators needed a boundary on both sides of it.
     cue = re.search(r"\(\?<=\(\?i:(.*?)\)\\s\{0,3\}", client_pattern("Ssn")).group(1)
     assert RULES["ssn_cued"].startswith("(?:" + cue + ")"), "The client's SSN cue and the shared one differ."
+
+
+# Keys whose values are words or data, not patterns.
+NOT_PATTERNS = {"redaction_markers", "connectives", "digit_zeros", "folds", "ignore_case", "value_breaks"}
+
+# A shorthand Python's re and .NET's Regex read differently, or that only one of them has: \s takes
+# U+001C to U+001F in Python and not in .NET, \w and \b disagree about combining marks, connector
+# punctuation and other-number characters, \d about which digits count, \Z about a final line break, and
+# \p does not exist in Python's re. An escaped backslash before the letter is not one.
+SHORTHAND = re.compile(r"(?<!\\)(?:\\\\)*\\[wWdDsSbBpPzZAG]")
+
+
+def test_no_shared_pattern_uses_a_shorthand_the_engines_read_differently():
+    for name, value in RULES.items():
+        if name.startswith("_") or name in NOT_PATTERNS:
+            continue
+        for pattern in value if isinstance(value, list) else [value]:
+            assert not SHORTHAND.search(pattern), f"{name} uses {SHORTHAND.search(pattern).group()!r}."

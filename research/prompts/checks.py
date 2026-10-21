@@ -123,6 +123,11 @@ DIRECTIVE = re.compile("|".join(RULES["directive"]), re.IGNORECASE)
 IMPERATIVE = re.compile(RULES["imperative"], re.IGNORECASE)
 
 
+def as_read(text: str) -> str:
+    """The text as every rule reads it. Not built yet: the differential cases say what it must do."""
+    return text
+
+
 def next_word(text, start):
     """The next word after start, or None at the end of the sentence or the text."""
     i = start

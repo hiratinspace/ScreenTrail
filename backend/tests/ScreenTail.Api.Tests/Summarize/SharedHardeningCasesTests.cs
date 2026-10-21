@@ -87,7 +87,8 @@ public sealed class SharedHardeningCasesTests
             ?? throw new InvalidOperationException("hardening-cases.json could not be read.");
     }
 
-    private static DraftJson Draft(string result) => new()
+    /// <summary>A draft whose result field is the case's text. <see cref="DifferentialCasesTests"/> uses it too.</summary>
+    internal static DraftJson Draft(string result) => new()
     {
         Problem = "Nothing would print from the reception workstation.",
         Steps = [],
@@ -105,7 +106,7 @@ public sealed class SharedHardeningCasesTests
     /// The session every case is judged against. Its transcript comes from the file, so a quotation case
     /// means the same thing here as it does to <c>checks.py</c>.
     /// </summary>
-    private static SummarizeBundle Bundle() => new()
+    internal static SummarizeBundle Bundle() => new()
     {
         SessionId = "s1",
         DurationMs = 10 * 60 * 1000,

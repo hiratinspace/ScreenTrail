@@ -125,6 +125,9 @@ public static class DraftValidator
         return safe.ToString();
     }
 
+    /// <summary>The text as every rule reads it. Not built yet: the differential cases say what it must do.</summary>
+    public static string AsRead(string text) => text;
+
     /// <returns>Why this draft may not be shown. Empty means it is fine to store.</returns>
     public static IReadOnlyList<string> Check(DraftJson draft, SummarizeBundle bundle)
     {
