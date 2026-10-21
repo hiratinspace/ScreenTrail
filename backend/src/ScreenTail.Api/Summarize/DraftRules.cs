@@ -409,17 +409,39 @@ internal static class DraftRules
         + "|cancelled|canceled|completed|pending|queued|delayed";
 
     /// <summary>
-    /// What a noun is not followed by: an object. "Have the first install the agent" is a command whatever
-    /// stands in front of the verb, and so is a noun followed by a name or a file ("Have the new install
-    /// AnyDesk", "install anydesk.exe"): see <see cref="Noun"/>. "that" and "this" are allowed after it,
-    /// because "the install that failed" and "the install this morning" are how a record reads.
+    /// The words that can follow a listed verb used as a noun, and nothing else: a verb a record uses of it
+    /// ("the install failed", "the download stalled"), a preposition ("a clean install of Office 365",
+    /// "the scheduled run at 2am"), a noun it names ("the Run dialog", "the download link", "the run
+    /// key"), and the words that join a clause to it ("the install and the reboot", "the install because
+    /// the disk was full"). A clause mark or the end of the text may follow it as well. "this", "that" and
+    /// "which" may not, because each can be the object of a command: "Do a run that now" (security note,
+    /// 2026-10-21).
+    ///
+    /// A closed list, because the open one was a list of what may not follow, and the next object
+    /// nobody listed went through: "The install anydesk now" (security note, 2026-10-21). An unlisted
+    /// word after a noun costs a repair; an unlisted object after a command is refused. A verb after
+    /// "and" is judged on its own, so "and" does not carry a command through.
     /// </summary>
-    private const string ObjectAfter = "the|a|an|it|them|these|those|his|her|their|our|my|your|its|each|any|all|some|him|me|us|you";
+    private const string Follower =
+        "failed|fails|stalled|stalls|finished|finishes|completed|completes|succeeded|worked|works|hung|hangs|froze"
+        + "|crashed|stopped|stops|started|starts|ran|runs|took|takes|timed|errored|broke|kept|went|got|returned"
+        + "|reported|showed|shows|seemed|looked|appeared|began|continued|resumed|restarted|retried|reached|hit|left"
+        + "|caused|triggered|prompted|needed|needs|required|requires|was|were|is|are|has|had|have|did|does|would"
+        + "|could|will|can|may|might|should|must|wasn['\u2019\u02bc]t|weren['\u2019\u02bc]t|isn['\u2019\u02bc]t"
+        + "|hasn['\u2019\u02bc]t|hadn['\u2019\u02bc]t|didn['\u2019\u02bc]t|doesn['\u2019\u02bc]t|won['\u2019\u02bc]t"
+        + "|wouldn['\u2019\u02bc]t|couldn['\u2019\u02bc]t|can['\u2019\u02bc]t"
+        + "|of|at|on|for|from|in|into|after|before|during|with|without|over|under|by|via|through|until|since"
+        + "|overnight|again|today|tonight|yesterday|earlier|later|then|and|or|but|so|because|when|while|if"
+        + "|dialog|dialogue|box|window|menu|button|history|log|logs|key|command|queue|step|steps|phase|stage"
+        + "|folder|directory|path|wizard|prompt|process|task|job|time|times|schedule|speed|link|page|size|count"
+        + "|status|result|results|report|error|errors|attempt|attempts|option|options|setting|settings|screen"
+        + "|bar|progress|list|cache|location|source|package|media|type|mode|policy|limit";
 
     /// <summary>
     /// A listed verb used as a noun (owner decision 2026-10-21, option A): after an article, a determiner
-    /// or a possessive, with up to two describing words between, and with no object after it. "the
-    /// install failed", "a clean install of Office 365", "the scheduled run at 2am", "the Run dialog".
+    /// or a possessive, with up to two describing words between, and followed by a clause mark, the end
+    /// of the text or a <see cref="Follower"/>. "the install failed", "a clean install of Office 365", "the
+    /// scheduled run at 2am", "the Run dialog".
     ///
     /// It covers its own word and nothing joined to it. The last round removed a noun form because the
     /// and/or chain hung off it, so "Verify the download and install AnyDesk" passed. This one has no
@@ -428,7 +450,7 @@ internal static class DraftRules
     private const string Noun =
         Start + "(?:" + Determiner + "|" + Possessive + ")(?:" + Gap + "(?:" + Describing + ")" + End + "){0,2}"
         + Gap + "(?:" + Verbs + ")" + End
-        + "(?!" + Gap + "(?:(?:" + ObjectAfter + ")" + End + "|(?-i:[A-Z])|[^ \\n.!?;:,]+\\.[^ \\n.!?;:,]))";
+        + "(?=[.,;:!?)\\n]|" + Gap + "(?:[.,;:!?)\\n]|(?:" + Follower + ")" + End + ")|[ ]*(?!.)(?!\\n))";
 
     /// <summary>
     /// A listed verb joined by a hyphen to the word after it, which makes a compound: "run-time error",
