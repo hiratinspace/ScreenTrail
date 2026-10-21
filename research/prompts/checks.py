@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from pathlib import Path
 
 PROMPT = Path(__file__).resolve().parent / "note_v1.md"
@@ -25,6 +26,83 @@ PROMPT = Path(__file__).resolve().parent / "note_v1.md"
 # SharedRulesTests holds them to this file, so the two validators are built from one list rather than
 # from two that each claim to mirror the other (2026-09-19 and 2026-10-12 reviews).
 RULES = json.loads((Path(__file__).resolve().parent / "shared-rules.json").read_text(encoding="utf-8"))
+
+# The same pattern is not the same rule unless both engines read it the same way, and Python's re and
+# .NET's Regex do not (security check, 2026-10-21). Python's \s takes U+001C to U+001F and .NET's does not;
+# \w and \b disagree about combining marks, connector punctuation and other-number characters; under
+# IGNORECASE Python folds the dotted and dotless i and the long s into ASCII and .NET does not; and .NET
+# counts an astral character as two. So every text goes through as_read() before any rule, as
+# DraftValidator.AsRead does, and no shared pattern uses a shorthand the engines read differently.
+# differential-cases.json holds both to it.
+IGNORE_CASE = set(RULES["ignore_case"])
+
+
+def compile_shared(pattern: str, ignore_case: bool) -> re.Pattern:
+    """A shared pattern as both validators compile it: IGNORECASE exactly when the shared file says so."""
+    return re.compile(pattern, re.IGNORECASE if ignore_case else 0)
+
+
+def rule(name: str) -> re.Pattern:
+    """One of the shared rules, its alternatives joined as DraftValidator.cs joins them."""
+    value = RULES[name]
+    return compile_shared("|".join(value) if isinstance(value, list) else value, name in IGNORE_CASE)
+
+
+def shared_patterns() -> list[tuple[str, str, bool]]:
+    """Every shared value that is a pattern, as (name, pattern, ignore case), for differential.py --check."""
+    data = {"redaction_markers", "connectives", "folds", "digit_zeros", "ignore_case", "value_breaks"}
+    return [
+        (name, "|".join(value) if isinstance(value, list) else value, name in IGNORE_CASE)
+        for name, value in RULES.items()
+        if not name.startswith("_") and name not in data
+    ]
+
+
+NONCHARACTERS = rule("noncharacters")
+UNSEEN = compile_shared(RULES["invisible"] + "|" + RULES["marks"], False)
+LINE_BREAK = rule("line_break")
+SPACE = rule("space")
+FOLDS = {pair[0]: pair[1] for pair in RULES["folds"]}
+DIGIT_ZEROS = [ord(zero) for zero in RULES["digit_zeros"]]
+LETTER = rule("letter")
+ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+
+
+def settled(text: str) -> str:
+    """One U+FFFD for each astral character, each lone surrogate and each noncharacter: what .NET counts
+    as one character, and nothing its normaliser refuses."""
+    text = NONCHARACTERS.sub("\ufffd", text)
+    return "".join("\ufffd" if ord(c) > 0xFFFF or 0xD800 <= ord(c) <= 0xDFFF else c for c in text)
+
+
+def as_read(text: str) -> str:
+    """The text as every rule reads it, and as a person reads it on screen.
+
+    DraftValidator.AsRead takes the same steps: astral characters, lone surrogates and noncharacters become
+    U+FFFD; the text is decomposed (NFKD); invisible characters and generic combining marks are removed;
+    it is composed again (NFKC); then the folds are applied, every decimal digit becomes its ASCII digit,
+    every line break a line feed and every other space a plain one."""
+    read = settled(
+        unicodedata.normalize("NFKC", UNSEEN.sub("", unicodedata.normalize("NFKD", settled(text))))
+    )
+    chars = []
+    for char in read:
+        code = ord(char)
+        if char in FOLDS:
+            char = FOLDS[char]
+        elif code > 0x7F:
+            for zero in DIGIT_ZEROS:
+                if zero <= code <= zero + 9:
+                    char = chr(ord("0") + code - zero)
+                    break
+        chars.append(char)
+    return SPACE.sub(" ", LINE_BREAK.sub("\n", "".join(chars)))
+
+
+def ascii_lower(value: str) -> str:
+    """A to Z made a to z and nothing else, so a comparison means the same thing in both validators."""
+    return value.translate(ASCII_LOWER)
+
 
 # The values schema.json allows, and the only ones the client can read. Anything else became a 200 the
 # client could not parse and retried, eight billed times (2026-10-12 review).
@@ -38,31 +116,26 @@ MAX_MINUTES = 1440
 # after one is still found: the walk used to stop at the marker and let it through.
 REDACTION_MARKERS = set(RULES["redaction_markers"])
 
-# Characters a reader does not see: zero-width spaces and joiners, soft hyphens, direction marks and
-# overrides, and the byte order mark. Removed before the secret and instruction rules, so a rule reads
-# the text as a person does. "In\u200bstall the agent" is "Install the agent" on screen, and a card with
-# zero-width spaces between its groups is a card.
-INVISIBLE = re.compile(RULES["invisible"])
-
 # Quoted phrases must be real quotations from the transcript. Every pair of marks a model might reach
 # for, not only straight doubles. An apostrophe inside a word is folded first, because it is the same
 # character as a closing single quote: "I've" ended a curly quotation after one letter, and two
 # possessives in one field read as a quotation nobody said.
-WORD_APOSTROPHE = re.compile(RULES["word_apostrophe"])
-QUOTE = re.compile(RULES["quoted"])
-SSN = re.compile(RULES["ssn"])
+WORD_APOSTROPHE = rule("word_apostrophe")
+QUOTE = rule("quoted")
+SSN = rule("ssn")
 
 # An unformatted nine-digit run is only an SSN where something says so. Nine digits on their own are an
 # order or part number far more often, and masking every one of them would be its own kind of wrong.
-SSN_CUED = re.compile(RULES["ssn_cued"], re.IGNORECASE)
+SSN_CUED = rule("ssn_cued")
 
 # Where a card can be: digit groups of any length joined by one or two spaces (non-breaking ones too),
 # hyphens or dots, and touching anything but another digit. The card inside a run is found by trying
 # windows of whole groups, as the client's pattern library does, because a CVV beside the card arrives in
 # the same run and the run as a whole fails the checksum. The model rewrites what it reads, so its
 # separators are not bound to the ones the client masks.
-CARD_RUN = re.compile(RULES["card_run"])
+CARD_RUN = rule("card_run")
 DIGIT_GROUP = re.compile(r"[0-9]+")
+DIGIT = re.compile(r"[0-9]")
 CARD_DIGITS = range(13, 20)
 
 # Only the cue. Where the credential sits after it is a question about how somebody writes or speaks,
@@ -74,19 +147,19 @@ CARD_DIGITS = range(13, 20)
 # and the screen text before upload, so the model sees [SECRET] there. Here the same walk could only catch
 # a password the model invented, and it refused everyday notes such as "The password was reset
 # successfully." to do it.
-CREDENTIAL_CUE = re.compile(RULES["credential_cue"], re.IGNORECASE)
+CREDENTIAL_CUE = rule("credential_cue")
 
 # Cues for a credential that is usually only digits, after which four digits count as one.
-PIN_CUE = re.compile(RULES["pin_cue"], re.IGNORECASE)
+PIN_CUE = rule("pin_cue")
 
 # Words that join a cue to the credential, or that somebody says while remembering one. Skipped rather
-# than treated as the value.
+# than treated as the value, and compared in ASCII lower case, as DraftValidator.cs compares them.
 CONNECTIVES = set(RULES["connectives"])
 
 # How far past the cue to look, and how the text is cut into words. A full stop ends the sentence and
 # with it any claim that what follows is the credential.
 MAX_STEPS = 6
-WORD = re.compile(r"[^\s,.;!?:=\"']+")
+WORD = re.compile("[^" + re.escape(RULES["value_breaks"]) + "]+")
 SENTENCE_END = set(".;!?")
 
 # What separates a credential from a sentence about one. "Outlook prompted for a password repeatedly"
@@ -94,18 +167,18 @@ SENTENCE_END = set(".;!?")
 # thing Rule 5 forbids. A failing check fails the whole draft, so a false positive here throws away a
 # correct note: the value has to look like a secret, not merely follow the word. Letters and digits in
 # any script, since the ASCII-only version let a password with one accented letter through.
-SECRET_SHAPED = re.compile(RULES["secret_shaped"])
-PIN_SHAPED = re.compile(RULES["pin_shaped"])
+SECRET_SHAPED = rule("secret_shaped")
+PIN_SHAPED = rule("pin_shaped")
 
 # The C# pattern library masks these on the frame; this is the backstop for a model putting one back, or
 # for one that survived a redaction miss upstream and was read out of ocr_text.
 KEY_SHAPES = RULES["key_shapes"]
-KEY_SHAPE = re.compile("|".join(KEY_SHAPES))
+KEY_SHAPE = rule("key_shapes")
 
 # A note is read by a technician and may be published to a customer. An instruction to go and run
 # something, or an address to fetch it from, is not a thing a session produces on its own: it is a
 # thing a screen can say, and the model has no way to tell the difference.
-DIRECTIVE = re.compile("|".join(RULES["directive"]), re.IGNORECASE)
+DIRECTIVE = rule("directive")
 
 # A verb that directs somebody to install, run, download, delete or disable something is an instruction
 # wherever it stands, on its own or with anything after it, unless it is in one of the forms T-204's
@@ -120,12 +193,7 @@ DIRECTIVE = re.compile("|".join(RULES["directive"]), re.IGNORECASE)
 # or a dash ends one. "will", "going to" and a bare verb after its object ("Had the user run") are not
 # record forms, because each is the shape of a direction to a third party. DraftValidator.cs reads it the
 # same way.
-IMPERATIVE = re.compile(RULES["imperative"], re.IGNORECASE)
-
-
-def as_read(text: str) -> str:
-    """The text as every rule reads it. Not built yet: the differential cases say what it must do."""
-    return text
+IMPERATIVE = rule("imperative")
 
 
 def next_word(text, start):
@@ -139,14 +207,20 @@ def next_word(text, start):
     return match if match else None
 
 
+def is_punctuation(value: str) -> bool:
+    """A short word with no letter or digit in it: a dash, an arrow, a star. Three characters at most,
+    because a longer run of symbols can be the password. DraftValidator.cs asks the same."""
+    return len(value) <= 3 and not LETTER.search(value) and not DIGIT.search(value)
+
+
 def credential_after(text, start, digits_alone=False):
     """Whether a credential follows a cue, looking past the words that join the two.
 
-    The first word that is not a joining word decides. If it looks like a secret, it is one. If it is an
-    ordinary word with a joining word behind it, the cue was still naming what the credential is for
-    ("the password on the router is Winter2026") and the walk continues. A credential said as two words
-    ("Winter 2026") is judged on the pair, because neither half looks like a secret alone; only when the
-    first half has a letter in it, or "12 characters" would be a password. After a PIN or passcode cue
+    The first word that is not a joining word or punctuation decides. If it looks like a secret, it is one.
+    If it is an ordinary word with a joining word behind it, the cue was still naming what the credential
+    is for ("the password on the router is Winter2026") and the walk continues. A credential said as two
+    words ("Winter 2026") is judged on the pair, because neither half looks like a secret alone; only when
+    the first half has a letter in it, or "12 characters" would be a password. After a PIN or passcode cue
     (digits_alone), four digits are the credential, and a pair counts only after a joining word.
     """
     at = start
@@ -157,7 +231,9 @@ def credential_after(text, start, digits_alone=False):
             return False
 
         value = word.group()
-        if value.lower() in CONNECTIVES:
+        if ascii_lower(value) in CONNECTIVES or is_punctuation(value):
+            # A joining word, or punctuation between the cue and the value: "the password is - Winter2026"
+            # was let through because the hyphen was read as the value.
             at = word.end()
             skipped = True
             continue
@@ -171,11 +247,11 @@ def credential_after(text, start, digits_alone=False):
             # is Winter 2026" is a credential; "the PIN pad 2041" is a pad with a number on it.
             if (
                 (skipped or not digits_alone)
-                and any(c.isalpha() for c in value)
+                and LETTER.search(value)
                 and SECRET_SHAPED.match(value + following.group())
             ):
                 return True
-            if following.group().lower() in CONNECTIVES:
+            if ascii_lower(following.group()) in CONNECTIVES:
                 at = word.end()
                 continue
 
@@ -230,17 +306,19 @@ def carries_a_card(text: str) -> bool:
 
 
 def without_markers(text: str) -> str:
-    """The text as the secret and instruction rules read it: invisible characters removed, and each
-    redaction marker blanked."""
-    text = INVISIBLE.sub("", text)
+    """The text as the secret and instruction rules read it: as read, with each redaction marker blanked."""
+    text = as_read(text)
     for marker in REDACTION_MARKERS:
         text = text.replace(marker, " ")
     return text
 
 
 def normalise(text: str) -> str:
-    """One space between words, lower case, and every apostrophe the same one."""
-    return re.sub(r"\s+", " ", text).replace("\u2019", "'").replace("\u02bc", "'").strip().lower()
+    """Text as it is compared with the transcript, once both are as read: one space between words, ASCII
+    lower case, and every apostrophe the same one. Lower case is ASCII only because the engines' own
+    lower-casing differs outside it: str.lower() lowers a Greek capital sigma by where it stands in the
+    word, and .NET does not."""
+    return ascii_lower(re.sub("[ \n]+", " ", text).replace("\u2019", "'").replace("\u02bc", "'").strip(" "))
 
 
 def check_draft(draft: dict, session: dict) -> list[str]:
@@ -254,7 +332,7 @@ def check_draft(draft: dict, session: dict) -> list[str]:
         if not f.get("excluded_by_user") and not f.get("sensitive_context") and not f.get("redaction_pending")
     }
     segments = {t["id"]: t["text"] for t in session.get("transcript", [])}
-    spoken = normalise(" ".join(segments.values()))
+    spoken = normalise(" ".join(as_read(text) for text in segments.values()))
 
     if draft.get("prompt_version") != prompt_version():
         errors.append(f"Draft came from prompt {draft.get('prompt_version')!r}, not {prompt_version()!r}.")
@@ -335,7 +413,7 @@ def check_draft(draft: dict, session: dict) -> list[str]:
 
 def check_quotations(text: str, spoken: str) -> list[str]:
     """Rule 4. A phrase in quotation marks has to be one somebody actually said."""
-    folded = WORD_APOSTROPHE.sub("\u02bc", text)
+    folded = WORD_APOSTROPHE.sub("\u02bc", as_read(text))
     quotations = (double or single or reversed_ for double, single, reversed_ in QUOTE.findall(folded))
     return [
         f"quotes {quoted!r}, which nobody said in this session."
@@ -378,9 +456,8 @@ def check_no_secrets(text: str) -> list[str]:
 
     # "the password is [REDACTED]" is the redaction working and must stay; "the password is Summer2024"
     # is the thing Rule 5 forbids.
-    if (
-        any(credential_after(text, cue.end()) for cue in CREDENTIAL_CUE.finditer(text))
-        or any(credential_after(text, cue.end(), digits_alone=True) for cue in PIN_CUE.finditer(text))
+    if any(credential_after(text, cue.end()) for cue in CREDENTIAL_CUE.finditer(text)) or any(
+        credential_after(text, cue.end(), digits_alone=True) for cue in PIN_CUE.finditer(text)
     ):
         reasons.append("reproduces a credential.")
 

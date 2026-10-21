@@ -75,6 +75,22 @@ public sealed class DifferentialCasesTests
     }
 
     [Fact]
+    public void EveryCharacterCanBeRead()
+    {
+        // .NET's normaliser refuses a string with a noncharacter or a lone surrogate in it, and a draft is
+        // whatever the model wrote. A throw here is a 500 after the call was paid for.
+        for (var c = 0; c <= 0xFFFF; c++)
+        {
+            var one = ((char)c).ToString();
+            var read = DraftValidator.AsRead("a" + one + "b");
+            Assert.StartsWith("a", read, StringComparison.Ordinal);
+        }
+
+        Assert.Equal("\uFFFD", DraftValidator.AsRead("\uD800"));
+        Assert.Equal("\uFFFD", DraftValidator.AsRead("\uD83D\uDE00"));
+    }
+
+    [Fact]
     public void TheFileHasAFewHundredCasesAndBothAnswers()
     {
         // A file that failed to load, or one that only says no, would make every case above vacuous.

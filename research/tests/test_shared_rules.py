@@ -36,6 +36,40 @@ def client_pattern(name: str) -> str:
     return "".join(re.findall(r'@"((?:[^"]|"")*)"', attribute)).replace('""', '"')
 
 
+START = "(?<!" + RULES["word"] + ")"
+END = "(?!" + RULES["word"] + ")"
+
+
+def explicit(pattern: str) -> str:
+    """A client pattern in the shared spelling. The client is .NET only, so it may use \\b, \\d and \\s; the
+    shared rules spell each out, because Python's re reads them differently (security check, 2026-10-21).
+    A \\b in front of a word is where one starts, and one at the end or before | or ) is where one ends."""
+    out, i = [], 0
+    while i < len(pattern):
+        if pattern.startswith("\\\\", i):
+            out.append("\\\\")
+            i += 2
+        elif pattern.startswith("\\b", i):
+            out.append(END if i + 2 == len(pattern) or pattern[i + 2] in "|)" else START)
+            i += 2
+        elif pattern.startswith("\\d", i):
+            out.append("[0-9]")
+            i += 2
+        elif pattern.startswith("\\s", i):
+            out.append("[ \\n]")
+            i += 2
+        else:
+            out.append(pattern[i])
+            i += 1
+    return "".join(out)
+
+
+def unwrap(pattern: str) -> str:
+    """A shared pattern without the word start in front of it and the word end after it."""
+    pattern = pattern.removeprefix(START)
+    return pattern.removesuffix(END)
+
+
 def alternatives(pattern: str) -> list[str]:
     """The top-level alternatives inside the pattern's outermost group."""
     inner = pattern.strip()
@@ -126,7 +160,7 @@ def test_every_key_shape_the_client_masks_is_one_the_validators_know():
             # The client's cue-and-value rule. It used to be answered by the cue walk, whose cue words
             # needed a word boundary and a "key" after the name: "access_token=", "client_secret:" and
             # "Auth:" were masked on the device and passed here. The same rule is a key shape now.
-            assert consumed(shape) in known, (
+            assert explicit(consumed(shape)) in known, (
                 f"The client masks a value after the cue in {shape!r} "
                 "and shared-rules.json has no key shape for it."
             )
@@ -137,15 +171,17 @@ def test_every_key_shape_the_client_masks_is_one_the_validators_know():
 
 
 def test_every_password_cue_the_client_knows_is_one_the_validators_know():
-    ours = alternatives(RULES["credential_cue"]) + alternatives(RULES["pin_cue"])
-    client = alternatives(client_pattern("PasswordCue"))
+    ours = alternatives(unwrap(RULES["credential_cue"])) + alternatives(unwrap(RULES["pin_cue"]))
+    client = alternatives(unwrap(explicit(client_pattern("PasswordCue"))))
     assert len(client) >= 5, "The client's password cues did not parse, so this test would check nothing."
     for cue in client:
         assert cue in ours, f"The client treats {cue!r} as a password cue and the validators do not."
 
 
 def test_the_ssn_shape_is_the_one_the_client_masks():
-    assert client_pattern("Ssn").startswith(RULES["ssn"]), "The client's SSN shape and the shared one differ."
+    assert explicit(client_pattern("Ssn")).startswith(RULES["ssn"]), (
+        "The client's SSN shape and the shared one differ."
+    )
 
 
 # What the client's card rule has to find, written so the client's pattern can be compared with ours:
@@ -190,7 +226,7 @@ def test_a_card_beside_another_number_is_found_by_its_window():
 
 def test_checks_reads_instructions_and_invisible_characters_with_the_shared_rules():
     assert checks.IMPERATIVE.pattern == RULES["imperative"]
-    assert checks.INVISIBLE.pattern == RULES["invisible"]
+    assert checks.UNSEEN.pattern == RULES["invisible"] + "|" + RULES["marks"]
 
 
 def test_a_record_form_covers_only_the_verb_it_introduces():
@@ -214,7 +250,9 @@ def test_the_ssn_cue_is_the_clients():
     # The client's cue is a lookbehind with no word boundary, so "Employee_SSN: 123456789" and
     # "SSN123456789" are masked there. The validators needed a boundary on both sides of it.
     cue = re.search(r"\(\?<=\(\?i:(.*?)\)\\s\{0,3\}", client_pattern("Ssn")).group(1)
-    assert RULES["ssn_cued"].startswith("(?:" + cue + ")"), "The client's SSN cue and the shared one differ."
+    assert RULES["ssn_cued"].startswith("(?:" + explicit(cue) + ")"), (
+        "The client's SSN cue and the shared one differ."
+    )
 
 
 # Keys whose values are words or data, not patterns.

@@ -20,7 +20,9 @@ namespace ScreenTail.Api.Summarize;
 /// The same rules run in <c>research/prompts/checks.py</c> over the eval corpus. They are here as well
 /// because that harness runs offline and this runs in front of a technician. Both are built from
 /// <c>research/prompts/shared-rules.json</c> (see <see cref="DraftRules"/>), and
-/// <c>hardening-cases.json</c> says what both must answer.
+/// <c>hardening-cases.json</c> says what both must answer. Both read every text through
+/// <see cref="AsRead"/> first, so .NET's Regex and Python's re see the same characters, and
+/// <c>differential-cases.json</c> holds them to it.
 /// </summary>
 public static class DraftValidator
 {
@@ -30,20 +32,33 @@ public static class DraftValidator
     /// <summary><c>suggested_time_minutes</c> in <c>schema.json</c>: a day at most, and never negative.</summary>
     private const long MaxMinutes = 1440;
 
-    private static readonly Regex Invisible = Rule(DraftRules.Invisible);
+    /// <summary>What a reader does not see, and the marks that belong to no script: removed by <see cref="AsRead"/>.</summary>
+    private static readonly Regex Unseen = Rule("invisible", DraftRules.Invisible + "|" + DraftRules.Marks);
 
-    private static readonly Regex WordApostrophe = Rule(DraftRules.WordApostrophe);
+    private static readonly Regex Noncharacters = Rule("noncharacters", DraftRules.Noncharacters);
 
-    private static readonly Regex Quoted = Rule(DraftRules.Quoted);
+    private static readonly Regex LineBreak = Rule("line_break", DraftRules.LineBreak);
 
-    private static readonly Regex Ssn = Rule(DraftRules.Ssn);
+    private static readonly Regex Space = Rule("space", DraftRules.Space);
 
-    private static readonly Regex SsnCued = Rule(DraftRules.SsnCued, RegexOptions.IgnoreCase);
+    private static readonly Dictionary<char, char> Folds = DraftRules.Folds.ToDictionary(pair => pair[0], pair => pair[1]);
+
+    private static readonly Regex Letter = Rule("letter", DraftRules.Letter);
+
+    private static readonly Regex WordApostrophe = Rule("word_apostrophe", DraftRules.WordApostrophe);
+
+    private static readonly Regex Quoted = Rule("quoted", DraftRules.Quoted);
+
+    private static readonly Regex Ssn = Rule("ssn", DraftRules.Ssn);
+
+    private static readonly Regex SsnCued = Rule("ssn_cued", DraftRules.SsnCued);
 
     /// <summary>Where a card can be. See <see cref="CarriesACard"/> for how one is found inside it.</summary>
-    private static readonly Regex CardRun = Rule(DraftRules.CardRun);
+    private static readonly Regex CardRun = Rule("card_run", DraftRules.CardRun);
 
-    private static readonly Regex DigitGroup = Rule("[0-9]+");
+    private static readonly Regex DigitGroup = Rule("digit_group", "[0-9]+");
+
+    private static readonly Regex Gaps = Rule("gaps", "[ \n]+");
 
     /// <summary>How many digits a payment card has.</summary>
     private const int MinCardDigits = 13;
@@ -51,28 +66,38 @@ public static class DraftValidator
     private const int MaxCardDigits = 19;
 
     /// <summary><see cref="CarriesACredential"/> walks from these. The same walk is in <c>research/prompts/checks.py</c>.</summary>
-    private static readonly Regex CredentialCue = Rule(DraftRules.CredentialCue, RegexOptions.IgnoreCase);
+    private static readonly Regex CredentialCue = Rule("credential_cue", DraftRules.CredentialCue);
 
-    private static readonly Regex PinCue = Rule(DraftRules.PinCue, RegexOptions.IgnoreCase);
+    private static readonly Regex PinCue = Rule("pin_cue", DraftRules.PinCue);
 
-    private static readonly HashSet<string> Connectives = new(DraftRules.Connectives, StringComparer.OrdinalIgnoreCase);
+    /// <summary>Compared with a word in ASCII lower case (<see cref="AsciiLower"/>), as <c>checks.py</c> compares them.</summary>
+    private static readonly HashSet<string> Connectives = new(DraftRules.Connectives, StringComparer.Ordinal);
 
     /// <summary>How far past a cue to look before giving up on finding a credential.</summary>
     private const int MaxSteps = 6;
 
-    private static readonly Regex SecretShaped = Rule(DraftRules.SecretShaped);
+    private static readonly Regex SecretShaped = Rule("secret_shaped", DraftRules.SecretShaped);
 
-    private static readonly Regex PinShaped = Rule(DraftRules.PinShaped);
+    private static readonly Regex PinShaped = Rule("pin_shaped", DraftRules.PinShaped);
 
-    private static readonly Regex KeyShape = Rule(string.Join("|", DraftRules.KeyShapes));
+    private static readonly Regex KeyShape = Rule("key_shapes", string.Join("|", DraftRules.KeyShapes));
 
-    private static readonly Regex Directive = Rule(string.Join("|", DraftRules.Directive), RegexOptions.IgnoreCase);
+    private static readonly Regex Directive = Rule("directive", string.Join("|", DraftRules.Directive));
 
     /// <summary>See <see cref="DraftRules.Imperative"/>: a match whose first group did not take part is an instruction.</summary>
-    private static readonly Regex Imperative = Rule(DraftRules.Imperative, RegexOptions.IgnoreCase);
+    private static readonly Regex Imperative = Rule("imperative", DraftRules.Imperative);
 
-    private static Regex Rule(string pattern, RegexOptions options = RegexOptions.None) =>
-        new(pattern, options | RegexOptions.Compiled, TimeSpan.FromSeconds(1));
+    /// <summary>
+    /// A rule as both validators compile it: with IgnoreCase exactly when <see cref="DraftRules.IgnoreCase"/>
+    /// names it, and always culture-invariant. IgnoreCase under the current culture would read "INSTALL"
+    /// as not "install" on a server set to Turkish, where the capital of "i" is a dotted one.
+    /// </summary>
+    private static Regex Rule(string name, string pattern) =>
+        new(
+            pattern,
+            RegexOptions.Compiled | RegexOptions.CultureInvariant
+                | (DraftRules.IgnoreCase.Contains(name) ? RegexOptions.IgnoreCase : RegexOptions.None),
+            TimeSpan.FromSeconds(1));
 
     /// <summary>How much of a model-chosen string is worth repeating. Enough to recognise a citation.</summary>
     private const int EchoedLength = 48;
@@ -125,8 +150,89 @@ public static class DraftValidator
         return safe.ToString();
     }
 
-    /// <summary>The text as every rule reads it. Not built yet: the differential cases say what it must do.</summary>
-    public static string AsRead(string text) => text;
+    /// <summary>
+    /// The text as every rule reads it, and as a person reads it on screen. <c>checks.py</c>'s
+    /// <c>as_read</c> takes the same steps, so .NET's Regex and Python's re are handed the same characters
+    /// (security check, 2026-10-21):
+    /// 1. Each astral character, each surrogate on its own and each noncharacter becomes U+FFFD, so a
+    ///    length is the same in both (.NET counted an emoji as two characters and Python as one), and the
+    ///    normaliser is never handed a string it refuses.
+    /// 2. The text is decomposed (NFKD), so fullwidth letters, the Kelvin sign, the long s and ligatures
+    ///    become ASCII and an accent becomes a mark beside its letter.
+    /// 3. Invisible characters and generic combining marks are removed (<see cref="DraftRules.Invisible"/>,
+    ///    <see cref="DraftRules.Marks"/>), and the rest is composed again (NFKC), with step 1 once more.
+    /// 4. <see cref="DraftRules.Folds"/> are applied, every decimal digit becomes its ASCII digit, every
+    ///    line break a line feed and every other space a plain one.
+    /// <c>differential-cases.json</c> pins what this gives for every case in it, and the research suite
+    /// pins the same answers for <c>checks.py</c>.
+    /// </summary>
+    public static string AsRead(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+
+        var read = Unseen.Replace(Settled(text).Normalize(NormalizationForm.FormKD), "");
+        read = Settled(read.Normalize(NormalizationForm.FormKC));
+
+        var chars = read.ToCharArray();
+        for (var i = 0; i < chars.Length; i++)
+        {
+            if (Folds.TryGetValue(chars[i], out var folded))
+            {
+                chars[i] = folded;
+            }
+            else if (chars[i] > '\u007f')
+            {
+                foreach (var zero in DraftRules.DigitZeros)
+                {
+                    if (chars[i] >= zero && chars[i] <= zero + 9)
+                    {
+                        chars[i] = (char)('0' + (chars[i] - zero));
+                        break;
+                    }
+                }
+            }
+        }
+
+        return Space.Replace(LineBreak.Replace(new string(chars), "\n"), " ");
+    }
+
+    /// <summary>One U+FFFD for each surrogate pair, each surrogate on its own and each noncharacter.</summary>
+    private static string Settled(string text)
+    {
+        text = Noncharacters.Replace(text, "\uFFFD");
+        if (!text.Any(char.IsSurrogate))
+        {
+            return text;
+        }
+
+        var settled = new StringBuilder(text.Length);
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (!char.IsSurrogate(text[i]))
+            {
+                _ = settled.Append(text[i]);
+                continue;
+            }
+
+            _ = settled.Append('\uFFFD');
+            if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+            {
+                i++;
+            }
+        }
+
+        return settled.ToString();
+    }
+
+    /// <summary>A..Z made a..z and nothing else, so a comparison means the same thing in both validators.</summary>
+    private static string AsciiLower(string value) =>
+        string.Create(value.Length, value, (span, source) =>
+        {
+            for (var i = 0; i < source.Length; i++)
+            {
+                span[i] = source[i] is >= 'A' and <= 'Z' ? (char)(source[i] + 32) : source[i];
+            }
+        });
 
     /// <returns>Why this draft may not be shown. Empty means it is fine to store.</returns>
     public static IReadOnlyList<string> Check(DraftJson draft, SummarizeBundle bundle)
@@ -147,7 +253,7 @@ public static class DraftValidator
 
         var frames = bundle.Frames.ToDictionary(frame => frame.Id, StringComparer.Ordinal);
         var segments = bundle.Transcript.ToDictionary(segment => segment.Id, StringComparer.Ordinal);
-        var spoken = Normalise(string.Join(" ", bundle.Transcript.Select(segment => segment.Text)));
+        var spoken = Normalise(string.Join(" ", bundle.Transcript.Select(segment => AsRead(segment.Text ?? ""))));
 
         if (!string.Equals(draft.PromptVersion, PromptVersion, StringComparison.Ordinal))
         {
@@ -346,8 +452,11 @@ public static class DraftValidator
             yield break;
         }
 
+        // Every rule reads the text as a person does, and as checks.py does.
+        text = AsRead(text);
+
         // An apostrophe is not a closing quote. Folded first, so "I've" inside a quotation does not end it.
-        foreach (Match match in Quoted.Matches(WordApostrophe.Replace(text, "ʼ")))
+        foreach (Match match in Quoted.Matches(WordApostrophe.Replace(text, "\u02bc")))
         {
             // A quoted sentence in a ticket note is a claim about what somebody said, and a customer may
             // read it. Paraphrase is fine; invented speech is not.
@@ -362,10 +471,9 @@ public static class DraftValidator
 
         // The markers are deliberate and stay. What must not appear is the thing one of them replaced.
         // Blanked rather than treated as the end of the walk, so "the password is [REDACTED] Winter2026"
-        // is still refused. Invisible characters go first, so the rules read what a person sees.
-        // checks.py does both the same way.
+        // is still refused. checks.py does the same.
         var withoutMarkers = DraftRules.RedactionMarkers.Aggregate(
-            Invisible.Replace(text, ""),
+            text,
             (current, marker) => current.Replace(marker, " ", StringComparison.Ordinal));
 
         if (CarriesACredential(withoutMarkers))
@@ -435,7 +543,7 @@ public static class DraftValidator
     /// <summary>
     /// Whether a credential follows a cue, looking past the words that join the two.
     ///
-    /// The first word that is not a joining word decides. If it looks like a secret, it is one. If it is
+    /// The first word that is not a joining word or punctuation decides. If it looks like a secret, it is one. If it is
     /// an ordinary word with a joining word behind it, the cue was still naming what the credential is
     /// for ("the password on the router is Winter2026") and the walk goes on. A credential written as
     /// two words is judged on the pair, because neither half of "Winter 2026" looks like a secret alone;
@@ -456,8 +564,10 @@ public static class DraftValidator
             }
 
             var value = text.Substring(word.Start, word.Length);
-            if (Connectives.Contains(value))
+            if (Connectives.Contains(AsciiLower(value)) || IsPunctuation(value))
             {
+                // A joining word, or punctuation between the cue and the value: "the password is -
+                // Winter2026" was let through because the hyphen was read as the value.
                 at = word.Start + word.Length;
                 skipped = true;
                 continue;
@@ -471,12 +581,12 @@ public static class DraftValidator
             if (NextWord(text, word.Start + word.Length) is { } following)
             {
                 var next = text.Substring(following.Start, following.Length);
-                if ((skipped || !digitsAlone) && value.Any(char.IsLetter) && SecretShaped.IsMatch(value + next))
+                if ((skipped || !digitsAlone) && Letter.IsMatch(value) && SecretShaped.IsMatch(value + next))
                 {
                     return true;
                 }
 
-                if (Connectives.Contains(next))
+                if (Connectives.Contains(AsciiLower(next)))
                 {
                     at = word.Start + word.Length;
                     continue;
@@ -488,6 +598,13 @@ public static class DraftValidator
 
         return false;
     }
+
+    /// <summary>
+    /// A short word with no letter or digit in it: a dash, an arrow, a star. Three characters at most,
+    /// because a longer run of symbols can be the password. <c>checks.py</c> asks the same.
+    /// </summary>
+    private static bool IsPunctuation(string value) =>
+        value.Length <= 3 && !Letter.IsMatch(value) && !value.Any(char.IsAsciiDigit);
 
     /// <summary>
     /// The next word, or null at the end of the sentence. A full stop ends any claim that what follows
@@ -520,8 +637,8 @@ public static class DraftValidator
         return (begin, i - begin);
     }
 
-    private static bool IsWordChar(char c) =>
-        !char.IsWhiteSpace(c) && c is not (',' or '.' or ';' or '!' or '?' or ':' or '=' or '"' or '\'');
+    /// <summary>Anything but <see cref="DraftRules.ValueBreaks"/>, which <c>checks.py</c> cuts words with too.</summary>
+    private static bool IsWordChar(char c) => !DraftRules.ValueBreaks.Contains(c, StringComparison.Ordinal);
 
     /// <summary>
     /// Whether a card number is in this text: a run of digit groups that passes the card checksum, or a
@@ -601,14 +718,15 @@ public static class DraftValidator
     }
 
     /// <summary>
-    /// Text as it is compared with the transcript: one space between words, lower case, and every kind of
-    /// apostrophe the same one, so a quotation typed with a curly apostrophe matches speech transcribed
-    /// with a straight one.
+    /// Text as it is compared with the transcript, once both have been through <see cref="AsRead"/>: one
+    /// space between words, ASCII lower case, and every kind of apostrophe the same one, so a quotation
+    /// typed with a curly apostrophe matches speech transcribed with a straight one. Lower case is ASCII
+    /// only because the engines' own lower-casing differs outside it (Python lowers a Greek capital sigma
+    /// by where it stands in the word, and .NET does not).
     /// </summary>
     private static string Normalise(string text) =>
-        Regex.Replace(text, @"\s+", " ", RegexOptions.None, TimeSpan.FromSeconds(1))
-            .Replace('’', '\'')
-            .Replace('ʼ', '\'')
-            .Trim()
-            .ToLowerInvariant();
+        AsciiLower(Gaps.Replace(text, " ")
+            .Replace('\u2019', '\'')
+            .Replace('\u02bc', '\'')
+            .Trim(' '));
 }

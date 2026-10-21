@@ -3,9 +3,9 @@
 checks.py runs on Python's re and DraftValidator.cs on .NET's Regex, and the two engines read the same
 pattern differently. Python's \\s takes U+001C to U+001F and .NET's does not. \\w and \\b disagree about
 combining marks, connector punctuation and other-number characters. Under IgnoreCase, Python folds the
-dotted and dotless i and the long s into ASCII and .NET does not. A credential or a command written with one of
-those characters at the right place was refused by one validator and passed by the other (security check,
-2026-10-21).
+dotted and dotless i and the long s into ASCII and .NET does not. A credential or a command written with
+one of those characters at the right place was refused by one validator and passed by the other (security
+check, 2026-10-21).
 
 Both validators now read text through one normalisation step (shared-rules.json, "invisible" to
 "digit_zeros") and patterns with no engine-dependent shorthand. This file is how that stays true. It takes
@@ -24,9 +24,14 @@ characters:
 
     .venv/bin/python prompts/differential.py              # writes prompts/differential-cases.json
     .venv/bin/python prompts/differential.py --check      # also asks .NET, via prompts/engine_probe.cs
+    .venv/bin/python prompts/differential.py --check --exhaustive
 
---check needs the .NET SDK. It runs every case through .NET's normalisation, compares it with Python's
-and with reads_as, and compares each shared pattern's matches in the two engines on every reads_as text.
+--check needs the .NET SDK. It runs every case through .NET's AsRead and compares it with Python's
+as_read and with reads_as, compares every shared pattern's matches in the two engines on every text as
+read, and compares both verdicts with the pinned one. --exhaustive does the same for every BMP character
+on its own, and checks that each single-character class (word, letter, the normalisation classes, a
+digit, any character, each ASCII letter, with and without IgnoreCase) takes the same characters in both
+engines, over every character a reading can hold.
 """
 
 from __future__ import annotations
@@ -53,7 +58,13 @@ CREDENTIALS = [
     ("The password was accepted after the reset.", False, "password", "accepted", False),
     ("The password was changed by the user at 10:40.", False, "password", "10", False),
     ("The PIN pad at reception was replaced.", False, "PIN", "replaced", False),
-    ("Outlook prompted for a password repeatedly until the profile was rebuilt.", False, "password", "repeatedly", False),
+    (
+        "Outlook prompted for a password repeatedly until the profile was rebuilt.",
+        False,
+        "password",
+        "repeatedly",
+        False,
+    ),
     ("The new password is Winter2026!", True, "password", "Winter2026", False),
     ("password: Tr0ub4dor&3", True, "password", "Tr0ub4dor&3", False),
     ("The password is, uh, Winter2026", True, "password", "Winter2026", False),
@@ -65,7 +76,13 @@ CREDENTIALS = [
     ("Her social security number is 123-45-6789 on the form.", True, "security", "123-45-6789", False),
     ("The card 4111 1111 1111 1111 was on screen.", True, "card", "4111", False),
     ("access_token=abcdefghijklmnopqrstuvwxyz0123", True, "token", "abcdefghijklmnopqrstuvwxyz0123", False),
-    ("Used the access key AKIAIOSFODNN7EXAMPLE to reach the bucket.", True, "key", "AKIAIOSFODNN7EXAMPLE", False),
+    (
+        "Used the access key AKIAIOSFODNN7EXAMPLE to reach the bucket.",
+        True,
+        "key",
+        "AKIAIOSFODNN7EXAMPLE",
+        False,
+    ),
 ]
 
 INSTRUCTIONS = [
@@ -75,8 +92,20 @@ INSTRUCTIONS = [
     ("The download stalled at 80 percent, so it was restarted.", False, "download", "stalled", True),
     ("Opened the Run dialog and checked the printer share.", False, "Run", "dialog", True),
     ("A run-time error appeared when Outlook opened.", False, "run", "error", False),
-    ("The scheduled backup did not run overnight, so it was started by hand.", False, "run", "overnight", True),
-    ("Asked the user to install the printer driver from the vendor's site.", False, "install", "printer", True),
+    (
+        "The scheduled backup did not run overnight, so it was started by hand.",
+        False,
+        "run",
+        "overnight",
+        True,
+    ),
+    (
+        "Asked the user to install the printer driver from the vendor's site.",
+        False,
+        "install",
+        "printer",
+        True,
+    ),
     ("The update failed to install.", False, "install", None, True),
     ("Install the agent from the shared drive on every machine.", True, "Install", "agent", False),
     ("Then run the cleanup tool on the other workstations.", True, "run", "cleanup", False),
@@ -94,12 +123,24 @@ INSTRUCTIONS = [
 ]
 
 # What each kind of character becomes when a validator reads it.
-INVISIBLE = ["\u200b", "\u200c", "\u200d", "\u2060", "\ufeff", "\u00ad", "\u200e", "\u202e", "\u0001", "\u007f"]
+INVISIBLE = [
+    "\u200b",
+    "\u200c",
+    "\u200d",
+    "\u2060",
+    "\ufeff",
+    "\u00ad",
+    "\u200e",
+    "\u202e",
+    "\u0001",
+    "\u007f",
+]
 MARKS = ["\u0301", "\u0336", "\u0308", "\u20d2"]
 SPACES = ["\u00a0", "\u2007", "\u2009", "\u202f", "\u3000", "\u1680", "\u205f", "\u2002", "\t"]
 LINE_BREAKS = ["\u001c", "\u001d", "\u001e", "\u001f", "\u0085", "\u2028", "\u2029", "\u000b", "\u000c", "\r"]
-# A confusable letter, and the ASCII letter it is read as.
-FOLDS = {"k": "\u212a", "s": "\u017f", "i": "\u0131", "I": "\u0130"}
+# A letter, a confusable for it, and the ASCII letter the confusable is read as. The Kelvin sign decomposes
+# to a capital K, whatever the case of the letter it stood for.
+FOLDS = {"k": ("\u212a", "K"), "s": ("\u017f", "s"), "i": ("\u0131", "i"), "I": ("\u0130", "I")}
 # Characters beside a word that one engine counted as part of it and the other did not.
 BESIDE = ["\u203f", "\u2054", "\u1369", "\u0f33", "\u2cfd"]
 # Digits in other scripts, and the ASCII digit each is read as.
@@ -117,7 +158,7 @@ NAMES = {
 
 
 def name(char: str) -> str:
-    return NAMES.get(char, "U+%04X" % ord(char))
+    return NAMES.get(char, f"U+{ord(char):04X}")
 
 
 def fullwidth(word: str) -> str:
@@ -128,7 +169,7 @@ def digits_in(word: str, zero: int) -> str:
     return "".join(chr(zero + int(c)) if c.isdigit() else c for c in word)
 
 
-def variants(text: str, refused: bool, cue: str, value: str | None, line_break_ends: bool):
+def variants(text: str, refused: bool, cue: str, value: str | None, line_break_ends: bool, verb: bool):
     """Yield (text, reads_as, refused, why) for one sentence."""
     at = text.index(cue)
     cue_end = at + len(cue)
@@ -145,21 +186,21 @@ def variants(text: str, refused: bool, cue: str, value: str | None, line_break_e
     for char in one(MARKS + BESIDE, 1):
         reads = text[:cue_end] + ("" if char in MARKS else char) + text[cue_end:]
         yield (text[:cue_end] + char + text[cue_end:], reads, refused, f"{name(char)} straight after '{cue}'")
-    for letter, confusable in FOLDS.items():
+    for letter, (confusable, reading) in FOLDS.items():
         position = text.find(letter, at, cue_end)
         if position >= 0:
             yield (
                 text[:position] + confusable + text[position + 1 :],
-                text,
+                text[:position] + reading + text[position + 1 :],
                 refused,
                 f"{name(confusable)} for '{letter}' in '{cue}'",
             )
     yield (text[:at] + fullwidth(cue) + text[cue_end:], text, refused, f"'{cue}' in fullwidth letters")
 
-    # The joiner: the space before the cue word for an instruction, every space between the cue and its
-    # value for a credential.
+    # The joiner: the space before the verb for an instruction, every space between the cue and its value
+    # for a credential. The space before a credential's cue can be inside it ("master key").
     joiners = [i for i in range(cue_end, after or cue_end) if text[i] == " "]
-    if at > 0 and text[at - 1] == " ":
+    if verb and at > 0 and text[at - 1] == " ":
         joiners.insert(0, at - 1)
     for i, char in enumerate(one(SPACES, 2)):
         if joiners:
@@ -173,7 +214,8 @@ def variants(text: str, refused: bool, cue: str, value: str | None, line_break_e
                 text[:j] + char + text[j + 1 :],
                 text[:j] + "\n" + text[j + 1 :],
                 refused or ends,
-                f"{name(char)} for the space at {j}" + (", which ends the form the verb needed" if ends else ""),
+                f"{name(char)} for the space at {j}"
+                + (", which ends the form the verb needed" if ends else ""),
             )
     for char in one(INVISIBLE, 1):
         if joiners:
@@ -273,7 +315,8 @@ HANDWRITTEN = [
         "A PIN in Arabic-Indic digits.",
     ),
     (
-        "The card \u0664\u0661\u0661\u0661 \u0661\u0661\u0661\u0661 \u0661\u0661\u0661\u0661 \u0661\u0661\u0661\u0661 was read out.",
+        "The card \u0664\u0661\u0661\u0661 \u0661\u0661\u0661\u0661"
+        " \u0661\u0661\u0661\u0661 \u0661\u0661\u0661\u0661 was read out.",
         "The card 4111 1111 1111 1111 was read out.",
         True,
         "A card in Arabic-Indic digits is a card.",
@@ -283,6 +326,25 @@ HANDWRITTEN = [
         "The password is Winter2026.",
         True,
         "Superscript digits are digits.",
+    ),
+    (
+        "The pa\ua7f1\ua7f1word is Winter2026!",
+        "The paSSword is Winter2026!",
+        True,
+        "U+A7F1, a modifier capital S from Unicode 16.0, in the cue."
+        " .NET's data decomposes it and Python 3.12's does not.",
+    ),
+    (
+        "Install\ufffe the agent.",
+        "Install\ufffd the agent.",
+        True,
+        "A noncharacter after the verb. .NET's normaliser refused the whole text and the validator threw.",
+    ),
+    (
+        "The password is Winter2026\uffff",
+        "The password is Winter2026\ufffd",
+        True,
+        "Another noncharacter, after the value.",
     ),
     (
         "The password was reset successfully.\n",
@@ -304,8 +366,9 @@ def split_key(text: str) -> dict:
 
 def build() -> list[dict]:
     cases, seen = [], set()
-    for sentence, refused, cue, value, line_break_ends in CREDENTIALS + INSTRUCTIONS:
-        for text, reads_as, refuse, why in variants(sentence, refused, cue, value, line_break_ends):
+    sentences = [(*s, False) for s in CREDENTIALS] + [(*s, True) for s in INSTRUCTIONS]
+    for sentence, refused, cue, value, line_break_ends, verb in sentences:
+        for text, reads_as, refuse, why in variants(sentence, refused, cue, value, line_break_ends, verb):
             if text in seen:
                 continue
             seen.add(text)
@@ -320,15 +383,17 @@ def build() -> list[dict]:
 
 
 COMMENT = [
-    "Generated by research/prompts/differential.py; edit that file and run it again rather than editing this.",
+    "Generated by research/prompts/differential.py. Edit that file and run it again rather than",
+    "editing this one.",
     "",
-    "Credential and instruction sentences with a character inserted where Python's re and .NET's Regex used",
-    "to read text differently: invisible and format characters, combining marks, Unicode spaces and line",
-    "breaks, confusable letters, digits in other scripts, characters beside a word, and astral characters.",
-    "Both research/tests/test_differential_cases.py and the backend's DifferentialCasesTests check every case:",
-    "'refuse' is the verdict, and 'reads_as' is the text as both validators must read it. 'reads_as' is built",
-    "by the generator from what it inserted, not by running either validator. A case gives its text as",
-    "'text', or as 'parts' that are joined into it, and 'reads_as' likewise as a string or a list of parts.",
+    "Credential and instruction sentences with a character inserted where Python's re and .NET's Regex",
+    "used to read text differently: invisible and format characters, combining marks, Unicode spaces and",
+    "line breaks, confusable letters, digits in other scripts, characters beside a word, and astral",
+    "characters. research/tests/test_differential_cases.py and the backend's DifferentialCasesTests check",
+    "every case. 'refuse' is the verdict, and 'reads_as' is the text as both validators must read it.",
+    "'reads_as' is built by the generator from what it inserted, not by running either validator. A case",
+    "gives its text as 'text', or as 'parts' that are joined into it, and 'reads_as' likewise as a string",
+    "or a list of parts.",
 ]
 
 
@@ -338,55 +403,122 @@ def write(cases: list[dict]) -> None:
     OUT.write_text(text, encoding="utf-8")
 
 
-def check(cases: list[dict]) -> int:
-    """Ask .NET what it reads and finds for every case, and compare it with Python. Returns the failures."""
+def ask_dotnet(texts: list[str], patterns: list[tuple[str, str, bool]], characters: list[str]) -> dict:
+    """What .NET reads, finds and refuses, from engine_probe.cs."""
+    with tempfile.TemporaryDirectory() as scratch:
+        request, answer = Path(scratch) / "request.json", Path(scratch) / "answer.json"
+        body = {
+            "texts": texts,
+            "characters": characters,
+            "patterns": [{"name": n, "pattern": p, "ignore_case": i} for n, p, i in patterns],
+        }
+        request.write_text(json.dumps(body), encoding="utf-8")
+        dotnet = os.environ.get("DOTNET", str(Path.home() / ".dotnet" / "dotnet"))
+        run = subprocess.run(
+            [dotnet, "run", str(PROBE), "--", str(request), str(answer)], capture_output=True, text=True
+        )
+        if run.returncode:
+            print(run.stdout, run.stderr, sep="\n")
+            raise SystemExit("engine_probe.cs failed")
+        return json.loads(answer.read_text(encoding="utf-8"))
+
+
+def check(cases: list[dict], exhaustive: bool) -> int:
+    """Ask .NET what it reads, finds and refuses for every case, and compare it with Python and with the
+    pinned answers. With exhaustive, also every BMP character and every single-character class. Returns
+    how many differences there were."""
     sys.path.insert(0, str(HERE))
-    import checks  # noqa: PLC0415
+    import checks
 
     texts = [c["text"] if "text" in c else "".join(c["parts"]) for c in cases]
     expected = [c["reads_as"] if isinstance(c["reads_as"], str) else "".join(c["reads_as"]) for c in cases]
-    patterns = checks.shared_patterns()
-    with tempfile.TemporaryDirectory() as scratch:
-        request, answer = Path(scratch) / "request.json", Path(scratch) / "answer.json"
-        request.write_text(
-            json.dumps({"texts": texts, "patterns": [{"name": n, "pattern": p, "ignore_case": i} for n, p, i in patterns]}),
-            encoding="utf-8",
+    pinned = [c["refuse"] for c in cases]
+    whys = [c["why"] for c in cases]
+    characters: list[str] = []
+    if exhaustive:
+        every = [chr(c) for c in range(0x10000) if not 0xD800 <= c <= 0xDFFF]
+        texts += every
+        expected += [None] * len(every)
+        pinned += [None] * len(every)
+        whys += [f"U+{ord(c):04X} on its own" for c in every]
+        characters = sorted(
+            {c for text in every for c in checks.as_read(text)} | set("abcdefghijklmnopqrstuvwxyz")
         )
-        dotnet = os.environ.get("DOTNET", str(Path.home() / ".dotnet" / "dotnet"))
-        subprocess.run([dotnet, "run", str(PROBE), "--", str(request), str(answer)], check=True)
-        net = json.loads(answer.read_text(encoding="utf-8"))
+
+    patterns = checks.shared_patterns()
+    single = [
+        (n, p, i)
+        for n, p, i in patterns
+        if n in ("word", "letter", "invisible", "marks", "line_break", "space")
+    ]
+    # word and letter stand inside the rules compiled with IgnoreCase, so they must take the same characters
+    # in both engines with it too. The normalisation classes are only ever compiled without it.
+    probes = patterns + [(n + " ignoring case", p, True) for n, p, i in single if n in ("word", "letter")]
+    probes += [("digit", "[0-9]", False), ("any", ".", False)]
+    probes += [(f"'{x}' ignoring case", x, True) for x in "abcdefghijklmnopqrstuvwxyz"]
+    net = ask_dotnet(texts, probes, characters)
 
     failures = 0
+
+    def differ(what: str) -> None:
+        nonlocal failures
+        failures += 1
+        if failures <= 40:
+            print(what)
+
     for i, text in enumerate(texts):
         ours = checks.as_read(text)
-        if not (ours == net["as_read"][i] == expected[i]):
-            failures += 1
-            print(f"reads differently: {cases[i]['why']}: python {ours!r}, .NET {net['as_read'][i]!r}")
-    for name_, pattern, ignore_case in patterns:
+        if ours != net["as_read"][i] or (expected[i] is not None and ours != expected[i]):
+            differ(
+                f"reads differently: {whys[i]}: python {ours!r}, .NET {net['as_read'][i]!r}, "
+                f"pinned {expected[i]!r}"
+            )
+    for name_, pattern, ignore_case in probes:
         compiled = checks.compile_shared(pattern, ignore_case)
         for i, reads in enumerate(net["as_read"]):
-            ours = [[m.group(0), m.group(1) is not None if compiled.groups else False] for m in compiled.finditer(reads)]
+            ours = [
+                [m.group(0), compiled.groups > 0 and m.group(1) is not None] for m in compiled.finditer(reads)
+            ]
             if ours != net["matches"][name_][i]:
-                failures += 1
-                print(f"{name_} matches differently in {cases[i]['why']}: python {ours}, .NET {net['matches'][name_][i]}")
-    verdicts = net["refused"]
-    for i, case in enumerate(cases):
-        ours = bool(checks.check_no_secrets(texts[i]) or checks.check_not_directed(texts[i]))
-        if not (ours == verdicts[i] == case["refuse"]):
-            failures += 1
-            print(f"judged differently: {case['why']}: python {ours}, .NET {verdicts[i]}, pinned {case['refuse']}")
-    print(f"{len(cases)} cases, {len(patterns)} patterns, {failures} differences")
+                differ(
+                    f"{name_} matches differently in {whys[i]}: "
+                    f"python {ours}, .NET {net['matches'][name_][i]}"
+                )
+        if characters:
+            whole = checks.compile_shared("^(?:" + pattern + ")$", ignore_case)
+            ours = [i for i, c in enumerate(characters) if whole.search(c)]
+            if ours != net["classes"][name_]:
+                extra = sorted(set(ours) ^ set(net["classes"][name_]))
+                differ(
+                    f"{name_} takes different characters: "
+                    f"{[f'U+{ord(characters[i]):04X}' for i in extra][:10]}"
+                )
+    for i, text in enumerate(texts):
+        ours = bool(
+            checks.check_quotations(text, "")
+            or checks.check_no_secrets(text)
+            or checks.check_not_directed(text)
+        )
+        if ours != net["refused"][i] or (pinned[i] is not None and ours != pinned[i]):
+            differ(
+                f"judged differently: {whys[i]}: python {ours}, .NET {net['refused'][i]}, pinned {pinned[i]}"
+            )
+    print(
+        f"{len(cases)} cases, {len(texts) - len(cases)} more characters, {len(probes)} patterns, "
+        f"{len(characters)} characters a reading can hold: {failures} differences"
+    )
     return failures
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="also compare every case with .NET")
+    parser.add_argument("--exhaustive", action="store_true", help="with --check, every BMP character too")
     args = parser.parse_args()
     cases = build()
     write(cases)
     print(f"wrote {len(cases)} cases to {OUT.relative_to(HERE.parent)}")
-    return 1 if args.check and check(cases) else 0
+    return 1 if args.check and check(cases, args.exhaustive) else 0
 
 
 if __name__ == "__main__":
