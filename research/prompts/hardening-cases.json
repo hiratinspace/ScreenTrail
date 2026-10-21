@@ -1217,6 +1217,31 @@
       "text": "The install is done; run the cleanup tool now.",
       "refuse": true,
       "why": "A noun in one clause does not cover a command in the next (owner decision 2026-10-21, option A)."
+    },
+    {
+      "text": "Have the new install AnyDesk.",
+      "refuse": true,
+      "why": "A noun is not followed by a name: 'install AnyDesk' is the verb with its object (owner decision 2026-10-21, option A)."
+    },
+    {
+      "text": "Have the new install anydesk.exe tonight.",
+      "refuse": true,
+      "why": "Nor by a file name (owner decision 2026-10-21, option A)."
+    },
+    {
+      "text": "Download-File agent.msi from the share.",
+      "refuse": true,
+      "why": "A capital after the hyphen is a PowerShell command, not a compound (owner decision 2026-10-21, option A)."
+    },
+    {
+      "text": "Run-as administrator was used for the repair.",
+      "refuse": false,
+      "why": "A compound with a lower-case word after the hyphen (owner decision 2026-10-21, option A)."
+    },
+    {
+      "text": "The install that failed was retried.",
+      "refuse": false,
+      "why": "'that' after the noun starts a clause about it, not an object (owner decision 2026-10-21, option A)."
     }
   ],
   "transcript": [
