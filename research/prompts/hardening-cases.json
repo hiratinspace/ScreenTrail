@@ -1684,9 +1684,9 @@
       "why": "And a sentence about the reset is still not a credential (review of 2026-10-21)."
     },
     {
-      "text": "\u001f\u001c",
+      "text": "\u000b\u000c\u0085",
       "refuse": true,
-      "why": "A field of control characters only. .NET calls U+001C to U+001F white space, so the check comes before the blank check (review of 2026-10-21)."
+      "why": "A field of control characters only. .NET calls a vertical tab, a form feed and U+0085 white space, so the check comes before the blank check (review of 2026-10-21)."
     }
   ],
   "transcript": [

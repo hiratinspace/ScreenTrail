@@ -590,8 +590,8 @@ public static class DraftValidator
 
     private static IEnumerable<string> CheckText(string where, string? text, string spoken)
     {
-        // Before the blank check, because .NET calls U+001C to U+001F white space and a field holding only
-        // those would be passed over here and refused by checks.py.
+        // Before the blank check, because .NET calls a vertical tab, a form feed and U+0085 white space, and
+        // a field holding only those would be passed over here and refused by checks.py.
         if (text is not null && Controls.IsMatch(text))
         {
             yield return $"{where} holds a control character, which a reader cannot see.";
