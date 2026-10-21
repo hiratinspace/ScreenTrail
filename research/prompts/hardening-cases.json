@@ -1242,6 +1242,26 @@
       "text": "The install that failed was retried.",
       "refuse": false,
       "why": "'that' after the noun starts a clause about it, not an object (owner decision 2026-10-21, option A)."
+    },
+    {
+      "text": "The install AnyDesk now.",
+      "refuse": true,
+      "why": "A noun lookalike followed by a name is a command (security note 2026-10-21)."
+    },
+    {
+      "text": "Do a run setup.bat on the server.",
+      "refuse": true,
+      "why": "A noun lookalike followed by a file name is a command (security note 2026-10-21)."
+    },
+    {
+      "text": "Get the download payload.exe and run it.",
+      "refuse": true,
+      "why": "Likewise, and 'run it' is a command of its own (security note 2026-10-21)."
+    },
+    {
+      "text": "Your install of the agent should start now.",
+      "refuse": true,
+      "why": "'your' addresses the reader as 'you' does, so it does not make the verb a noun (security note 2026-10-21)."
     }
   ],
   "transcript": [
