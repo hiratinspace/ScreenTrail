@@ -48,10 +48,16 @@ internal enum MisreadRules
     /// <summary>"pass" with its colon read as a dash, a bar or an i, and "pw:".</summary>
     PassForms = 64,
 
+    /// <summary>
+    /// Sixteen characters in four groups after a card cue, nearly all digits, without the checksum: a
+    /// card the engine read with one digit wrong or a digit as a letter (2026-11-24).
+    /// </summary>
+    CardCue = 128,
+
     /// <summary>The rules of the round before the review of PR #278, kept to measure the review's against.</summary>
     Round1 = Prefixes | RandomRuns | BarePass,
 
-    All = Round1 | AwsPrefix | Base64Runs | SplitRuns | PassForms,
+    All = Round1 | AwsPrefix | Base64Runs | SplitRuns | PassForms | CardCue,
 }
 
 /// <summary>
@@ -477,6 +483,14 @@ internal static partial class PatternLibrary
                     yield return new PatternMatch(MaskKind.Card, index, length, "[CARD]");
                 }
             }
+
+            foreach (Match m in Safely(misreads.HasFlag(MisreadRules.CardCue) ? CuedCard().Matches(text) : NeverMatches().Matches(string.Empty), onIncomplete))
+            {
+                if (LooksLikeMisreadCard(m.ValueSpan))
+                {
+                    yield return new PatternMatch(MaskKind.Card, m.Index, m.Length, "[CARD]");
+                }
+            }
         }
 
         if (policy.ApiKeys)
@@ -853,6 +867,44 @@ internal static partial class PatternLibrary
         }
     }
 
+    /// <summary>
+    /// Whether four groups found after a card cue are a card the OCR engine misread (2026-11-24): of the
+    /// sixteen characters at least <see cref="CuedCardDigits"/> are digits and each group has two. Through
+    /// a scaled, lossy viewer the engine read "4746 0407 7686 4768" as "47a6 0407 7686 4768", "4746 e407
+    /// 7686 4768" and "47Z6 e407 ...", and "4451 3588 9407 0463" as "... 9407 8463": one character wrong
+    /// and the checksum fails, so the card rule, rightly strict without a cue, let each through. After a
+    /// cue the checksum is not asked: "card 1234 5678 9012 3456" is masked too, which a test number
+    /// on a ticket can afford.
+    /// </summary>
+    internal static bool LooksLikeMisreadCard(ReadOnlySpan<char> value)
+    {
+        int digits = 0, inGroup = 0;
+        foreach (var c in value)
+        {
+            if (c is ' ' or '.' or '-')
+            {
+                if (inGroup < 2)
+                {
+                    return false;
+                }
+
+                inGroup = 0;
+                continue;
+            }
+
+            if (char.IsAsciiDigit(c))
+            {
+                digits++;
+                inGroup++;
+            }
+        }
+
+        return inGroup >= 2 && digits >= CuedCardDigits;
+    }
+
+    /// <summary>How many of a cued card's sixteen characters must be digits.</summary>
+    internal const int CuedCardDigits = 14;
+
     /// <summary>Luhn check over the digits of a candidate card number.</summary>
     /// <summary>
     /// The card numbers inside one run of digit groups.
@@ -976,6 +1028,15 @@ internal static partial class PatternLibrary
     // failed Luhn as a whole, and was left alone.
     [GeneratedRegex(@"\b(?:\d{13,19}|(?<g>\d{3,6})(?:[ .-](?<g>\d{3,6})){2,})\b", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, BuiltInTimeoutMs)]
     private static partial Regex CardCandidate();
+
+    // Four groups of four after a card cue ("card", "visa", "Card number:", "paid by card"), each
+    // character a digit or one the OCR engine reads a digit as; LooksLikeMisreadCard asks how many are
+    // digits. The cue is a whole word, so "scorecard 2024 ..." and "access 1234 ..." are left alone.
+    [GeneratedRegex(
+        @"(?<=\b(?i:card|visa|mastercard|amex|cc|debit|credit)(?:\s?(?i:no|number|#))?\.?\s{0,3}[:=#]?\s{0,3})[0-9A-Za-z%|]{4}(?:[ .-][0-9A-Za-z%|]{4}){3}\b",
+        RegexOptions.CultureInvariant,
+        BuiltInTimeoutMs)]
+    private static partial Regex CuedCard();
 
     // Recognisable credential shapes plus any long random-looking string introduced as a key or token.
     // The cue is a whole word and says key, token or secret ("api key", "access_token", "client-secret",
