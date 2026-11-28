@@ -127,3 +127,60 @@ export function sameOrigin(request: Request): boolean {
   if (origin !== null && origin !== new URL(request.url).origin) return false;
   return true;
 }
+
+/** The four numbers of a dotted IPv4 address, or null. Strict: no leading zeros, no spaces. */
+function ipv4(text: string): number[] | null {
+  const parts = text.split('.');
+  if (parts.length !== 4 || !parts.every((p) => /^(?:0|[1-9][0-9]{0,2})$/.test(p))) return null;
+  const bytes = parts.map(Number);
+  return bytes.every((b) => b <= 255) ? bytes : null;
+}
+
+/** The eight 16-bit groups of an IPv6 address (`::` and a dotted IPv4 tail allowed), or null. */
+function ipv6(text: string): number[] | null {
+  if (!/^[0-9a-fA-F:.]+$/.test(text)) return null;
+  const halves = text.split('::');
+  if (halves.length > 2) return null;
+  const groups = (half: string, last: boolean): number[] | null => {
+    if (half === '') return [];
+    const out: number[] = [];
+    const parts = half.split(':');
+    for (const [i, part] of parts.entries()) {
+      if (part.includes('.')) {
+        const v4 = last && i === parts.length - 1 ? ipv4(part) : null;
+        if (v4 === null) return null;
+        out.push(((v4[0] ?? 0) << 8) | (v4[1] ?? 0), ((v4[2] ?? 0) << 8) | (v4[3] ?? 0));
+      } else if (/^[0-9a-fA-F]{1,4}$/.test(part)) {
+        out.push(parseInt(part, 16));
+      } else {
+        return null;
+      }
+    }
+    return out;
+  };
+  const head = groups(halves[0] ?? '', halves.length === 1);
+  const tail = halves.length === 2 ? groups(halves[1] ?? '', true) : [];
+  if (head === null || tail === null) return null;
+  if (halves.length === 1) return head.length === 8 ? head : null;
+  const missing = 8 - head.length - tail.length;
+  return missing >= 1 ? [...head, ...new Array<number>(missing).fill(0), ...tail] : null;
+}
+
+/**
+ * The rate-limit key for a visitor's address (Cloudflare's CF-Connecting-IP). An IPv4 address counts
+ * whole; an IPv6 address counts by its /64, the block one home line or one server is given, so moving
+ * around inside it is still one visitor. An IPv4 address written as IPv6 (::ffff:a.b.c.d) counts as the
+ * IPv4 address. A missing or malformed value shares one key, so it cannot be varied into new keys.
+ */
+export function visitorKey(address: string | null): string {
+  const text = address ?? '';
+  const v4 = ipv4(text);
+  if (v4 !== null) return `pilot:${v4.join('.')}`;
+  const v6 = ipv6(text);
+  if (v6 === null) return 'pilot:unknown';
+  if (v6.slice(0, 5).every((n) => n === 0) && v6[5] === 0xffff) {
+    const [hi = 0, lo = 0] = v6.slice(6);
+    return `pilot:${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`;
+  }
+  return `pilot:${v6.slice(0, 4).map((n) => n.toString(16)).join(':')}::/64`;
+}
