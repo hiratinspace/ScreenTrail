@@ -11,7 +11,7 @@ namespace ScreenTrail.Tests.Update;
 /// Install (ST-113): never during a session, and the downloaded package checked again, through the handle
 /// Windows Installer is started under, immediately before it is started.
 /// </summary>
-public sealed class UpdateInstallerTests : IDisposable
+public sealed class UpdateInstallerTests : IAsyncDisposable
 {
     private static readonly Uri StableManifest = new(Feed, "stable/win-x64.json");
 
@@ -274,10 +274,15 @@ public sealed class UpdateInstallerTests : IDisposable
         Assert.Equal(updates.Ready!.Path.ToUpperInvariant(), _publisher.Path);
     }
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
         _signer.Dispose();
+
+        // An install that started holds the package open until its setup program exits, as the product
+        // does on purpose. Windows will not delete a file that is open, so the folder is removed only once
+        // every installer this test made has finished and closed it (the time limit makes a hang a failure).
         _launcher.Exit(0);
+        await Task.WhenAll(_installers.Select(i => i.Finished)).WaitAsync(TimeSpan.FromSeconds(30));
         if (Directory.Exists(_dir))
         {
             Directory.Delete(_dir, recursive: true);
@@ -301,8 +306,15 @@ public sealed class UpdateInstallerTests : IDisposable
 
     private UpdateInstaller Installer(UpdateService updates) => Installer(updates, _ours);
 
-    private UpdateInstaller Installer(UpdateService updates, PublisherIdentity? running) =>
-        new(updates, _publisher, _launcher, _place, running, _ => Task.FromResult<IDisposable?>(_busy ? null : new Hold(this)));
+    private UpdateInstaller Installer(UpdateService updates, PublisherIdentity? running)
+    {
+        var installer = new UpdateInstaller(updates, _publisher, _launcher, _place, running, _ => Task.FromResult<IDisposable?>(_busy ? null : new Hold(this)));
+        _installers.Add(installer);
+        return installer;
+    }
+
+    /// <summary>Every installer a test made, so that cleanup can wait for any setup program still running.</summary>
+    private readonly List<UpdateInstaller> _installers = [];
 
     /// <summary>How many holds on new sessions are in force: the session machine's answer, counted.</summary>
     private int _holds;

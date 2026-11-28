@@ -211,7 +211,30 @@ public sealed class PackageSignatureTests : IDisposable
     {
         if (Directory.Exists(_dir))
         {
+            // A junction is removed on its own first, never through it. .NET's recursive delete unmounts a
+            // junction it meets with DeleteVolumeMountPoint, which a junction to a plain folder refuses
+            // ("The parameter is incorrect" as an administrator, "Access denied" as a standard user), so it
+            // threw here although the junction test had passed. What the product made is then deleted with
+            // the test user's own rights and nothing else: the update folder's owners-only permissions give
+            // the technician full control, and a folder they could not delete would fail here, not be hidden.
+            RemoveLinks(new DirectoryInfo(_dir));
             Directory.Delete(_dir, recursive: true);
+        }
+    }
+
+    /// <summary>Deletes every junction or link below the folder as the link itself (RemoveDirectory), without entering it.</summary>
+    private static void RemoveLinks(DirectoryInfo folder)
+    {
+        foreach (var child in folder.EnumerateDirectories())
+        {
+            if (child.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                child.Delete();
+            }
+            else
+            {
+                RemoveLinks(child);
+            }
         }
     }
 
