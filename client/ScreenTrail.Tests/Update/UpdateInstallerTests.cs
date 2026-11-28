@@ -24,6 +24,7 @@ public sealed class UpdateInstallerTests : IDisposable
     private readonly FakePlace _place = new();
     private readonly PublisherIdentity _ours = Identity("CN=ScreenTrail Test, O=ScreenTrail Test, C=US");
     private bool _busy;
+    private UpdatePolicy _policy = new(UpdateChannel.Stable, false, TimeSpan.FromHours(24), false);
 
     public UpdateInstallerTests() => _folder = new TurningFolder(_dir);
 
@@ -201,6 +202,33 @@ public sealed class UpdateInstallerTests : IDisposable
         Assert.False(installer.Installing);
     }
 
+    public static TheoryData<string, UpdatePolicy> PoliciesThatRuleTheReadyPackageOut() => new()
+    {
+        { "checks turned off", new UpdatePolicy(UpdateChannel.Stable, false, null, false) },
+        { "the channel locked to another one", new UpdatePolicy(UpdateChannel.Pilot, true, TimeSpan.FromHours(24), false) },
+        { "the technician's channel changed", new UpdatePolicy(UpdateChannel.Pilot, false, TimeSpan.FromHours(24), false) },
+        { "a channel this version does not know", new UpdatePolicy(null, true, TimeSpan.FromHours(24), false, UpdatePolicies.UnknownChannel) },
+    };
+
+    [Theory]
+    [MemberData(nameof(PoliciesThatRuleTheReadyPackageOut))]
+    public async Task APackageThePolicyNowRulesOutIsNotInstalled(string what, UpdatePolicy policy)
+    {
+        // Review finding C-12: the package was ready under the policy of its check. An admin's change
+        // since then is what Install obeys, not that check's.
+        var (_, installer) = await ReadyAsync();
+        _publisher.Answer = _ours;
+        _policy = policy;
+
+        var answer = await installer.InstallAsync(TestContext.Current.CancellationToken);
+
+        Assert.False(answer.Ok, what);
+        Assert.Null(_launcher.Package);
+        Assert.Null(_publisher.Handle);
+        Assert.Equal(0, _holds);
+        Assert.False(installer.Installing);
+    }
+
     public static TheoryData<string, Func<string, PackagePlace?>> PlacesNotInstalledFrom() => new()
     {
         { "a place Windows cannot say", _ => null },
@@ -268,7 +296,7 @@ public sealed class UpdateInstallerTests : IDisposable
     {
         var trust = Trust(_signer.Public);
         var http = new HttpClient(new EgressGuard(new EgressPolicy(ClientEgress.Settings(null, trust)), _feed));
-        return new UpdateService(http, trust, Installed, _folder, () => new UpdatePolicy(UpdateChannel.Stable, false, TimeSpan.FromHours(24), false), () => _busy, signedBuild: true);
+        return new UpdateService(http, trust, Installed, _folder, () => _policy, () => _busy, signedBuild: true);
     }
 
     private UpdateInstaller Installer(UpdateService updates) => Installer(updates, _ours);
