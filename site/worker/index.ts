@@ -2,6 +2,7 @@
  * The site's only server code. Cloudflare serves every page as a static file; this runs first only for
  * /api/* (wrangler.jsonc, run_worker_first). It handles one thing: POST /api/pilot, the pilot form.
  */
+import { HSTS } from './hsts';
 import { check, compose, limits, sameOrigin } from './pilot';
 
 export interface Env {
@@ -11,15 +12,6 @@ export interface Env {
   PILOT_FROM: string;
   PILOT_TO: string;
 }
-
-/**
- * Strict-Transport-Security for every answer, the static pages' (public/_headers) and the Worker's;
- * tests/headers.test.ts holds both to this value. `includeSubDomains` stays: every name under the domain
- * is HTTPS by design. `preload` is left out on purpose (owner decision DEC-10, 2026-11-27): it comes back
- * only in a recorded change, after the domain has been live for three months and the owner has a written
- * list of every subdomain, each on HTTPS (docs/dev/site.md, First deploy, step 7).
- */
-export const HSTS = 'max-age=63072000; includeSubDomains';
 
 // The same headers the static pages get (public/_headers), with a CSP for answers that are never
 // pages; a redirect or an error carries them too. tests/headers.test.ts holds the two sets together.

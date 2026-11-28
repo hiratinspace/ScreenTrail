@@ -92,7 +92,7 @@ Do these once, in order. Nothing deploys until step 6.
    the domain is HTTPS by design, but while the header does not ask for preloading nobody else can put
    the domain on the browsers' list. Preloading is a later step, yours: once the domain has been live for
    three months and you have a written list of every subdomain, each on HTTPS, add `preload` to `HSTS`
-   in `worker/index.ts` and to `public/_headers` in one change that records the decision and rewrites
+   in `worker/hsts.ts` and to `public/_headers` in one change that records the decision and rewrites
    this step, then submit the domain to the HSTS preload list.
 
 ## Dependencies

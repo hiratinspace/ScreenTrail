@@ -226,6 +226,13 @@ describe('visitorKey', () => {
 });
 
 describe('the Worker', () => {
+  it('exports from its main module only what the runtime accepts there (handlers and objects)', async () => {
+    const main: Record<string, unknown> = await import('../worker/index');
+    for (const [name, value] of Object.entries(main)) {
+      expect(['function', 'object'], name).toContain(typeof value);
+    }
+  });
+
   it('handles only /api/pilot', async () => {
     const res = await worker.fetch(new Request('https://screentrail.example/api/other'), env());
     expect(res.status).toBe(404);

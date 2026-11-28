@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { HSTS, security as workerHeaders } from '../worker/index';
+import { HSTS } from '../worker/hsts';
+import { security as workerHeaders } from '../worker/index';
 
 // The static pages' headers (public/_headers) are the site's main defence; these tests keep them strict.
 const file = readFileSync(fileURLToPath(new URL('../public/_headers', import.meta.url).href), 'utf8');
