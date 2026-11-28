@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Diagnostics.Eventing.Reader;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using ScreenTrail.Core.Lifecycle;
@@ -12,6 +13,12 @@ namespace ScreenTrail.Tests.Windows.Host;
 /// A-08 on Windows: a process with ScreenTrail's crash handler that throws on a thread nobody owns ends
 /// itself with <see cref="CrashEnd.ExitCode"/>, and the Application event log gets no entry holding the
 /// exception's message. The child is this suite's own process, started again to run only the throw.
+///
+/// The child puts the product's handler first, from a module initializer, which runs before the test
+/// runner's Main. The product does the same (Program.cs and App.xaml.cs install it before anything else
+/// can subscribe). Installed from inside the test it would come after the in-process runner's own handler,
+/// and that handler waits for the test run to finish, which waits on the test that is waiting on the
+/// crashed thread: the handler after it never runs and the child never ends.
 /// </summary>
 [SupportedOSPlatform("windows")]
 public sealed class CrashEndTests
@@ -40,13 +47,22 @@ public sealed class CrashEndTests
         {
             using var waiting = CancellationTokenSource.CreateLinkedTokenSource(ct);
             waiting.CancelAfter(TimeSpan.FromSeconds(90));
-            await child.WaitForExitAsync(waiting.Token);
+            try
+            {
+                await child.WaitForExitAsync(waiting.Token);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+            }
+
+            Assert.True(child.HasExited, "The crashing child was still running 90 s after it started.");
         }
         finally
         {
             if (!child.HasExited)
             {
                 child.Kill(entireProcessTree: true);
+                _ = child.WaitForExit(TimeSpan.FromSeconds(30));
             }
         }
 
@@ -84,11 +100,23 @@ public sealed class CrashEndTests
         return string.Join('\n', [description ?? string.Empty, .. record.Properties.Select(p => p.Value?.ToString() ?? string.Empty)]);
     }
 
-    /// <summary>The child's half: the product's handler, then a throw on a thread of its own.</summary>
+    /// <summary>
+    /// In the child only, before the runner starts: the product's handler, first, as the product installs
+    /// it. Nothing else here: a module initializer holds every other thread that touches this assembly.
+    /// </summary>
+    [ModuleInitializer]
+    internal static void InstallTheHandlerFirstInTheChild()
+    {
+        if (OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable(ChildRoleVariable) == ChildRole)
+        {
+            ProcessEnd.Install(_ => { });
+        }
+    }
+
+    /// <summary>The child's half: a throw on a thread of its own, with the product's handler already first.</summary>
     private static void CrashAsChild()
     {
         var marker = Environment.GetEnvironmentVariable(MarkerVariable) ?? throw new InvalidOperationException("No marker was named.");
-        ProcessEnd.Install(_ => { });
         var thread = new Thread(() => throw new InvalidOperationException(marker)) { IsBackground = false };
         thread.Start();
         thread.Join();
