@@ -5,8 +5,9 @@ namespace ScreenTrail.Tests.Store;
 
 /// <summary>
 /// F-10: the store key's file is written as the credential is (a file of its own, flushed, moved into place
-/// without overwrite), and a file that holds no key beside a store that holds nothing is "no key yet". A key
-/// file with anything in it, or beside a store with anything in it, is never replaced.
+/// without overwrite), and a zero-length key file beside a store that holds nothing is "no key yet". A key
+/// file with any bytes in it, zeros included, or beside a store with anything in it, is never replaced
+/// (DEC-30 option 1).
 /// </summary>
 public sealed class StoreKeyFileTests : IDisposable
 {
@@ -27,11 +28,35 @@ public sealed class StoreKeyFileTests : IDisposable
     }
 
     [Fact]
-    public void AZeroFilledKeyFileBesideAnEmptyStoreIsNoKeyYet()
+    public void AKeyFileOfZerosWithNoStoreIsKept()
     {
-        // A power cut after the first write's size reached the disk and before its bytes did, with the store
-        // file made moments later and empty.
+        // Bytes that are not a key this account protected are refused and kept, zeros as much as any other
+        // (DpapiKeyProviderTests.ForeignOrTamperedKeyFileIsRefused on Windows). The key is placed whole by a
+        // move, so a first write cut short leaves no file, or an empty one, not one of zeros.
+        var zeros = new byte[64];
+        File.WriteAllBytes(KeyPath, zeros);
+
+        Assert.False(StoreKeyFile.NoKeyYet(KeyPath, StorePath));
+        StoreKeyFile.RemoveUnwritten(KeyPath, StorePath);
+        Assert.Equal(zeros, File.ReadAllBytes(KeyPath));
+    }
+
+    [Fact]
+    public void AZeroFilledKeyFileBesideAnEmptyStoreIsKept()
+    {
         File.WriteAllBytes(KeyPath, new byte[230]);
+        File.WriteAllBytes(StorePath, []);
+
+        Assert.False(StoreKeyFile.NoKeyYet(KeyPath, StorePath));
+        StoreKeyFile.RemoveUnwritten(KeyPath, StorePath);
+        Assert.Equal(new byte[230], File.ReadAllBytes(KeyPath));
+    }
+
+    [Fact]
+    public void AnEmptyKeyFileBesideAnEmptyStoreIsNoKeyYet()
+    {
+        // The store file is made moments after the key, so a power cut can leave both, neither written.
+        File.WriteAllBytes(KeyPath, []);
         File.WriteAllBytes(StorePath, []);
 
         Assert.True(StoreKeyFile.NoKeyYet(KeyPath, StorePath));

@@ -82,15 +82,31 @@ public sealed class DpapiKeyProviderTests : IDisposable
     }
 
     [Fact(SkipUnless = nameof(OnWindows), Skip = "Needs DPAPI (Windows)")]
-    public void AZeroFilledKeyBesideAnEmptyStoreYieldsAFreshKey()
+    public void AZeroLengthKeyBesideAnEmptyStoreYieldsAFreshKey()
     {
         // The store file is made moments after the key, so a power cut can leave both, neither written.
+        var path = Path.Combine(_dir, "store.key");
+        Directory.CreateDirectory(_dir);
+        File.WriteAllBytes(path, []);
+        File.WriteAllBytes(Path.Combine(_dir, "store.db"), []);
+
+        Assert.Equal(32, new DpapiKeyProvider(path).GetKey().Length);
+    }
+
+    [Fact(SkipUnless = nameof(OnWindows), Skip = "Needs DPAPI (Windows)")]
+    public void AZeroFilledKeyBesideAnEmptyStoreIsRefusedAndKept()
+    {
+        // Zeros are not a key this account protected: refused and kept, as ForeignOrTamperedKeyFileIsRefused
+        // holds with no store at all (DEC-30 option 1). The service serves store_unavailable for it.
         var path = Path.Combine(_dir, "store.key");
         Directory.CreateDirectory(_dir);
         File.WriteAllBytes(path, new byte[230]);
         File.WriteAllBytes(Path.Combine(_dir, "store.db"), []);
 
-        Assert.Equal(32, new DpapiKeyProvider(path).GetKey().Length);
+        var refused = Assert.Throws<StoreKeyException>(() => new DpapiKeyProvider(path).GetKey());
+
+        Assert.Equal(StoreUnavailableReasons.KeyRefused, refused.Reason);
+        Assert.Equal(new byte[230], File.ReadAllBytes(path));
     }
 
     [Fact(SkipUnless = nameof(OnWindows), Skip = "Needs DPAPI (Windows)")]
