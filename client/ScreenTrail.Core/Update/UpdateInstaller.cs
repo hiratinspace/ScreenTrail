@@ -73,6 +73,8 @@ public sealed class UpdateInstaller(
 
     public const string CheckRunning = "A check for updates is running. Try again in a moment.";
 
+    public const string PolicyRefused = "The update policy changed since this update was downloaded, so it was not installed. ScreenTrail checks again.";
+
     public const string FolderRefused = "ScreenTrail's update folder could not be checked, so the update was not installed.";
 
     public const string PlaceRefused = "The downloaded update is not where ScreenTrail saved it, or is reached through a link or a network folder, so it was not installed.";
@@ -128,6 +130,16 @@ public sealed class UpdateInstaller(
             if (_updates.Status.State != UpdateState.Ready || _updates.Ready is not { } ready)
             {
                 return Refused(NothingReady);
+            }
+
+            // The policy now, not the one of the check that downloaded it (C-12): an admin who has since
+            // turned checks off, or locked another channel, has ruled this package out. The check runs
+            // again so Settings catches up.
+            var policy = _updates.CurrentPolicy();
+            if (policy.Every is null || policy.Channel != ready.Manifest.Channel)
+            {
+                _updates.CheckSoon();
+                return Refused(PolicyRefused);
             }
 
             if (_running is null)

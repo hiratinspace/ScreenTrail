@@ -16,6 +16,23 @@ public sealed record UpdatePolicy(UpdateChannel? Channel, bool ChannelLocked, Ti
 
 public static class UpdatePolicies
 {
+    /// <summary>
+    /// Whether two tenant policies say the same about updates: the update fields and local-only, which
+    /// decides whether a check may leave at all. A fetched policy that differs wakes the update loop at
+    /// once (review finding C-12), rather than at the end of an interval set by the old one.
+    /// </summary>
+    public static bool SameForUpdates(TenantPolicy before, TenantPolicy after)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(after);
+        return string.Equals(before.UpdateChannel, after.UpdateChannel, StringComparison.Ordinal)
+            && before.UpdateChannelLocked == after.UpdateChannelLocked
+            && before.UpdateCheckHours == after.UpdateCheckHours
+            && before.UpdateChecksUnderLocalOnly == after.UpdateChecksUnderLocalOnly
+            && before.LocalOnly == after.LocalOnly
+            && before.LocalOnlyLocked == after.LocalOnlyLocked;
+    }
+
     public const int DefaultCheckHours = 24;
 
     public const int MaxCheckHours = 168;

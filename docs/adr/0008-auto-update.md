@@ -119,6 +119,12 @@ older backend still syncs; the backend stores and serves them, and a migration g
 the defaults rather than zeros. The technician's channel lives in `updates.json` beside the settings, not
 in the Privacy document, which is saved whole.
 
+**A change reaches a package already downloaded (review finding C-12).** Install obeys the policy as it
+is when it is pressed, not the one of the check that downloaded the package: with checks turned off, or
+a channel (the admin's lock or the technician's own choice) other than the package's, it installs
+nothing and the check runs again. A fetched policy that changes any update field, or local-only, wakes
+the check at once instead of at the end of the old interval.
+
 ### Download and install
 
 - **Background, and only when idle:** a verified offer downloads only while no session is recording

@@ -22,6 +22,34 @@ public sealed class UpdatePolicyTests : IDisposable
         Assert.Equal(new UpdatePolicy(UpdateChannel.Stable, false, TimeSpan.FromHours(24), false), resolved);
     }
 
+    public static TheoryData<string, Func<TenantPolicy, TenantPolicy>> UpdateChanges() => new()
+    {
+        { "the channel", p => p with { UpdateChannel = "pilot" } },
+        { "the channel's lock", p => p with { UpdateChannelLocked = true } },
+        { "the interval", p => p with { UpdateCheckHours = 0 } },
+        { "checks under local-only", p => p with { UpdateChecksUnderLocalOnly = true } },
+        { "local-only", p => p with { LocalOnly = true } },
+        { "local-only's lock", p => p with { LocalOnlyLocked = true } },
+    };
+
+    [Theory]
+    [MemberData(nameof(UpdateChanges))]
+    public void AChangeToAnythingAboutUpdatesIsAChangeForUpdates(string what, Func<TenantPolicy, TenantPolicy> change)
+    {
+        // Review finding C-12: each of these wakes the update loop at once.
+        var before = TenantPolicy.Default with { Version = "p1" };
+
+        Assert.False(UpdatePolicies.SameForUpdates(before, change(before)), what);
+    }
+
+    [Fact]
+    public void AChangeElsewhereInThePolicyIsNotAChangeForUpdates()
+    {
+        var before = TenantPolicy.Default with { Version = "p1" };
+
+        Assert.True(UpdatePolicies.SameForUpdates(before, before with { Version = "p2", RetentionDays = before.RetentionDays + 1 }));
+    }
+
     [Fact]
     public void TheTechniciansChannelAppliesWhileTheAdminHasNotChosenOne()
     {

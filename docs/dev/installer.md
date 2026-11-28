@@ -268,7 +268,9 @@ policy (they used to fall back to their defaults, which lifted a locked local-on
 with no policy yet: stable, chosen by the technician, every 24 hours, and **no update checks under
 local-only**. `update-local-only=true` lets update checks through a local-only the admin
 locked on (`local-only=true locked=true`) and nothing else: a local-only the technician turned on
-themselves stops update checks whatever this says.
+themselves stops update checks whatever this says. A change is acted on when it is fetched: a check
+runs at once, and an update downloaded under the old policy is not installed when the new one turns
+checks off or names another channel (review finding C-12).
 
 ### Switch it on (owner steps)
 

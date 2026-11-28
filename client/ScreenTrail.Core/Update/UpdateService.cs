@@ -264,6 +264,9 @@ public sealed partial class UpdateService : IDisposable
         }
     }
 
+    /// <summary>The update policy as it stands now, for the installer (C-12): what Install obeys, not the last check's.</summary>
+    internal UpdatePolicy CurrentPolicy() => PolicyNow();
+
     /// <summary>
     /// For the installer, under the check's lock: prepares the update folder again, which refuses a folder
     /// that has become a link (C-03). False when it could not be prepared; the reason is logged.

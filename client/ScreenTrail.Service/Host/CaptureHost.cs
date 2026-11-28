@@ -432,6 +432,17 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
                 LogUpdate(logger, status.State);
             }
         };
+        // C-12: an admin's change to anything about updates is acted on now, not when the interval the
+        // old policy set runs out.
+        var updatePolicySeen = policySync.Current;
+        policySync.Changed += fetched =>
+        {
+            var before = Interlocked.Exchange(ref updatePolicySeen, fetched);
+            if (!UpdatePolicies.SameForUpdates(before, fetched))
+            {
+                updates.CheckSoon();
+            }
+        };
         // A tool refused its session while the hold was in force is decided again when it goes; the
         // coordinator is built further down.
         Action retryForeground = () => { };
