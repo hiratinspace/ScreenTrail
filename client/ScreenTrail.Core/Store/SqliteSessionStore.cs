@@ -1329,11 +1329,11 @@ public sealed class SqliteSessionStore : ISessionStore, IAuditLog, IOutboxStore,
             _checked++;
         }
 
-        public AuditVerification Verdict((long Rows, string Hash)? head)
+        public AuditVerification Verdict(AuditHead? head)
         {
             if (_brokenAt is { } broken)
             {
-                return new AuditVerification(false, _checked, _unchained, broken);
+                return new AuditVerification(false, _checked, _unchained, broken, Head: head);
             }
 
             // The chain is intact as far as it goes. Whether it goes far enough is a separate question,
@@ -1344,7 +1344,7 @@ public sealed class SqliteSessionStore : ISessionStore, IAuditLog, IOutboxStore,
                 var have = _checked + _unchained;
                 if (have < end.Rows)
                 {
-                    return new AuditVerification(false, _checked, _unchained, null, end.Rows - have);
+                    return new AuditVerification(false, _checked, _unchained, null, end.Rows - have, head);
                 }
 
                 if (have > end.Rows)
@@ -1352,7 +1352,7 @@ public sealed class SqliteSessionStore : ISessionStore, IAuditLog, IOutboxStore,
                     // More rows than were ever appended. The head counts every row, unhashed ones too
                     // (schema 7 seeded it with all of them), so a row it does not count was not put there
                     // by this store.
-                    return new AuditVerification(false, _checked, _unchained, _last);
+                    return new AuditVerification(false, _checked, _unchained, _last, Head: head);
                 }
 
                 if (end.Hash.Length > 0 && _previous != end.Hash)
@@ -1362,20 +1362,23 @@ public sealed class SqliteSessionStore : ISessionStore, IAuditLog, IOutboxStore,
                     // hashed under a head that names a last hash: a hashed row was written, so these rows
                     // are not from before the chain. The head of a store whose rows all predate the chain
                     // is empty (schema 7 seeds it from the last row's hash, which they do not have).
-                    return new AuditVerification(false, _checked, _unchained, _last);
+                    return new AuditVerification(false, _checked, _unchained, _last, Head: head);
                 }
             }
 
-            return new AuditVerification(true, _checked, _unchained, null);
+            return new AuditVerification(true, _checked, _unchained, null, Head: head);
         }
     }
 
-    /// <summary>Where the log says it should end, or null on a store older than schema 7.</summary>
-    private Task<(long Rows, string Hash)?> ReadAuditHeadHoldingGateAsync(CancellationToken ct) =>
+    /// <summary>
+    /// Where the log says it should end, or null when there is no head row (a store with nothing appended
+    /// yet). The time is handed on as the store holds it: it is not part of the verdict, only reported.
+    /// </summary>
+    private Task<AuditHead?> ReadAuditHeadHoldingGateAsync(CancellationToken ct) =>
         QueryInTransactionAsync(
-            "SELECT rows, hash FROM audit_head WHERE id = 1",
+            "SELECT rows, hash, at FROM audit_head WHERE id = 1",
             async reader => await reader.ReadAsync(ct).ConfigureAwait(false)
-                ? ((long Rows, string Hash)?)(reader.GetInt64(0), reader.GetString(1))
+                ? new AuditHead(reader.GetInt64(0), reader.GetString(1), reader.GetString(2))
                 : null,
             ct);
 
