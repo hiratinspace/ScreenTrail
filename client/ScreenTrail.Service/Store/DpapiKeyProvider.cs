@@ -23,8 +23,8 @@ public sealed class DpapiKeyProvider(string keyFilePath) : IStoreKeyProvider
 
     public byte[] GetKey()
     {
-        // A file that holds no key beside a store that holds nothing: a first write the power cut short.
-        // Anything else that is there is kept, whether or not it will open (F-10).
+        // An empty key file beside a store that holds nothing: a first write the power cut short. Anything
+        // else that is there, zeros included, is kept, whether or not it will open (F-10, DEC-30).
         StoreKeyFile.RemoveUnwritten(keyFilePath, StoreFilePath);
         if (!File.Exists(keyFilePath))
         {
