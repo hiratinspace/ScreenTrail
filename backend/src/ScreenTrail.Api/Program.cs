@@ -300,36 +300,22 @@ if (testGoogleKeys is not null)
 }
 
 // ST-010: the operator's side of tenancy, until there is a web admin (ST-099) and a mail provider.
-// `--invite` issues a code for a tenant (or a new one) and prints it once; `--offboard-tenant` deletes
-// every row of a tenant. Both exit without listening.
+// `--invite` issues a code for a tenant (or a new one) and prints it once; `--offboard-tenant` shows what a
+// tenant holds and deletes every row of it once `--confirm` gives the tenant's name back. Both exit without
+// listening, non-zero when they refused or found no tenant (OperatorCommands, D-09).
 if (Array.IndexOf(args, "--invite") is var inviteAt and >= 0)
 {
-    // --invite <tenant-id | new:Name:seats> <email> [display name]
-    var target = args.ElementAtOrDefault(inviteAt + 1) ?? throw new InvalidOperationException("--invite <tenant-id | new:Name:seats> <email> [display name]");
+    var target = args.ElementAtOrDefault(inviteAt + 1) ?? throw new InvalidOperationException(OperatorCommands.InviteUsage);
     var email = args.ElementAtOrDefault(inviteAt + 2) ?? throw new InvalidOperationException("--invite needs the technician's email after the tenant.");
-    var displayName = args.ElementAtOrDefault(inviteAt + 3) ?? email;
     await using var scope = app.Services.CreateAsyncScope();
-    var db = scope.ServiceProvider.GetRequiredService<ScreenTrailContext>();
-    var time = scope.ServiceProvider.GetRequiredService<TimeProvider>();
-    Guid tenantId;
-    if (target.StartsWith("new:", StringComparison.Ordinal))
-    {
-        var parts = target.Split(':', 3);
-        var tenant = new Tenant { Id = Guid.NewGuid(), Name = parts.ElementAtOrDefault(1) is { Length: > 0 } n ? n : "New tenant", Seats = int.TryParse(parts.ElementAtOrDefault(2), out var seats) ? seats : 5, CreatedAt = time.GetUtcNow() };
-        db.Tenants.Add(tenant);
-        _ = await db.SaveChangesAsync();
-        tenantId = tenant.Id;
-        Console.WriteLine($"tenant  {tenant.Id}  {tenant.Name}  {tenant.Seats} seats");
-    }
-    else
-    {
-        tenantId = Guid.Parse(target);
-    }
-
-    var issued = await Invites.CreateAsync(db, tenantId, email, displayName, time);
-    Console.WriteLine($"invite  {issued.Id}  for {email}  expires {issued.ExpiresAt:u}");
-    Console.WriteLine();
-    Console.WriteLine($"code    {issued.Code}");
+    Environment.ExitCode = await OperatorCommands.InviteAsync(
+        scope.ServiceProvider.GetRequiredService<ScreenTrailContext>(),
+        target,
+        email,
+        args.ElementAtOrDefault(inviteAt + 3),
+        scope.ServiceProvider.GetRequiredService<TimeProvider>(),
+        Console.Out,
+        Console.Error);
     return;
 }
 
@@ -374,10 +360,15 @@ if (Array.IndexOf(args, "--set-policy") is var policyAt and >= 0)
 
 if (Array.IndexOf(args, "--offboard-tenant") is var offboardAt and >= 0)
 {
-    var tenantId = Guid.Parse(args.ElementAtOrDefault(offboardAt + 1) ?? throw new InvalidOperationException("--offboard-tenant <tenant-id>"));
+    var tenantId = args.ElementAtOrDefault(offboardAt + 1) ?? throw new InvalidOperationException(OperatorCommands.OffboardUsage);
+    var confirm = Array.IndexOf(args, "--confirm") is var confirmAt and >= 0 ? args.ElementAtOrDefault(confirmAt + 1) ?? string.Empty : null;
     await using var scope = app.Services.CreateAsyncScope();
-    var gone = await Offboarding.DeleteTenantAsync(scope.ServiceProvider.GetRequiredService<ScreenTrailContext>(), tenantId);
-    Console.WriteLine($"offboarded {gone.TenantId}: {gone.Rows} row(s) deleted across every table");
+    Environment.ExitCode = await OperatorCommands.OffboardAsync(
+        scope.ServiceProvider.GetRequiredService<ScreenTrailContext>(),
+        tenantId,
+        confirm,
+        Console.Out,
+        Console.Error);
     return;
 }
 

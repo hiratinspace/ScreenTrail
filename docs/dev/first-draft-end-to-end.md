@@ -294,7 +294,7 @@ token on their own. Once a device is activated, `SCREENTRAIL_DEVICE_TOKEN` is ig
 environment's token, delete that file while the service is stopped. Both variables are for development
 builds only: an installed build (signed, or running from Program Files) ignores them and reads its backend
 address from the machine-wide setting the installer writes (`docs/dev/installer.md`, `BACKENDURL`). The `curl` lines above are the same
-two calls made by hand. `--offboard-tenant <id>` deletes every row of a tenant.
+two calls made by hand. `--offboard-tenant <id>` shows what a tenant holds, and `--offboard-tenant <id> --confirm "<tenant name>"` deletes every row of it.
 
 These operator commands (`--invite`, `--offboard-tenant`, `--set-policy`, `--rotate-vault-keys`) run with
 the service's own configuration, so they need `Jwt:SigningKey` as well as the connection string: the host

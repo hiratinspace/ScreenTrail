@@ -269,7 +269,8 @@ public static class AdminEndpoint
         return group;
     }
 
-    private static bool LooksLikeAnAddress([NotNullWhen(true)] string? email) =>
+    /// <summary>The address rule for an invite, after trimming and lower-casing; the operator's <c>--invite</c> uses it too (D-09).</summary>
+    internal static bool LooksLikeAnAddress([NotNullWhen(true)] string? email) =>
         email is { Length: >= 3 and <= 320 }
         && email.IndexOf('@', StringComparison.Ordinal) is var at and > 0
         && at < email.Length - 1

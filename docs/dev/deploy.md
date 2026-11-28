@@ -114,8 +114,14 @@ The operator's command line works through the same image:
 ```bash
 docker compose run --rm api --invite new:Acme:5 tech@acme.example   # prints the code once
 docker compose run --rm api --set-policy <tenant-id> retention=7
-docker compose run --rm api --offboard-tenant <tenant-id>
+docker compose run --rm api --offboard-tenant <tenant-id>                          # shows what it holds, deletes nothing
+docker compose run --rm api --offboard-tenant <tenant-id> --confirm "<tenant name>"  # deletes every row of it
 ```
+
+`--invite` stores the address lower-cased and refuses one the web admin would refuse, a tenant id that does
+not exist, and seats outside 1 to 1000. `--offboard-tenant` without `--confirm`, or with a name that is not
+the tenant's, prints the tenant's name and the rows each table holds and deletes nothing; an unknown tenant
+id is said to be unknown. Each exits non-zero when it refused or found no tenant.
 
 `--set-policy` changes only the fields it names and keeps the rest of the tenant's latest policy; it
 prints each field it changed, before and after, and writes nothing when nothing differs. An unknown key or

@@ -383,5 +383,37 @@ public sealed class SummarizationOptions
                 $"Summarization:RefusalFallback names models (\"{fallback}\"), and {Model} has no fallback: "
                 + "every draft would be refused. Set it to default or none.");
         }
+
+        // D-09 (Q30). The cap reads these, so a wrong one is a cap that does not hold: a price of nothing
+        // makes every draft free to it, and a reservation above the day's cap refuses every draft. A daily
+        // cap of 0 stops drafting spend outright, which is a choice, so it is kept.
+        foreach (var (name, price) in new[]
+        {
+            (nameof(InputCostPerMillionUsd), InputCostPerMillionUsd),
+            (nameof(OutputCostPerMillionUsd), OutputCostPerMillionUsd),
+            (nameof(CacheReadCostPerMillionUsd), CacheReadCostPerMillionUsd),
+            (nameof(CacheWriteCostPerMillionUsd), CacheWriteCostPerMillionUsd),
+            (nameof(MaxSessionCostUsd), MaxSessionCostUsd),
+        })
+        {
+            if (price <= 0)
+            {
+                throw new InvalidOperationException(
+                    $"{Section}:{name} is {price}. It must be more than 0, or the daily cost cap does not hold.");
+            }
+        }
+
+        if (DailyCostCapUsd < 0)
+        {
+            throw new InvalidOperationException(
+                $"{Section}:{nameof(DailyCostCapUsd)} is {DailyCostCapUsd}. It must be 0 (no drafting spend) or more.");
+        }
+
+        if (DailyCostCapUsd > 0 && MaxSessionCostUsd > DailyCostCapUsd)
+        {
+            throw new InvalidOperationException(
+                $"{Section}:{nameof(DailyCostCapUsd)} is {DailyCostCapUsd}, below {Section}:{nameof(MaxSessionCostUsd)} ({MaxSessionCostUsd}), "
+                + "so every draft would be refused. Set the daily cap to at least one session's reservation.");
+        }
     }
 }
