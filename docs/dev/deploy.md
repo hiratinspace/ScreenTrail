@@ -21,7 +21,8 @@ Internet --443/80--> proxy (Caddy: TLS, the page, /v1 and /health forwarded) --e
 Every container has a read-only root filesystem, no capabilities and `no-new-privileges`. Images are
 pinned by version and digest. Secrets are files under `/run/secrets`, never environment variables or
 image layers, and each container sees only its own. The API connects to the database as
-`screentail_app`, which may read and write rows and nothing else; migrations and backups use the
+`screentail_app`, which may read and write rows and nothing else (no table, temporary table or large
+object, and no connection to the server's other databases); migrations and backups use the
 schema's owner, `screentail`. These names, the database's and the compose project's (which names the
 volumes) are from before the product was renamed ScreenTrail, and are kept so an existing deployment
 keeps its data.
@@ -140,7 +141,19 @@ docker compose up -d
 ```
 
 A changed `ADMIN_GOOGLE_CLIENT_ID` or `SCREENTRAIL_DOMAIN` needs `docker compose build proxy` and
-`docker compose up -d`. To move an image to a newer patch, change its tag and digest together in the
+`docker compose up -d`.
+
+A database volume made before 2026-11-28 was set up by an older `deploy/postgres/initdb/10-app-role.sh`,
+which runs only when the volume is first made. Once, run the two statements the script has since gained,
+so the API's role can no longer connect to the server's other databases or make large objects:
+
+```bash
+docker compose exec -T postgres psql -U screentail -d screentail -v ON_ERROR_STOP=1 \
+    -c 'REVOKE CONNECT, TEMPORARY ON DATABASE postgres, template1 FROM PUBLIC' \
+    -c 'REVOKE EXECUTE ON FUNCTION lo_create(oid), lo_creat(integer), lo_from_bytea(oid, bytea) FROM PUBLIC'
+```
+
+Running them again changes nothing. `deploy/smoke.sh` checks both on a new volume. To move an image to a newer patch, change its tag and digest together in the
 Dockerfile or `compose.yaml`.
 
 ## 8. Backups and restore
