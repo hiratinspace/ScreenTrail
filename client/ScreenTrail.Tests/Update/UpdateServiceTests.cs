@@ -212,6 +212,20 @@ public sealed class UpdateServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task APolicyHeldByLocalOnlyAsksNothingEvenWhereTheGuardWouldLetItOut()
+    {
+        // DEC-03: before the fetch, local-only in the cache or the technician's own setting holds every
+        // check, the admin's exception included.
+        _policy = _policy with { HeldByLocalOnly = true };
+
+        var status = await Service().CheckAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(UpdateState.Blocked, status.State);
+        Assert.Contains("Local-only", status.Sentence, StringComparison.Ordinal);
+        Assert.Empty(_feed.Requests);
+    }
+
+    [Fact]
     public async Task WhileThePolicyIsAwaitedSettingsSaysSo()
     {
         // Review finding C-13: the technician sees why nothing has been checked yet.

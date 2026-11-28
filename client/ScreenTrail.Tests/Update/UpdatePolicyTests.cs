@@ -43,6 +43,53 @@ public sealed class UpdatePolicyTests : IDisposable
     }
 
     [Fact]
+    public void BeforeAnyPolicyTheChannelIsStableWhateverTheTechnicianChose()
+    {
+        // DEC-03: no cached policy at all, so the built-in defaults: stable, a day, no exception.
+        var policy = UpdatePolicies.Now(TenantPolicy.Default, fetched: false, UpdateChannel.Pilot, localOnly: false);
+
+        Assert.Equal(new UpdatePolicy(UpdateChannel.Stable, false, TimeSpan.FromHours(24), false), policy);
+    }
+
+    [Fact]
+    public void OnceFetchedThePolicyIsTheTenantsResolvedAsAlways()
+    {
+        var tenant = TenantPolicy.Default with { Version = "p1", UpdateCheckHours = 2, UpdateChecksUnderLocalOnly = true };
+
+        Assert.Equal(UpdatePolicies.Resolve(tenant, UpdateChannel.Pilot), UpdatePolicies.Now(tenant, fetched: true, UpdateChannel.Pilot, localOnly: false));
+    }
+
+    public static TheoryData<string, TenantPolicy, UpdatePolicy> CachedPoliciesBeforeTheFetch() => new()
+    {
+        { "a cached off stays off", TenantPolicy.Default with { Version = "c", UpdateCheckHours = 0 }, new UpdatePolicy(UpdateChannel.Pilot, false, null, false) },
+        { "a cached lock stays", TenantPolicy.Default with { Version = "c", UpdateChannel = "stable", UpdateChannelLocked = true }, new UpdatePolicy(UpdateChannel.Stable, true, TimeSpan.FromHours(24), false) },
+        { "a cached unknown locked channel checks nothing", TenantPolicy.Default with { Version = "c", UpdateChannel = "beta", UpdateChannelLocked = true }, new UpdatePolicy(null, true, TimeSpan.FromHours(24), false, UpdatePolicies.UnknownChannel) },
+        { "an unlocked cache leaves the technician's channel", TenantPolicy.Default with { Version = "c", UpdateChannel = "stable" }, new UpdatePolicy(UpdateChannel.Pilot, false, TimeSpan.FromHours(24), false) },
+        { "a shorter cached interval is not used", TenantPolicy.Default with { Version = "c", UpdateCheckHours = 1 }, new UpdatePolicy(UpdateChannel.Pilot, false, TimeSpan.FromHours(24), false) },
+        { "a longer cached interval holds", TenantPolicy.Default with { Version = "c", UpdateCheckHours = 100 }, new UpdatePolicy(UpdateChannel.Pilot, false, TimeSpan.FromHours(100), false) },
+        { "the cached exception for local-only is not used", TenantPolicy.Default with { Version = "c", UpdateChecksUnderLocalOnly = true }, new UpdatePolicy(UpdateChannel.Pilot, false, TimeSpan.FromHours(24), false) },
+        { "a cached local-only holds every check", TenantPolicy.Default with { Version = "c", LocalOnly = true, LocalOnlyLocked = true, UpdateChecksUnderLocalOnly = true }, new UpdatePolicy(UpdateChannel.Pilot, false, TimeSpan.FromHours(24), false, HeldByLocalOnly: true) },
+    };
+
+    [Theory]
+    [MemberData(nameof(CachedPoliciesBeforeTheFetch))]
+    public void BeforeTheFetchTheStricterOfTheCacheAndTheDefaultsWins(string what, TenantPolicy cached, UpdatePolicy expected)
+    {
+        // Review finding C-13, DEC-03: the cache is a file the technician can edit, so it can only make a
+        // check less likely, never more.
+        Assert.True(expected == UpdatePolicies.Now(cached, fetched: false, UpdateChannel.Pilot, localOnly: false), what);
+    }
+
+    [Fact]
+    public void BeforeTheFetchLocalOnlyAnywhereHoldsEveryCheck()
+    {
+        // The technician's own local-only, or the guard's, holds checks with no cache and with one.
+        Assert.True(UpdatePolicies.Now(TenantPolicy.Default, fetched: false, UpdateChannel.Stable, localOnly: true).HeldByLocalOnly);
+        Assert.True(UpdatePolicies.Now(TenantPolicy.Default with { Version = "c" }, fetched: false, UpdateChannel.Stable, localOnly: true).HeldByLocalOnly);
+        Assert.False(UpdatePolicies.Now(TenantPolicy.Default with { Version = "c", LocalOnly = true }, fetched: true, UpdateChannel.Stable, localOnly: true).HeldByLocalOnly);
+    }
+
+    [Fact]
     public void AChangeElsewhereInThePolicyIsNotAChangeForUpdates()
     {
         var before = TenantPolicy.Default with { Version = "p1" };

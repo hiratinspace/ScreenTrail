@@ -94,8 +94,10 @@ public sealed class PlainUpdateFolder(string path) : IUpdateFolder
 /// client (<see cref="UpdateManifestReader"/>), and only a package whose size and SHA-256 match that
 /// manifest. A refusal is logged with its reason and changes nothing else (ticket AC2).
 ///
-/// <b>When</b>: never before this run has fetched the tenant's policy once, because until then the
-/// policy in force is a cached file the technician can edit; then at the admin's interval. A download
+/// <b>When</b>: after this run has fetched the tenant's policy once, because until then the policy in
+/// force is a cached file the technician can edit; then at the admin's interval. A run that has not
+/// fetched it within <see cref="PolicyWait"/> checks under the host's policy for that case, the
+/// defaults with every stricter cached field kept (C-13, DEC-03). A download
 /// waits until no session is recording, and so does everything the technician is shown about it.
 /// </summary>
 public sealed partial class UpdateService : IDisposable
@@ -154,6 +156,13 @@ public sealed partial class UpdateService : IDisposable
     /// <summary>How long the loop waits after a check that could not finish, or while a download waits for a session to end.</summary>
     public static readonly TimeSpan RetryAfter = TimeSpan.FromMinutes(30);
 
+    /// <summary>How long the loop waits for this run's first policy fetch before it checks without it (C-13, DEC-03).</summary>
+    public static readonly TimeSpan PolicyWait = TimeSpan.FromHours(1);
+
+    public const string WaitingForPolicy = "ScreenTrail is waiting for your ScreenTrail admin's policy before it checks for updates.";
+
+    public const string LocalOnlyHolds = "Local-only mode is on, so ScreenTrail does not check for updates.";
+
     private readonly SemaphoreSlim _checking = new(1, 1);
     private readonly SemaphoreSlim _wake = new(0, 1);
 
@@ -194,7 +203,7 @@ public sealed partial class UpdateService : IDisposable
         }
     }
 
-    /// <summary>The loop the host runs. Starts checking only after <paramref name="policyFetched"/>.</summary>
+    /// <summary>The loop the host runs. Starts checking after <paramref name="policyFetched"/>, or after <see cref="PolicyWait"/> without it.</summary>
     public async Task RunAsync(Task policyFetched, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(policyFetched);
@@ -208,7 +217,21 @@ public sealed partial class UpdateService : IDisposable
 
         try
         {
-            await policyFetched.WaitAsync(ct).ConfigureAwait(false);
+            // The tenant's policy first (C-13, DEC-03), and Settings says that is what it waits for. Past
+            // the bound the loop checks anyway, under the policy the host gives a run without the
+            // tenant's: the built-in defaults with every stricter cached field kept.
+            if (!policyFetched.IsCompleted)
+            {
+                Set(new UpdateStatus(UpdateState.Waiting, null, WaitingForPolicy));
+                try
+                {
+                    await policyFetched.WaitAsync(PolicyWait, Time, ct).ConfigureAwait(false);
+                }
+                catch (TimeoutException)
+                {
+                }
+            }
+
             while (!ct.IsCancellationRequested)
             {
                 var status = await CheckAsync(ct).ConfigureAwait(false);
@@ -381,6 +404,12 @@ public sealed partial class UpdateService : IDisposable
         if (policy.Channel is not { } channel)
         {
             return Settle(new UpdateStatus(UpdateState.ChannelUnknown, null, policy.Problem ?? UpdatePolicies.UnknownChannel));
+        }
+
+        // Local-only holds the check before anything is asked, whatever the egress guard's exception says.
+        if (policy.HeldByLocalOnly)
+        {
+            return Settle(new UpdateStatus(UpdateState.Blocked, null, LocalOnlyHolds));
         }
 
         Set(new UpdateStatus(UpdateState.Checking, Status.AvailableVersion, "Checking for updates…"));

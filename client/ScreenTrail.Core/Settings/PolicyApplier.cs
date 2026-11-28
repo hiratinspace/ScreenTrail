@@ -91,6 +91,12 @@ public sealed class PolicyApplier
     public event Action<AppliedPolicy>? Applied;
 
     /// <summary>
+    /// The technician's own local-only setting, whatever the policy locks. Before this run has fetched the
+    /// tenant's policy, either this or the cached policy's local-only holds update checks (C-13, DEC-03).
+    /// </summary>
+    public bool TechnicianLocalOnly => Volatile.Read(ref _settings).LocalOnly;
+
+    /// <summary>
     /// The local-only flag and policy version a session starting now records (ST-047), both from the last
     /// apply, one record read whole. Read from the guard and the sync apart, a start during a policy change
     /// could pair the new version with the old flag.

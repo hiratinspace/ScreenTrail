@@ -101,9 +101,28 @@ local-only the admin locked on: with `localOnlyLocked` and `localOnly` both set 
 `updateChecksUnderLocalOnly` lets update checks (and nothing else) through. **A local-only the technician
 turned on themselves lets no update request out, whatever `updateChecksUnderLocalOnly` says**, because
 that local-only is the technician's promise that nothing leaves; the policy applier passes the exception
-only with the admin's lock, and the egress decision itself requires both (2026-10-29 review). No check
-runs before this run has fetched the tenant's policy once, because until then the policy in force is a
-cached file the technician can edit (the outbox's rule).
+only with the admin's lock, and the egress decision itself requires both (2026-10-29 review).
+
+**Before this run has the tenant's policy (review finding C-13, owner decision DEC-03, 2026-11-28).**
+Until the first fetch the policy in force is a cached file the technician can edit, so the loop first
+waits for that fetch, and Settings says "ScreenTrail is waiting for your ScreenTrail admin's policy
+before it checks for updates." The wait is bounded, at one hour: a machine that is not enrolled, whose
+device was revoked, or whose service started during a backend outage would otherwise never check, and
+would miss every later security fix. Past the bound the check runs under the built-in defaults with
+every stricter field of the cached policy kept, strictest wins field by field:
+
+- a cached "checks off" (`updateCheckHours` 0) stays off, and a cached interval longer than the default
+  24 hours holds (a shorter one does not);
+- a cached channel lock stays (an unknown locked channel checks nothing); an unlocked cache leaves the
+  technician's channel;
+- with no cache at all the channel is stable, whatever the technician's `updates.json` says;
+- local-only, in the cache or in the technician's own setting (or in the egress guard), holds every
+  check before anything is asked, and the cached `updateChecksUnderLocalOnly` exception is not used.
+
+Nothing in the cache can make a check more likely than the defaults. **Known cost, accepted by the
+owner:** someone who blocks the backend and deletes the cached policy gets past an admin's "checks off"
+or channel lock for that run; what they get is the signed stable release, nothing of their own. Once
+the fetch arrives the tenant's policy applies as usual.
 
 **Revocation is not checked**, deliberately: `WinVerifyTrust` is called with revocation checks off, as
 the peer checks are. Checking the whole chain's revocation makes Windows fetch CRLs and OCSP answers from

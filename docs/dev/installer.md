@@ -271,6 +271,11 @@ locked on (`local-only=true locked=true`) and nothing else: a local-only the tec
 themselves stops update checks whatever this says. A change is acted on when it is fetched: a check
 runs at once, and an update downloaded under the old policy is not installed when the new one turns
 checks off or names another channel (review finding C-12).
+Until a run of the service has fetched the tenant's policy, Settings says it is waiting for the admin's
+policy; after an hour without it the service checks anyway, under the defaults with every stricter
+setting of the cached policy kept: a cached "off" or channel lock stays, local-only (cached or the
+technician's own) stops every check, and with no cached policy the channel is stable (review finding
+C-13, ADR-0008).
 
 ### Switch it on (owner steps)
 

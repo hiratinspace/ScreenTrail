@@ -407,11 +407,19 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
 
         // ST-113: the update channel. The feed, the package hosts and the manifest keys are compiled in
         // (UpdateTrust.Shipped), and a build without them, or one nobody signed, makes no update request
-        // at all. The check runs under its own egress purpose, after this run's first policy fetch, at the
-        // admin's interval; a package downloads when no session is recording and is installed only when
+        // at all. The check runs under its own egress purpose, after this run's first policy fetch (or an
+        // hour without one, C-13), at the admin's interval; a package downloads when no session is recording and is installed only when
         // the technician presses Install, by the setup program, which asks for an administrator's approval.
         var updatePreferences = new UpdatePreferences(Path.Combine(paths.DataDirectory, "updates.json"));
-        UpdatePolicy UpdatePolicyNow() => UpdatePolicies.Resolve(policySync.Current, updatePreferences.Load());
+        // C-13, DEC-03: before this run's first fetch, the built-in defaults with every stricter field of
+        // the cached policy kept, and local-only (the technician's own or the guard's) holding every check.
+        // The technician's setting is read from the applier, built further down; held until then.
+        Func<bool> technicianLocalOnly = () => true;
+        UpdatePolicy UpdatePolicyNow() => UpdatePolicies.Now(
+            policySync.Current,
+            backend is null || policyFetched.Task.IsCompletedSuccessfully,
+            updatePreferences.Load(),
+            technicianLocalOnly() || egressPolicy.Settings.LocalOnly);
         // One definition of a session in progress: the same states that keep Settings' meter off the microphone.
         bool SessionBusy() => MicrophoneMeter.HeldBy(machine.State);
         var runningPublisher = PackageSignature.Running();
@@ -620,6 +628,7 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
             return Task.CompletedTask;
         };
         _ = applier.Apply();
+        technicianLocalOnly = () => applier.TechnicianLocalOnly;
 
         // A-03 (c): a change made to either file while the service was not running is in the audit log
         // before anything is captured under it. A row that cannot be written does not stop the start.
