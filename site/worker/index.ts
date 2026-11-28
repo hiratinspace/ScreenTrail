@@ -8,8 +8,10 @@ import { check, compose, limits, sameOrigin, visitorKey } from './pilot';
 export interface Env {
   ASSETS: Fetcher;
   PILOT_MAIL: SendEmail;
-  /** Per visitor (visitorKey): five posts a minute. */
+  /** Per visitor (visitorKey): five posts a minute, whatever they hold. */
   PILOT_LIMIT: RateLimit;
+  /** Per visitor: one enquiry sent a minute, far below PILOT_ALL, so one visitor cannot use it up. */
+  PILOT_SENT: RateLimit;
   /** Every visitor together, one key: a ceiling on the enquiries the form sends (wrangler.jsonc). */
   PILOT_ALL: RateLimit;
   PILOT_FROM: string;
@@ -71,7 +73,8 @@ export async function handlePilot(request: Request, env: Env): Promise<Response>
   const type = request.headers.get('Content-Type') ?? '';
   if (!type.toLowerCase().startsWith('application/x-www-form-urlencoded')) return plain(415, 'Send the form as a web form.');
 
-  const { success } = await env.PILOT_LIMIT.limit({ key: visitorKey(request.headers.get('CF-Connecting-IP')) });
+  const visitor = visitorKey(request.headers.get('CF-Connecting-IP'));
+  const { success } = await env.PILOT_LIMIT.limit({ key: visitor });
   if (!success) return seeOther(request, '/pilot/busy/');
 
   const body = await readCapped(request, limits.bodyBytes);
@@ -81,7 +84,10 @@ export async function handlePilot(request: Request, env: Env): Promise<Response>
   if (result.kind === 'bot') return seeOther(request, '/pilot/thanks/');
   if (result.kind === 'invalid') return seeOther(request, '/pilot/problem/');
 
-  // Counted only for an enquiry that would be sent, so a typo or a bot does not use up the allowance.
+  // Counted only for an enquiry that would be sent, so a typo or a bot does not use up an allowance. The
+  // visitor's own limit comes first: a visitor it refuses never spends the count shared by everyone.
+  const own = await env.PILOT_SENT.limit({ key: visitor });
+  if (!own.success) return seeOther(request, '/pilot/busy/');
   const everyone = await env.PILOT_ALL.limit({ key: 'pilot:all' });
   if (!everyone.success) return seeOther(request, '/pilot/busy/');
 

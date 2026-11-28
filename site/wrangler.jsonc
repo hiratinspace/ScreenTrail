@@ -16,12 +16,14 @@
   "observability": { "enabled": false },
   "workers_dev": false,
   "preview_urls": false,
-  // Five form posts a minute per visitor (an IPv6 address counts by its /64, worker/pilot.ts visitorKey),
-  // and two sent enquiries a minute from every visitor together (one key, "pilot:all"). A period is 10 or
-  // 60 seconds only. Each namespace id is any number unique in the account; nothing is created by hand.
+  // Per visitor (an IPv6 address counts by its /64, worker/pilot.ts visitorKey): five form posts a minute
+  // and one sent enquiry a minute. Every visitor together (one key, "pilot:all"): five sent enquiries a
+  // minute, so no one visitor can use that up. A period is 10 or 60 seconds only. Each namespace id is any
+  // number unique in the account; nothing is created by hand. tests/pilot.test.ts pins these numbers.
   "ratelimits": [
     { "name": "PILOT_LIMIT", "namespace_id": "4801", "simple": { "limit": 5, "period": 60 } },
-    { "name": "PILOT_ALL", "namespace_id": "4802", "simple": { "limit": 2, "period": 60 } }
+    { "name": "PILOT_SENT", "namespace_id": "4803", "simple": { "limit": 1, "period": 60 } },
+    { "name": "PILOT_ALL", "namespace_id": "4802", "simple": { "limit": 5, "period": 60 } }
   ],
   // The pilot form's mail. destination_address pins the binding to the owner's inbox, so even a bug in
   // the Worker cannot send mail anywhere else. Fill both in once the domain is on Email Service.
