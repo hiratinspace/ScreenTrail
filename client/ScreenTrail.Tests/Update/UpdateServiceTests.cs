@@ -212,6 +212,42 @@ public sealed class UpdateServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task WhileThePolicyIsAwaitedSettingsSaysSo()
+    {
+        // Review finding C-13: the technician sees why nothing has been checked yet.
+        var updates = Service(time: new TickingTime(DateTimeOffset.UtcNow));
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+
+        var running = updates.RunAsync(new TaskCompletionSource().Task, stop.Token);
+        await Seen(updates, s => s.State == UpdateState.Waiting && s.Sentence.Contains("waiting for your ScreenTrail admin's policy", StringComparison.Ordinal));
+
+        Assert.Empty(_feed.Requests);
+        await stop.CancelAsync();
+        await running.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task AfterABoundedWaitForThePolicyTheCheckRuns()
+    {
+        // Review finding C-13, DEC-03: a machine that cannot fetch its tenant's policy (not enrolled, or
+        // started during an outage) still gets updates, under the rules the host's fallback policy sets.
+        _ = _feed.Answer(StableManifest, Envelope(_signer, Payload("0.1.10")));
+        var time = new TickingTime(DateTimeOffset.UtcNow);
+        var updates = Service(time: time);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+
+        var running = updates.RunAsync(new TaskCompletionSource().Task, stop.Token);
+        await Seen(updates, s => s.State == UpdateState.Waiting && s.Sentence.Contains("admin's policy", StringComparison.Ordinal));
+        Assert.Empty(_feed.Requests);
+        time.Advance(TimeSpan.FromHours(2));
+        await Seen(updates, s => s.State == UpdateState.UpToDate);
+
+        Assert.Single(_feed.Requests);
+        await stop.CancelAsync();
+        await running.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
     public async Task NothingIsAskedBeforeThisRunHasFetchedTheTenantsPolicy()
     {
         // Until then the policy in force is the cached copy on disk, which the technician can edit, so an
@@ -250,13 +286,31 @@ public sealed class UpdateServiceTests : IDisposable
         }
     }
 
-    private UpdateService Service(UpdateTrust? trust = null, bool signed = true, bool localOnly = false)
+    private UpdateService Service(UpdateTrust? trust = null, bool signed = true, bool localOnly = false, TimeProvider? time = null)
     {
         trust ??= Trust(_signer.Public);
         var egress = new EgressPolicy(ClientEgress.Settings(Backend, trust));
         egress.Apply(localOnly, enforced: false);
         var http = new HttpClient(new EgressGuard(egress, _feed));
-        return new UpdateService(http, trust, Installed, new PlainUpdateFolder(_dir), () => _policy, () => _busy, signed, _log);
+        return new UpdateService(http, trust, Installed, new PlainUpdateFolder(_dir), () => _policy, () => _busy, signed, _log, time);
+    }
+
+    private static Task Seen(UpdateService updates, Func<UpdateStatus, bool> what)
+    {
+        var seen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        updates.Changed += status =>
+        {
+            if (what(status))
+            {
+                seen.TrySetResult();
+            }
+        };
+        if (what(updates.Status))
+        {
+            seen.TrySetResult();
+        }
+
+        return seen.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
     }
 }
 
