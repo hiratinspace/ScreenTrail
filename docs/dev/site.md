@@ -87,8 +87,13 @@ Do these once, in order. Nothing deploys until step 6.
    address is left.
 7. **Check it:** open the site, send yourself a pilot enquiry, and run the address through
    [securityheaders.com](https://securityheaders.com) and
-   [hstspreload.org](https://hstspreload.org). Submit the domain to the HSTS preload list only once you
-   are sure every subdomain will be HTTPS for good (the header already asks for it).
+   [hstspreload.org](https://hstspreload.org). The site sends `Strict-Transport-Security:
+   max-age=63072000; includeSubDomains` and no `preload` (owner decision, 2026-11-27): every name under
+   the domain is HTTPS by design, but while the header does not ask for preloading nobody else can put
+   the domain on the browsers' list. Preloading is a later step, yours: once the domain has been live for
+   three months and you have a written list of every subdomain, each on HTTPS, add `preload` to `HSTS`
+   in `worker/index.ts` and to `public/_headers` in one change that records the decision and rewrites
+   this step, then submit the domain to the HSTS preload list.
 
 ## Dependencies
 
