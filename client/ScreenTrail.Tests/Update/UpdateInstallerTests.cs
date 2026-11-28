@@ -20,8 +20,11 @@ public sealed class UpdateInstallerTests : IDisposable
     private readonly FakeFeed _feed = new();
     private readonly FakePublisher _publisher = new();
     private readonly FakeLauncher _launcher = new();
+    private readonly TurningFolder _folder;
     private readonly PublisherIdentity _ours = Identity("CN=ScreenTrail Test, O=ScreenTrail Test, C=US");
     private bool _busy;
+
+    public UpdateInstallerTests() => _folder = new TurningFolder(_dir);
 
     [Fact]
     public async Task AReadyUpdateIsHandedToWindowsInstallerWhileItsFileIsHeldOpen()
@@ -179,6 +182,24 @@ public sealed class UpdateInstallerTests : IDisposable
         await installer.Finished;
     }
 
+    [Fact]
+    public async Task TheUpdateFolderIsCheckedAgainBeforeThePackageIsOpened()
+    {
+        // Review finding C-03: the folder was checked when the package was downloaded, maybe days ago.
+        // Made a link since then, Install refuses and starts nothing.
+        var (_, installer) = await ReadyAsync();
+        _publisher.Answer = _ours;
+        _folder.Link = true;
+
+        var answer = await installer.InstallAsync(TestContext.Current.CancellationToken);
+
+        Assert.False(answer.Ok);
+        Assert.Null(_launcher.Package);
+        Assert.Null(_publisher.Handle);
+        Assert.Equal(0, _holds);
+        Assert.False(installer.Installing);
+    }
+
     public void Dispose()
     {
         _signer.Dispose();
@@ -201,7 +222,7 @@ public sealed class UpdateInstallerTests : IDisposable
     {
         var trust = Trust(_signer.Public);
         var http = new HttpClient(new EgressGuard(new EgressPolicy(ClientEgress.Settings(null, trust)), _feed));
-        return new UpdateService(http, trust, Installed, new PlainUpdateFolder(_dir), () => new UpdatePolicy(UpdateChannel.Stable, false, TimeSpan.FromHours(24), false), () => _busy, signedBuild: true);
+        return new UpdateService(http, trust, Installed, _folder, () => new UpdatePolicy(UpdateChannel.Stable, false, TimeSpan.FromHours(24), false), () => _busy, signedBuild: true);
     }
 
     private UpdateInstaller Installer(UpdateService updates) => Installer(updates, _ours);
@@ -253,6 +274,25 @@ public sealed class UpdateInstallerTests : IDisposable
         {
             Handle = file;
             return Answer;
+        }
+    }
+
+    /// <summary>The plain folder, which a test can turn into a link after the download.</summary>
+    private sealed class TurningFolder(string path) : IUpdateFolder
+    {
+        private readonly PlainUpdateFolder _plain = new(path);
+
+        public bool Link { get; set; }
+
+        public string Path => _plain.Path;
+
+        public void Prepare()
+        {
+            _plain.Prepare();
+            if (Link)
+            {
+                throw new IOException("The update folder is a link.");
+            }
         }
     }
 

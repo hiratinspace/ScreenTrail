@@ -174,6 +174,38 @@ public sealed class PackageSignatureTests : IDisposable
         Assert.Equal(["write refused", "rename refused", "delete refused", "folder rename refused", "read allowed"], launcher.Seen);
     }
 
+    [Fact(SkipUnless = nameof(OnWindows), Skip = "Needs Windows")]
+    public async Task AnUpdateReachedThroughAJunctionIsNotStarted()
+    {
+        // Review finding C-03: the data folder replaced by a junction, so the package's path could be
+        // re-pointed between the check and the start. Install refuses and starts nothing.
+        using var signer = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var package = Encoding.ASCII.GetBytes(new string('m', 8192));
+        var trust = new UpdateTrust(new Uri("https://updates.screentrail.example/feed/"), new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "downloads.screentrail.example" }, [new UpdateKey("k", UpdateChannel.Stable, signer.ExportSubjectPublicKeyInfo())]);
+        var real = Path.Combine(_dir, "real");
+        Directory.CreateDirectory(real);
+        var data = Path.Combine(_dir, "data");
+        await JunctionAsync(data, real);
+        Assert.True(new DirectoryInfo(data).Attributes.HasFlag(FileAttributes.ReparsePoint), "the data folder is a junction");
+        using var updates = new UpdateService(
+            new HttpClient(new EgressGuard(new EgressPolicy(ClientEgress.Settings(null, trust)), new Feed(Manifest(signer, package), package))),
+            trust,
+            new Version(0, 1, 10),
+            new WindowsUpdateFolder(Path.Combine(data, "Updates")),
+            () => new UpdatePolicy(UpdateChannel.Stable, false, TimeSpan.FromHours(24), false),
+            () => false,
+            signedBuild: true);
+        Assert.Equal(UpdateState.Ready, (await updates.CheckAsync(TestContext.Current.CancellationToken)).State);
+        var dotnet = Authenticode.Publisher(Dotnet);
+        var launcher = new Counting();
+        var installer = new UpdateInstaller(updates, new SamePublisher(dotnet), launcher, dotnet, _ => Task.FromResult<IDisposable?>(new Nothing()));
+
+        var answer = await installer.InstallAsync(TestContext.Current.CancellationToken);
+
+        Assert.False(answer.Ok);
+        Assert.Equal(0, launcher.Starts);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_dir))
@@ -237,6 +269,30 @@ public sealed class PackageSignatureTests : IDisposable
     {
         public void Dispose()
         {
+        }
+    }
+
+    private static async Task JunctionAsync(string link, string target)
+    {
+        var start = new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "cmd.exe")) { UseShellExecute = false, CreateNoWindow = true };
+        foreach (var argument in (string[])["/c", "mklink", "/J", link, target])
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        using var process = System.Diagnostics.Process.Start(start)!;
+        await process.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        Assert.Equal(0, process.ExitCode);
+    }
+
+    private sealed class Counting : IInstallerLauncher
+    {
+        public int Starts { get; private set; }
+
+        public Task<int> RunAsync(string package, CancellationToken ct = default)
+        {
+            Starts++;
+            return Task.FromResult(1602);
         }
     }
 
