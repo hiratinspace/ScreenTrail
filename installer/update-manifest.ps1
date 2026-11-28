@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Writes and signs an update manifest for a signed ScreenTrail.msi (ST-113, ADR-0008).
+    Writes and signs an update manifest for a signed ScreenTrail-Setup.exe (ST-113, ADR-0008).
 
 .DESCRIPTION
     A manifest the client believes only when its signature verifies with a key compiled into it
@@ -18,7 +18,7 @@
 
     One channel per run, named with -Channel, which has no default and no "all":
 
-      -Channel pilot, with -Msi, -Version and -Out: what CI's signing job runs for every signed build.
+      -Channel pilot, with -Setup, -Version and -Out: what CI's signing job runs for every signed build.
 
       -Channel stable, with -Promote and -Out: the promotion (promote-stable.yml), and the only way a
       stable manifest is ever signed. It signs, for stable, exactly the release an earlier build signed
@@ -46,7 +46,7 @@
       SCREENTRAIL_UPDATE_PILOT_CLIENT_ID, SCREENTRAIL_UPDATE_STABLE_CLIENT_ID
                                that channel's Azure app registration (its client id)
       SCREENTRAIL_UPDATE_BASE   (a build) the HTTPS folder the packages are served from, ending in a
-                               slash; the package's URL is <base><version>/ScreenTrail.msi
+                               slash; the package's URL is <base><version>/ScreenTrail-Setup.exe
       SCREENTRAIL_STABLE_RELEASE, PROMOTE_VERSION (a promotion), as above
       AZURE_TENANT_ID and the job's GitHub OIDC token (workload identity federation; no client secret
       exists).
@@ -60,8 +60,10 @@
 .PARAMETER Channel
     pilot (a build) or stable (a promotion). Required.
 
-.PARAMETER Msi
-    A build: the signed ScreenTrail.msi.
+.PARAMETER Setup
+    A build: the signed ScreenTrail-Setup.exe. Updates ship as the setup program (DEC-05): its engine
+    caches the package where only administrators can write, so a later repair never reads the folder
+    the update was downloaded to. The MSI stays for RMM tools and Intune.
 
 .PARAMETER Version
     A build: the release's version, three whole numbers.
@@ -86,7 +88,7 @@
 [CmdletBinding()]
 param(
     [string]$Channel,
-    [string]$Msi,
+    [string]$Setup,
     [string]$Version,
     [string]$Out,
     [string]$MinimumVersion = '0.1.0',
@@ -257,14 +259,14 @@ if ($Promote) {
     $sha256 = [string]$pilot.package.sha256
     $size = [long]$pilot.package.size
 } else {
-    if (-not ($Msi -and $Version)) {
-        throw 'A build gives -Msi and -Version.'
+    if (-not ($Setup -and $Version)) {
+        throw 'A build gives -Setup and -Version.'
     }
-    if (-not (Test-Path $Msi)) {
-        throw "$Msi does not exist."
+    if (-not (Test-Path $Setup)) {
+        throw "$Setup does not exist."
     }
-    $size = (Get-Item $Msi).Length
-    $sha256 = (Get-FileHash -Algorithm SHA256 -Path $Msi).Hash.ToLowerInvariant()
+    $size = (Get-Item $Setup).Length
+    $sha256 = (Get-FileHash -Algorithm SHA256 -Path $Setup).Hash.ToLowerInvariant()
     $base = $env:SCREENTRAIL_UPDATE_BASE
     if (-not $vaultKey -and -not $base) {
         Write-Host "  NOT SIGNED (update signing is not configured; docs/dev/installer.md says how): ScreenTrail $Version, $size bytes, SHA-256 $sha256"
@@ -279,7 +281,7 @@ if ($Promote) {
     if ($base -notmatch '^https://[A-Za-z0-9.-]+/([A-Za-z0-9._~/-]*/)?$') {
         throw 'SCREENTRAIL_UPDATE_BASE must be an https folder URL ending in a slash, with no query.'
     }
-    $packageUrl = "$base$Version/ScreenTrail.msi"
+    $packageUrl = "$base$Version/ScreenTrail-Setup.exe"
 }
 
 # What is signed, held to what the client accepts before the vault is asked for anything.

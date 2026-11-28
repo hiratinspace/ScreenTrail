@@ -365,6 +365,41 @@ function Get-RelatedProducts([string]$UpgradeCode) {
     }
 }
 
+function Get-PackedGuid([string]$Guid) {
+    # Windows Installer's registry form of a product code: the first three groups reversed, then each
+    # byte of the rest with its two hex digits swapped.
+    $g = $Guid.Trim('{', '}').Replace('-', '').ToUpperInvariant()
+    $packed = (-join $g.Substring(0, 8)[7..0]) + (-join $g.Substring(8, 4)[3..0]) + (-join $g.Substring(12, 4)[3..0])
+    for ($i = 16; $i -lt 32; $i += 2) {
+        $packed += "$($g[$i + 1])$($g[$i])"
+    }
+    return $packed
+}
+
+function Test-SourcesInPackageCache([string]$What, [string]$UpgradeCode) {
+    # Review finding C-01: every source Windows Installer keeps for the installed product, the one a later
+    # elevated repair reads, must be in the administrators-only Package Cache, never in the folder the
+    # setup program was started from (an update folder the technician can write to).
+    $cache = (Join-Path $env:ProgramData 'Package Cache').TrimEnd('\') + '\'
+    $products = @(Get-RelatedProducts $UpgradeCode)
+    Check "$What`: one product registered" ($products.Count -eq 1) "found $($products.Count)"
+    foreach ($product in $products) {
+        $key = "HKLM:\SOFTWARE\Classes\Installer\Products\$(Get-PackedGuid $product)\SourceList"
+        $sources = @()
+        $net = Get-ItemProperty -Path "$key\Net" -ErrorAction SilentlyContinue
+        if ($net) {
+            $sources += @($net.PSObject.Properties | Where-Object { $_.Name -match '^\d+$' } | ForEach-Object { [string]$_.Value })
+        }
+        $last = [string](Get-ItemProperty -Path $key -ErrorAction SilentlyContinue).LastUsedSource
+        if ($last) {
+            $sources += ($last -replace '^[nmu];\d+;', '')
+        }
+        $outside = @($sources | Where-Object { -not ([Environment]::ExpandEnvironmentVariables($_)).StartsWith($cache, [StringComparison]::OrdinalIgnoreCase) })
+        Write-Host "  sources of $product`: $($sources -join ' | ')"
+        Check "$What`: every source a repair reads is in the Package Cache" ($sources.Count -gt 0 -and $outside.Count -eq 0) "outside: $($outside -join ', ')"
+    }
+}
+
 function Test-AddressNotLogged([string]$What, [string]$Prefix) {
     # The setup program's log and the package's log it writes beside it (and msiexec's own) name BACKENDURL
     # but show the value as asterisks: the variable and the package's properties are hidden. One line is
@@ -612,8 +647,9 @@ if ($OlderMsi) {
 
     Write-Step 'Silent upgrade to the new package while the service is running'
     # ST-113: the update installer holds the package open, sharing it for reading only, for as long as
-    # Windows Installer runs. The upgrade runs the same way here, so a package Windows Installer could not
-    # open alongside that handle fails this check rather than a technician's update.
+    # it runs. The package is the setup program since DEC-05 (held the same way in its upgrade below);
+    # the MSI is held here too, so a package Windows Installer could not open alongside that handle fails
+    # this check rather than an MSP's deployment.
     # And another program reads the service's executable as the old version is removed.
     $since = Get-Date
     $holder = Start-ForeignHolder 'msiexec /qn upgrade'
@@ -859,6 +895,7 @@ if ($Bundle) {
     Test-AddressNotLogged 'setup program install' 'setup-install'
     $bundles = @(Get-ArpEntries | Where-Object { $_.PSObject.Properties['BundleVersion'] })
     Check 'the setup program is listed in Programs and Features' ($bundles.Count -eq 1) "found $($bundles.Count)"
+    Test-SourcesInPackageCache 'setup program install from a folder the user can write' (Get-MsiProperty $Msi 'UpgradeCode')
 
     # A folder outside the profile, and the data folder replaced by a junction to it. The uninstall must
     # leave the junction and everything it points at.
@@ -887,15 +924,15 @@ if ($Bundle) {
     Remove-Item $sentinel -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-# --- Upgrades the way the update installer and the setup program run them, with the executable held ----
-# ST-113's update installer starts msiexec /i <package> /passive /norestart; the setup program upgrades
-# through its own engine. Each runs over the older package with its service running, while another program
-# reads the service's executable from the moment that service ends, and must end 0 with the new version
-# installed and nothing left for a restart.
+# --- Upgrades with msiexec /passive and with the setup program, with the executable held -----------------
+# An MSP may push the MSI with /passive; ST-113's update installer starts the setup program with
+# /passive /norestart (DEC-05), which upgrades through its own engine. Each runs over the older package with
+# its service running, while another program reads the service's executable from the moment that service
+# ends, and must end 0 with the new version installed and nothing left for a restart.
 if ($OlderMsi) {
-    Write-Step 'Upgrade with the update installer''s command line while another program reads the service'
+    Write-Step 'Upgrade with msiexec /passive while another program reads the service'
     $code = Invoke-Msi '/i' (Resolve-Path $OlderMsi).Path 'install-older-2.log'
-    Check 'msiexec /i older /qn exits 0 (for the update installer''s upgrade)' ($code -eq 0) "exit $code"
+    Check 'msiexec /i older /qn exits 0 (for the msiexec /passive upgrade)' ($code -eq 0) "exit $code"
     Check 'the installed service starts and writes its pipe token' (Start-InstalledService)
     $since = Get-Date
     $holder = Start-ForeignHolder 'msiexec /passive upgrade'
@@ -923,8 +960,15 @@ if ($OlderMsi) {
         Check 'the installed service starts and writes its pipe token' (Start-InstalledService)
         $since = Get-Date
         $holder = Start-ForeignHolder 'setup program upgrade'
-        $code = Invoke-Process $Bundle "/quiet /norestart /log `"$(Join-Path $Logs 'setup-upgrade.log')`""
+        # Held open for reading only, as the update installer holds the setup program it starts (DEC-05).
+        $held = [System.IO.File]::Open($Bundle, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
+        try {
+            $code = Invoke-Process $Bundle "/quiet /norestart /log `"$(Join-Path $Logs 'setup-upgrade.log')`""
+        } finally {
+            $held.Dispose()
+        }
         Check 'ScreenTrail-Setup.exe /quiet over the older package exits 0, with no restart needed' ($code -eq 0) "exit $code"
+        Check 'the setup program ran while it was held open for reading only, as the update installer holds it' ($code -eq 0)
         Test-SetupLog 'setup program upgrade' 'setup-upgrade.log' $code
         $upgradeReport = Get-UninstallReport $Logs $since 'ScreenTrail upgrade:'
         $upgradeReport | ForEach-Object { Write-Host "  $_" }
@@ -932,6 +976,7 @@ if ($OlderMsi) {
         Test-InstalledLayout $version
         $address = Get-BackendUrl
         Check 'the setup program''s upgrade, given no BACKENDURL, kept the address already on the machine' ($address -eq $smokeBackend) "value: $address"
+        Test-SourcesInPackageCache 'setup program upgrade over an MSI install' (Get-MsiProperty $Msi 'UpgradeCode')
 
         Write-Step 'Silent uninstall with the setup program, after its upgrade'
         $since = Get-Date
@@ -943,7 +988,7 @@ if ($OlderMsi) {
     } else {
         $since = Get-Date
         $code = Invoke-Msi '/x' $Msi 'uninstall-2.log'
-        Check 'msiexec /x /qn exits 0, with no restart needed (after the update installer''s upgrade)' ($code -eq 0) "exit $code"
+        Check 'msiexec /x /qn exits 0, with no restart needed (after the msiexec /passive upgrade)' ($code -eq 0) "exit $code"
         Test-Removed
         Test-ReleaseWait (Get-UninstallReport $Logs $since)
     }

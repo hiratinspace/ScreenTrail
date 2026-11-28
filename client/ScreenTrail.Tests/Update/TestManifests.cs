@@ -46,12 +46,12 @@ internal static class TestManifests
 
     public static readonly Version Installed = new(0, 1, 10);
 
-    /// <summary>The bytes the test package is made of: not an MSI, which only Windows reads.</summary>
-    public static readonly byte[] Package = Encoding.ASCII.GetBytes("not really an msi, but exactly these bytes " + new string('x', 4000));
+    /// <summary>The bytes the test package is made of: not a setup program, which only Windows runs.</summary>
+    public static readonly byte[] Package = Encoding.ASCII.GetBytes("not really a setup program, but exactly these bytes " + new string('x', 4000));
 
     public static string PackageSha256 => Convert.ToHexStringLower(SHA256.HashData(Package));
 
-    public static Uri PackageUrl(string version = "0.1.20") => new($"https://{PackageHost}/screentrail/{version}/ScreenTrail.msi");
+    public static Uri PackageUrl(string version = "0.1.20") => new($"https://{PackageHost}/screentrail/{version}/ScreenTrail-Setup.exe");
 
     public static UpdateTrust Trust(params UpdateKey[] keys) =>
         new(Feed, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { PackageHost }, keys);

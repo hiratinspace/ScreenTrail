@@ -113,7 +113,7 @@ public sealed class UpdateServiceTests : IDisposable
         var ready = updates.Ready!;
         Assert.StartsWith(_dir, ready.Path, StringComparison.Ordinal);
         Assert.Equal(Package, await File.ReadAllBytesAsync(ready.Path, TestContext.Current.CancellationToken));
-        Assert.Equal([Path.GetFileName(ready.Path)], Directory.GetFiles(_dir, "*.msi*").Select(Path.GetFileName));
+        Assert.Equal([Path.GetFileName(ready.Path)], Directory.GetFiles(_dir, "ScreenTrail-*").Select(Path.GetFileName));
     }
 
     [Fact]
@@ -175,7 +175,7 @@ public sealed class UpdateServiceTests : IDisposable
 
         Assert.Equal(UpdateState.Refused, status.State);
         Assert.Null(updates.Ready);
-        Assert.Empty(Directory.GetFiles(_dir, "*.msi*"));
+        Assert.Empty(Directory.GetFiles(_dir, "ScreenTrail-*"));
         Assert.Contains(_log.Lines, l => l.Level == LogLevel.Warning && l.Text.Contains("SHA-256", StringComparison.Ordinal));
     }
 
@@ -187,7 +187,7 @@ public sealed class UpdateServiceTests : IDisposable
         var status = await Service().CheckAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(UpdateState.Refused, status.State);
-        Assert.Empty(Directory.GetFiles(_dir, "*.msi*"));
+        Assert.Empty(Directory.GetFiles(_dir, "ScreenTrail-*"));
     }
 
     [Fact]

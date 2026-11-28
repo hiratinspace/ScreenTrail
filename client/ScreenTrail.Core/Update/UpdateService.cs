@@ -36,7 +36,7 @@ public enum UpdateState
     /// <summary>Downloaded and verified; the technician can install it.</summary>
     Ready,
 
-    /// <summary>Windows Installer is running it.</summary>
+    /// <summary>The setup program is running it.</summary>
     Installing,
 
     /// <summary>The manifest or the package failed a check. Logged with the reason.</summary>
@@ -241,15 +241,16 @@ public sealed partial class UpdateService : IDisposable
             // Prepared first, as every other use of the folder is: a folder that is a link is refused
             // (Prepare throws, and nothing is deleted), so a planted link cannot aim this elsewhere.
             Folder.Prepare();
-            // ScreenTail- is the name a download had before the product was renamed (2026-11-17), still in
-            // the data folder the rename moved across.
-            foreach (var prefix in (string[])["ScreenTrail-", "ScreenTail-"])
+            // ScreenTrail-Setup- is a download's name since updates ship as the setup program (DEC-05);
+            // ScreenTrail- with .msi is what earlier builds downloaded, and ScreenTail- the name a download
+            // had before the product was renamed (2026-11-17), still in the data folder the rename moved across.
+            foreach (var (prefix, extension) in PackageNames)
             {
-                foreach (var file in Directory.EnumerateFiles(Folder.Path, prefix + "*.msi*"))
+                foreach (var file in Directory.EnumerateFiles(Folder.Path, prefix + "*" + extension + "*"))
                 {
                     var name = System.IO.Path.GetFileName(file);
-                    var bare = name.EndsWith(".msi.partial", StringComparison.Ordinal) ? name[..^".msi.partial".Length]
-                        : name.EndsWith(".msi", StringComparison.Ordinal) ? name[..^".msi".Length]
+                    var bare = name.EndsWith(extension + ".partial", StringComparison.Ordinal) ? name[..^(extension.Length + ".partial".Length)]
+                        : name.EndsWith(extension, StringComparison.Ordinal) ? name[..^extension.Length]
                         : null;
                     if (bare is not null && ReleaseVersion.TryParse(bare[prefix.Length..], out var version) && version <= Installed)
                     {
@@ -263,11 +264,11 @@ public sealed partial class UpdateService : IDisposable
         }
     }
 
-    /// <summary>Installing, for the installer: the ready package is in Windows Installer's hands.</summary>
+    /// <summary>Installing, for the installer: the ready package is in the setup program's hands.</summary>
     internal void Installing() =>
         Set(new UpdateStatus(UpdateState.Installing, Status.AvailableVersion, $"Installing ScreenTrail {Status.AvailableVersion}."));
 
-    /// <summary>Windows Installer exited without installing; the package is still the verified one.</summary>
+    /// <summary>The setup program exited without installing; the package is still the verified one.</summary>
     internal void StillReady(string sentence)
     {
         if (Ready is { } ready)
@@ -276,7 +277,7 @@ public sealed partial class UpdateService : IDisposable
         }
     }
 
-    /// <summary>Windows Installer reported success and this process is still here to hear it.</summary>
+    /// <summary>The setup program reported success and this process is still here to hear it.</summary>
     internal void InstalledNow(string sentence)
     {
         Ready = null;
@@ -460,7 +461,9 @@ public sealed partial class UpdateService : IDisposable
     private async Task<UpdateStatus> DownloadAsync(UpdateManifest manifest, CancellationToken ct)
     {
         var version = ReleaseVersion.Format(manifest.Version);
-        var final = System.IO.Path.Combine(Folder.Path, $"ScreenTrail-{version}.msi");
+        // The setup program (DEC-05): its engine caches the package where only administrators can write,
+        // so a later repair never reads this folder (review finding C-01).
+        var final = System.IO.Path.Combine(Folder.Path, $"{SetupPrefix}{version}.exe");
         var partial = final + ".partial";
         var size = manifest.Package.Size;
 
@@ -636,13 +639,22 @@ public sealed partial class UpdateService : IDisposable
         return status;
     }
 
+    private const string SetupPrefix = "ScreenTrail-Setup-";
+
+    /// <summary>The names a downloaded package has had: the setup program now, an MSI before DEC-05.</summary>
+    private static readonly (string Prefix, string Extension)[] PackageNames =
+        [(SetupPrefix, ".exe"), ("ScreenTrail-", ".msi"), ("ScreenTail-", ".msi")];
+
     private void RemoveOthers(string keep)
     {
-        foreach (var file in Directory.EnumerateFiles(Folder.Path, "ScreenTrail-*.msi*"))
+        foreach (var (prefix, extension) in PackageNames)
         {
-            if (!string.Equals(file, keep, StringComparison.OrdinalIgnoreCase))
+            foreach (var file in Directory.EnumerateFiles(Folder.Path, prefix + "*" + extension + "*"))
             {
-                TryDelete(file);
+                if (!string.Equals(file, keep, StringComparison.OrdinalIgnoreCase))
+                {
+                    TryDelete(file);
+                }
             }
         }
     }

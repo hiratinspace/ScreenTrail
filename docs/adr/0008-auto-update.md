@@ -26,7 +26,7 @@ Settings. Five facts shape it:
 
 ## Options compared for applying an update
 
-| | **A. Technician-launched, Windows Installer elevates (chosen)** | B. MSP's own tool only | C. Scheduled task as SYSTEM | D. Update service as SYSTEM |
+| | **A. Technician-launched, the setup program elevates (chosen)** | B. MSP's own tool only | C. Scheduled task as SYSTEM | D. Update service as SYSTEM |
 |---|---|---|---|---|
 | New privileged code | None | None | An elevated updater, run on a trigger | A service running all day |
 | Needs an administrator at the moment | Yes, at the UAC prompt (or the MSP pushes instead) | No | No | No |
@@ -36,8 +36,8 @@ Settings. Five facts shape it:
 
 **Chosen: A, with B always available.** The service downloads and verifies in the background; Settings
 offers "Install update" only when an update is ready and no session is recording; pressing it re-verifies
-the package and starts Windows Installer, which asks for an administrator's approval for the
-per-machine package (UAC). Nothing new runs with rights the technician does not have. A technician who
+the package and starts it: the setup program (`ScreenTrail-Setup.exe`, DEC-05), which asks for an
+administrator's approval for the per-machine package (UAC). Nothing new runs with rights the technician does not have. A technician who
 cannot approve gets the update when their MSP pushes it, exactly as today (an admin can also turn update
 checks off, so the card says so instead of offering something the MSP does not want).
 
@@ -147,10 +147,10 @@ in the Privacy document, which is saved whole.
   (`SessionMachine.HoldStartsAsync`). It is granted only when no session is under way, under the same
   transition lock every start takes, and while it is held every start path (automatic, the hotkey, the
   pipe) is refused, with the pipe saying an update is being installed. It is released if any check fails
-  or when Windows Installer exits, and then the window in front is decided again, so a tool that took
+  or when the setup program exits, and then the window in front is decided again, so a tool that took
   focus meanwhile gets its session without the technician clicking away and back. It is the window in
   front at that moment, read afresh, and nothing happens if there is none or it has closed. There is no timeout
-  after which sessions may start while Windows Installer runs, and the pill has no "installing" state
+  after which sessions may start while the setup program runs, and the pill has no "installing" state
   (both are decisions for the owner, below). Install's checks take the update check's own lock, so a
   check that finds a new release cannot replace the package being verified, and a refusal deletes only
   the package that was checked.
@@ -161,9 +161,18 @@ in the Privacy document, which is saved whole.
   its publisher must be the running service's, **by identity, not by leaf thumbprint**: the signing
   certificate's subject, plus Artifact Signing's identity-validation EKU (`1.3.6.1.4.1.311.97.*`) when
   the running build carries one, or the same public key when it carries none (a certificate from the
-  Windows store), never the subject alone; with a timestamp required. Only then is `C:\Windows\System32\msiexec.exe`
-  started by full path, without a shell, as `/i <package> /passive /norestart`; Windows Installer raises
-  the UAC prompt for the per-machine package. The handle is held until it exits.
+  Windows store), never the subject alone; with a timestamp required. Only then is the verified setup
+  program started by its full path, with an argument list and no shell, as `/passive /norestart`; it
+  raises the UAC prompt for the per-machine package. The handle is held until it exits.
+- **The update is the setup program, not the MSI (review finding C-01, DEC-05, 2026-11-28).** Windows
+  Installer remembers the folder an MSI was installed from and reads it again for a later elevated
+  repair, so the folder a package is started from must be one only administrators can write. The setup
+  program's engine first copies itself and the package into `C:\ProgramData\Package Cache`, which only
+  administrators can write, and Windows Installer installs, and later repairs, from that copy, never from
+  the technician's update folder. The MSI stays for RMM tools and Intune, which install it from their own
+  folders. The manifest names, hashes and sizes `ScreenTrail-Setup.exe`; a download is kept as
+  `ScreenTrail-Setup-<version>.exe`. A setup program's update over an MSI an RMM tool installed adds the
+  setup program's entry to Programs and Features (see "Uninstall it" in `docs/dev/installer.md`).
 - **A build nobody signed never updates itself:** there is no publisher to compare with.
 - **After an update** the MSI ends running copies (ADR-0007) and the service starts again at the next
   sign-in; the card says so before Install is pressed.
@@ -179,7 +188,7 @@ later; it would then serve the signed file and nothing else.
 
 **Builds are signed for pilot only.** One step in the existing signing job (`installer-sign`), after
 every Authenticode signature has been checked: `installer/update-manifest.ps1 -Channel pilot` builds the
-pilot manifest for the signed MSI, asks Azure Key Vault to sign its digest with the pilot key (ES256)
+pilot manifest for the signed setup program, asks Azure Key Vault to sign its digest with the pilot key (ES256)
 through the job's own OIDC token and the pilot app registration, verifies the signature against the
 trust file's pilot keys on Windows PowerShell 5.1, and writes it. The channel is a required parameter
 with no default and no "all", and a build may not name stable. A run refuses to sign while it can see
@@ -232,8 +241,8 @@ trigger, permission, filter, gate or skip budget of an existing job moved.
    schedule; the owner decides whether that is worth it.
 9. **The `release-stable` environment** (an owner setting this branch cannot create): its required
    reviewers (the owner by default), its main-only branch rule, and Azure trusting it for the vault key.
-10. **No timeout on the install's hold.** While Windows Installer runs no session starts, however long
-    the technician leaves the UAC prompt open. A timeout would let a session start that Windows Installer
+10. **No timeout on the install's hold.** While the setup program runs no session starts, however long
+    the technician leaves the UAC prompt open. A timeout would let a session start that the installer
     then ends; the alternative is the owner's to choose.
 11. **No "installing" state on the pill.** Between Install and the service ending, nothing on screen says
     an update is being installed except Windows' own prompt and progress. A pill state needs an IPC change
@@ -255,7 +264,7 @@ The full list, with the exact variable names, is in `docs/dev/installer.md` ("Sw
    --encoding DER` then base64) and add both to `shared/release/update-trust.json`, each with an id and
    its channel (`"channel": "pilot"` or `"stable"`), in a reviewed pull request.
 4. **Hosting (ST-007):** an HTTPS location for `<feed>pilot/win-x64.json`, `<feed>stable/win-x64.json` and
-   `<base><version>/ScreenTrail.msi`. Put the feed URL and the package host names in the trust file in the
+   `<base><version>/ScreenTrail-Setup.exe`. Put the feed URL and the package host names in the trust file in the
    same pull request.
 5. **GitHub, `signing` environment variables:** `SCREENTRAIL_UPDATE_PILOT_KEY` (the pilot key's versioned
    identifier), `SCREENTRAIL_UPDATE_PILOT_CLIENT_ID` (the pilot app registration) and
@@ -267,7 +276,7 @@ The full list, with the exact variable names, is in `docs/dev/installer.md` ("Sw
    of this exists the promotion fails closed. **Never set any of these at repository or organisation
    level**: a job that finds no such variable on its environment falls back to those, so a value there
    would put one channel's settings in the other's job, or open the gate wherever the job ran.
-7. **Each pilot release:** from the signing run's artifacts, upload `ScreenTrail.msi` to `<base><version>/`
+7. **Each pilot release:** from the signing run's artifacts, upload `ScreenTrail-Setup.exe` to `<base><version>/`
    and `pilot/win-x64.json` to the feed; check it first with `installer/update-manifest.ps1 -Verify`.
 8. **Each promotion to stable:** *Actions → promote-stable → Run workflow* on main, with that ci run's id
    and the version; approve it as the environment's reviewer; upload the `stable/win-x64.json` it produces
@@ -279,7 +288,7 @@ The full list, with the exact variable names, is in `docs/dev/installer.md` ("Sw
 - A technician without administrator credentials cannot apply an update; the card says so before they
   press Install, and the MSP's own push keeps working as before.
 - The four update messages bump nothing: they are new commands and a reply only ever sent to `get_update`, which the contract's own rule does not bump. The contract is at version 5 for ST-013's `draft_pending`, not for these.
-- The UAC prompt's wording, and that Windows Installer raises it under `/passive` when started without
+- The UAC prompt's wording, and that the setup program raises it under `/passive` when started without
   elevation, are checked on the laptop with the first signed build (`docs/dev/installer.md`).
 
 ## Alternatives considered

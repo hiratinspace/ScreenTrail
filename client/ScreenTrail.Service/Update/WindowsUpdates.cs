@@ -7,31 +7,36 @@ using ScreenTrail.Core.Update;
 namespace ScreenTrail.Service.Update;
 
 /// <summary>
-/// Starts Windows Installer on a verified package (ST-113, ADR-0008).
+/// Starts a verified update, which is ScreenTrail's setup program (ST-113, ADR-0008, DEC-05).
 ///
-/// <c>msiexec.exe</c> from System32 by its full path, started with the technician's own rights and no
-/// shell, so nothing on the PATH or in a file association decides what runs. <c>/passive</c> shows
-/// progress and nothing to click; for the per-machine package Windows Installer itself then asks for an
-/// administrator's approval (UAC), and that prompt names the package and its signer. <c>/norestart</c>
-/// because ScreenTrail never restarts a technician's machine.
+/// The verified file itself, by its full path, with the technician's own rights, an argument list and no
+/// shell, so nothing on the PATH or in a file association decides what runs. The setup program's engine
+/// copies itself and the package into the administrators-only Package Cache before Windows Installer reads
+/// them, so the source a later repair goes back to is that copy and never this update folder (review
+/// finding C-01). It asks for an administrator's approval (UAC) for the per-machine package, and that
+/// prompt names the setup program and its signer. <c>/passive</c> shows progress and nothing to click;
+/// <c>/norestart</c> because ScreenTrail never restarts a technician's machine.
 /// </summary>
 [SupportedOSPlatform("windows")]
-internal sealed class MsiLauncher : IInstallerLauncher
+internal sealed class SetupLauncher : IInstallerLauncher
 {
-    public static string Msiexec => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "msiexec.exe");
-
-    public static IReadOnlyList<string> Arguments(string package) => ["/i", package, "/passive", "/norestart"];
+    public static IReadOnlyList<string> Arguments { get; } = ["/passive", "/norestart"];
 
     public async Task<int> RunAsync(string package, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(package);
-        var start = new ProcessStartInfo(Msiexec) { UseShellExecute = false, CreateNoWindow = false };
-        foreach (var argument in Arguments(package))
+        if (!System.IO.Path.IsPathFullyQualified(package))
+        {
+            throw new ArgumentException("The setup program is started by its full path.", nameof(package));
+        }
+
+        var start = new ProcessStartInfo(package) { UseShellExecute = false, CreateNoWindow = false };
+        foreach (var argument in Arguments)
         {
             start.ArgumentList.Add(argument);
         }
 
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("Windows Installer did not start.");
+        using var process = Process.Start(start) ?? throw new InvalidOperationException("The setup program did not start.");
         await process.WaitForExitAsync(ct).ConfigureAwait(false);
         return process.ExitCode;
     }
@@ -40,7 +45,7 @@ internal sealed class MsiLauncher : IInstallerLauncher
 /// <summary>
 /// The folder a package waits in: under the technician's own data folder, created so that only they,
 /// the system account and administrators can reach it, with inheritance cut, and refused when it is a
-/// link (ST-113). What protects the package between this and Windows Installer is the installer's
+/// link (ST-113). What protects the package between this and the setup program is the installer's
 /// write-locked handle and its checks; this keeps the folder from being anyone else's to start with.
 /// </summary>
 [SupportedOSPlatform("windows")]

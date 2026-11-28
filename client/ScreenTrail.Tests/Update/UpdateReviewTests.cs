@@ -49,7 +49,7 @@ public sealed class UpdateReviewTests : IDisposable
 
         Assert.Equal(UpdateState.Refused, status.State);
         Assert.InRange(endless.Delivered, Package.Length, Package.Length + (2 * 81920) + ChunkedStream.Chunk);
-        Assert.Empty(Directory.GetFiles(_dir, "*.msi*"));
+        Assert.Empty(Directory.GetFiles(_dir, "ScreenTrail-*"));
     }
 
     [Fact]
@@ -318,6 +318,23 @@ public sealed class UpdateReviewTests : IDisposable
 
         Assert.Equal(
             ["ScreenTrail-0.1.20.msi", "ScreenTrail-0.1.20.msi.partial", "seen.json"],
+            Directory.GetFiles(_dir).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void SetupProgramsNoNewerThanTheInstalledVersionAreRemovedAtStart()
+    {
+        // DEC-05: a download is the setup program, and an old one goes the way an old MSI does.
+        Directory.CreateDirectory(_dir);
+        foreach (var name in (string[])["ScreenTrail-Setup-0.1.5.exe", "ScreenTrail-Setup-0.1.10.exe.partial", "ScreenTrail-Setup-0.1.20.exe", "ScreenTrail-Setup-0.1.21.exe.partial"])
+        {
+            File.WriteAllText(Path.Combine(_dir, name), "x");
+        }
+
+        Service(new FakeFeed()).RemoveStalePackages();
+
+        Assert.Equal(
+            ["ScreenTrail-Setup-0.1.20.exe", "ScreenTrail-Setup-0.1.21.exe.partial"],
             Directory.GetFiles(_dir).Select(Path.GetFileName).Order(StringComparer.Ordinal));
     }
 

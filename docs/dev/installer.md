@@ -51,9 +51,11 @@ job): it runs the same steps the signing job runs, with nothing signed, then ins
 older build, runs both installed programs, uninstalls, and checks what each step left. It also builds a
 second package of the same version from the same payload and installs it over the first, and checks that
 it replaced it as an upgrade: one product registered, no uninstall step run, the user's data kept. It also upgrades
-three ways (msiexec `/qn`, the update installer's `/passive /norestart`, and the setup program) while
+three ways (msiexec `/qn`, msiexec `/passive /norestart`, and the setup program, held open for reading only as the update installer holds it) while
 another process reads `ScreenTrail.Service.exe` for 4 seconds from the moment the old service ends, and
-each must exit 0 with nothing left for a restart. It installs the setup program with `BACKENDURL` and
+each must exit 0 with nothing left for a restart. After the setup program installs, and after it upgrades
+an MSI install, every source Windows Installer keeps for a repair must be in `C:\ProgramData\Package Cache`
+(review finding C-01). It installs the setup program with `BACKENDURL` and
 checks the machine-wide `BackendUrl` value holds it, gives `msiexec` the address before the setup
 program's upgrade and checks the upgrade, given none, kept it, and checks that no installer log shows the
 address but for Windows Installer's record of the registry write (see "The backend address" below). It
@@ -224,7 +226,11 @@ write down what SmartScreen says (ticket AC1). Artifact Signing builds reputatio
 Why it works this way is ADR-0008. In short: the capture service checks a signed manifest on a static
 HTTPS feed, downloads a newer release in the background while no session is recording, and Settings →
 Updates offers **Install update** when it is ready. Pressing it checks the package again and starts
-Windows Installer, which asks for an administrator's approval (UAC) for the per-machine package.
+it. An update is the setup program, `ScreenTrail-Setup.exe` (DEC-05), which asks for an administrator's
+approval (UAC) for the per-machine package. Its engine copies the package into
+`C:\ProgramData\Package Cache`, which only administrators can write, before Windows Installer reads it,
+so a later repair reads that copy and never the technician's update folder (review finding C-01). The
+MSI is still built, for RMM tools and Intune.
 ScreenTrail closes while it installs, and the capture service starts again at the next sign-in. MSPs
 that push updates with their own tools keep doing so; an admin can turn checks off (`updateCheckHours` 0).
 
@@ -242,7 +248,7 @@ nobody signed never updates itself either.
   installed version not older than the release's minimum, a package URL on a compiled-in host, a
   well-formed SHA-256 and a size up to 512 MB. Any failure is refused and logged (`Update refused:` and
   a fixed sentence; never the manifest's text).
-- The download's size and SHA-256. Then, just before Windows Installer starts, the same again through
+- The download's size and SHA-256. Then, just before the setup program starts, the same again through
   a handle that stops the file being changed, renamed or deleted, plus its Authenticode signature, its
   timestamp and its publisher, compared by identity (subject and Artifact Signing's validation EKU), not
   by leaf certificate. A build signed with a store certificate, which has no validation EKU, updates only
@@ -250,8 +256,8 @@ nobody signed never updates itself either.
   renewing a store certificate with a new key, needs one manual install** of the new package on each
   machine; updates work again from then on. In Artifact Signing mode `sign.ps1 -Verify` fails a release
   whose signatures lack the validation EKU, since installed builds would refuse it as an update.
-- Never during a session: Install is refused while recording, and no session starts while Windows
-  Installer runs.
+- Never during a session: Install is refused while recording, and no session starts while the setup
+  program runs.
 
 ### Admin policy
 
@@ -328,7 +334,7 @@ trust file a release later.
 Before a release, check that `tools.json`'s .NET runtime is the latest 10.0 patch (above, ".NET
 monthly update: rebuild and ship").
 
-1. From a signing run on main, upload `ScreenTrail.msi` to `<base><version>/ScreenTrail.msi` and
+1. From a signing run on main, upload `ScreenTrail-Setup.exe` to `<base><version>/ScreenTrail-Setup.exe` and
    `pilot/win-x64.json` to `<feed>pilot/win-x64.json`. Check it first:
    `powershell -File .\installer\update-manifest.ps1 -Verify pilot\win-x64.json`.
 2. To promote that release: *Actions → promote-stable → Run workflow* on main, with the ci run's id and

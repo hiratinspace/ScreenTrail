@@ -164,7 +164,9 @@ SEQUENCE = [
     ('run', './installer/package.ps1 -Step Reattach -Version ' + VERSION, None),
     ('run', './installer/sign.ps1 -Path ' + SETUP, SIGN_SETTINGS),
     ('run', './installer/sign.ps1 -Verify -Folder ' + PAYLOAD + ' -Path ' + ','.join([MSI, ENGINE, SETUP]), VERIFY_SETTINGS),
-    ('run', './installer/update-manifest.ps1 -Channel pilot -Msi ' + MSI + ' -Version ' + VERSION + ' -Out ' + MANIFESTS, UPDATE_SETTINGS),
+    # The manifest names the setup program (review finding C-01, DEC-05): its engine caches the package
+    # where only administrators can write, so a later repair never reads the technician's update folder.
+    ('run', './installer/update-manifest.ps1 -Channel pilot -Setup ' + SETUP + ' -Version ' + VERSION + ' -Out ' + MANIFESTS, UPDATE_SETTINGS),
     ('uses', UPLOAD, {'name': SIGNED_ARTIFACT, 'path': MSI + '\n' + SETUP + '\n', 'retention-days': 7, 'if-no-files-found': 'error'}, 'signed'),
     ('uses', UPLOAD, {'name': MANIFEST_ARTIFACT, 'path': MANIFESTS, 'retention-days': 90, 'if-no-files-found': 'ignore'}),
 ]
@@ -258,6 +260,8 @@ MUST_CONTAIN = {
         "throw 'Stable is signed only by promotion",
         "if ($env:SCREENTRAIL_STABLE_RELEASE -cne 'true') {",
         "if ($pilot.channel -cne 'pilot'",
+        # Updates ship as the setup program (review finding C-01, DEC-05), never the MSI on its own.
+        '$packageUrl = "$base$Version/ScreenTrail-Setup.exe"',
     ],
     # The promotion's first check: the run is this repository's ci.yml, run by a push to main, and green.
     'installer/check-pilot-run.ps1': [
@@ -971,6 +975,7 @@ SAMPLE_FILES = {
         "    throw 'Stable is signed only by promotion (promote-stable.yml), never by a build.'",
         "    if ($env:SCREENTRAIL_STABLE_RELEASE -cne 'true') {",
         "    if ($pilot.channel -cne 'pilot' -or $pilot.version -cne $env:PROMOTE_VERSION) {",
+        '    $packageUrl = "$base$Version/ScreenTrail-Setup.exe"',
     ]),
     'installer/tools.json': json.dumps({'packages': [
         {'id': 'wix', 'version': '5.0.2', 'sha256': 'a' * 64},
@@ -1173,8 +1178,10 @@ MUST_FAIL = {
     # ST-113 review: stable is never signed by an ordinary CI run.
     'the signing job signing stable': on_workflow(lambda w: sign_steps(w)[12].update(run=sign_steps(w)[12]['run'].replace('-Channel pilot', '-Channel stable'))),
     'the signing job with no channel': on_workflow(lambda w: sign_steps(w)[12].update(run=sign_steps(w)[12]['run'].replace('-Channel pilot ', ''))),
-    'the build job signing stable': on_workflow(lambda w: build_steps(w).append({'run': './installer/update-manifest.ps1 -Channel stable -Msi x -Version 1 -Out y'})),
-    'the build job with no channel': on_workflow(lambda w: build_steps(w).append({'run': './installer/update-manifest.ps1 -Msi x -Version 1 -Out y'})),
+    'the build job signing stable': on_workflow(lambda w: build_steps(w).append({'run': './installer/update-manifest.ps1 -Channel stable -Setup x -Version 1 -Out y'})),
+    'the manifest naming the MSI as the update': edit_file('installer/update-manifest.ps1', lambda t: t.replace('/ScreenTrail-Setup.exe"', '/ScreenTrail.msi"')),
+    'the signing job signing a manifest for the MSI': on_workflow(lambda w: [s.update(run=s['run'].replace('-Setup ' + SETUP, '-Msi ' + MSI)) for s in sign_steps(w) if 'update-manifest.ps1' in s.get('run', '')]),
+    'the build job with no channel': on_workflow(lambda w: build_steps(w).append({'run': './installer/update-manifest.ps1 -Setup x -Version 1 -Out y'})),
     'a stable manifest uploaded by ci': on_workflow(lambda w: w['jobs']['other']['steps'].append({'uses': UPLOAD, 'with': {'name': STABLE_ARTIFACT, 'path': 'x'}})),
     'the script without its channel check': edit_file('installer/update-manifest.ps1', lambda t: t.replace("if ($Channel -notin @('pilot', 'stable')) {", 'if ($false) {')),
     'the script signing stable without promotion': edit_file('installer/update-manifest.ps1', lambda t: t.replace("throw 'Stable is signed only by promotion", "Write-Host 'Stable")),

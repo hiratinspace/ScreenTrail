@@ -409,7 +409,7 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
         // (UpdateTrust.Shipped), and a build without them, or one nobody signed, makes no update request
         // at all. The check runs under its own egress purpose, after this run's first policy fetch, at the
         // admin's interval; a package downloads when no session is recording and is installed only when
-        // the technician presses Install, by Windows Installer, which asks for an administrator's approval.
+        // the technician presses Install, by the setup program, which asks for an administrator's approval.
         var updatePreferences = new UpdatePreferences(Path.Combine(paths.DataDirectory, "updates.json"));
         UpdatePolicy UpdatePolicyNow() => UpdatePolicies.Resolve(policySync.Current, updatePreferences.Load());
         // One definition of a session in progress: the same states that keep Settings' meter off the microphone.
@@ -435,7 +435,7 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
         // A tool refused its session while the hold was in force is decided again when it goes; the
         // coordinator is built further down.
         Action retryForeground = () => { };
-        var installer = new UpdateInstaller(updates, new PackageSignature(), new MsiLauncher(), runningPublisher, machine.HoldStartsAsync, () => retryForeground());
+        var installer = new UpdateInstaller(updates, new PackageSignature(), new SetupLauncher(), runningPublisher, machine.HoldStartsAsync, () => retryForeground());
         var updateCommands = new UpdateCommands(updates, installer, UpdatePolicyNow, updatePreferences, SessionBusy, updates.CheckSoon);
 
         // ST-027, ST-080 AC3: the technician's microphone, built here rather than with the recorder below

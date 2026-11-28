@@ -102,11 +102,13 @@ public sealed class PackageSignatureTests : IDisposable
     }
 
     [Fact(SkipUnless = nameof(OnWindows), Skip = "Needs Windows")]
-    public void WindowsInstallerIsStartedByItsFullPathWithTheReviewedSwitches()
+    public async Task TheVerifiedSetupProgramIsStartedByItsFullPathWithTheReviewedSwitches()
     {
-        Assert.Equal(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "msiexec.exe"), MsiLauncher.Msiexec, ignoreCase: true);
-        Assert.True(File.Exists(MsiLauncher.Msiexec));
-        Assert.Equal(["/i", @"C:\x\ScreenTrail-0.1.20.msi", "/passive", "/norestart"], MsiLauncher.Arguments(@"C:\x\ScreenTrail-0.1.20.msi"));
+        // DEC-05: the update is the setup program itself, started by its full path with an argument list
+        // and no shell; a path that is not fully qualified is never handed to Windows to resolve.
+        Assert.Equal(["/passive", "/norestart"], SetupLauncher.Arguments);
+        await Assert.ThrowsAsync<ArgumentException>(() => new SetupLauncher().RunAsync(@"ScreenTrail-Setup-0.1.20.exe", TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ArgumentException>(() => new SetupLauncher().RunAsync(@"x\ScreenTrail-Setup-0.1.20.exe", TestContext.Current.CancellationToken));
     }
 
     [Fact(SkipUnless = nameof(OnWindows), Skip = "Needs Windows")]
