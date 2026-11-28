@@ -311,6 +311,7 @@ public sealed class SecretKindCostTests
         "password column, every word a header",
         "password column, tables of headers under the rule's bound",
         "password column, every word a header on a wide page",
+        "password column, the original wide layout",
     ];
 
     [Theory]
@@ -347,7 +348,7 @@ public sealed class SecretKindCostTests
             // 8,000 words. Each column stands far enough from the next (21 px, 0.875 of a row's height) that
             // every header heads a column of its own, and near enough that the wrap pass reads each row as
             // one run, so what is timed is the column rule. A page of 8,000 cells each a run of its own is
-            // the wrap pass's most costly shape, timed by OcrWrapCostTests; the column rule adds little to it.
+            // the wrap pass's most costly shape; "the original wide layout" below times it with the rule.
             var (words, mustMask, mayEnd) = rule switch
             {
                 // Every other header a password column 199 rows deep.
@@ -358,6 +359,15 @@ public sealed class SecretKindCostTests
 
                 // The same in tables of 400 rows, each a column the rule follows to its end.
                 "password column, tables of headers under the rule's bound" => (Grid(4, 2000, (_, _) => "Password", tableRows: 400), (row, _) => row % 400 > 0, false),
+
+                // The case as it was first written (independent review, K2): 8,000 words in 40 columns 100 px
+                // apart, so every other header heads a column of its own and every cell is a run of its own.
+                // Same budget, same input, same masking asked for as the other cases.
+                "password column, the original wide layout" => (
+                    [.. Enumerable.Range(0, 8000).Select(i => (Row: i / 40, Col: i % 40))
+                        .Select(c => new OcrWord(c.Row == 0 ? (c.Col % 2 == 0 ? "Password" : "User") : $"Ab{c.Row}x{c.Col}", c.Col * 100, c.Row * 30, 45, OcrTokenRuleTests.Height))],
+                    (row, col) => row > 0 && col % 2 == 0,
+                    false),
 
                 // Eighty headers a row, so each one's row below holds eighty cells to look through.
                 _ => (Grid(80, 100, (_, _) => "Password"), (row, _) => row > 0, false),
@@ -387,6 +397,14 @@ public sealed class SecretKindCostTests
                 best = Math.Min(best, clock.Elapsed.TotalMilliseconds);
                 Assert.True(scrubbed.Complete, $"{rule}: a pattern ran out of its time");
             }
+        }
+
+        // The time goes to the run log and the job summary as well, so a pass reports its number too.
+        var measured = $"SecretKindCostTests '{rule}': best of three {best:0} ms (budget 700 ms)";
+        Console.WriteLine(measured);
+        if (Environment.GetEnvironmentVariable("GITHUB_STEP_SUMMARY") is { Length: > 0 } summary)
+        {
+            File.AppendAllText(summary, $"- {measured}{Environment.NewLine}");
         }
 
         Assert.True(best < 700, $"{rule}: {best:0} ms, over the 700 ms a frame may take");
