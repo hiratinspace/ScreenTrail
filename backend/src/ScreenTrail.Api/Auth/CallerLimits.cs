@@ -77,6 +77,15 @@ public sealed class CallerLimits(TimeProvider time)
         $"Your team has published 300 times in the last ten minutes, which is as often as ScreenTrail allows. Wait {Seconds(wait)}, then publish again.");
 
     /// <summary>
+    /// New session metric rows from one device: 1,000 a day (D-05). A device sends one metric when a
+    /// session is drafted and its update when it is published, and only the first makes a row, so this is
+    /// a new session every minute and a half around the clock. Counted when a row would be added; a retry
+    /// or an update of a session already recorded is not.
+    /// </summary>
+    public static readonly RequestBudget MetricRows = new("metric-rows", LimitScope.Caller, 1000, TimeSpan.FromDays(1), wait =>
+        $"This PC has reported 1,000 new sessions in the last day, which is as many as ScreenTrail records. Wait {Seconds(wait)}, then try again.");
+
+    /// <summary>
     /// The requests allowed in flight at once for one tenant on the routes that call its PSA or
     /// documentation platform. Sixteen: the picker does not cancel a search when the next keystroke sends
     /// another, so two technicians typing at once against a PSA that takes a second hold about ten.

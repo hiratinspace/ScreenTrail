@@ -276,6 +276,12 @@ public static partial class BundleLimits
     private static bool IsBase64(string value) => Base64.IsValid(value);
 
     /// <summary>
+    /// Whether a session id passes the rule <see cref="Check"/> holds a bundle's to: 1 to
+    /// <see cref="MaxSessionIdLength"/> characters of <see cref="Identifier"/>. The metrics route uses it too (D-05).
+    /// </summary>
+    public static bool IsSessionId(string? sessionId) => sessionId is not null && Identifier().IsMatch(sessionId);
+
+    /// <summary>
     /// Letters, digits and the punctuation an opaque id uses. No spaces, no separators, nothing that
     /// changes meaning in a path or a log line.
     ///
