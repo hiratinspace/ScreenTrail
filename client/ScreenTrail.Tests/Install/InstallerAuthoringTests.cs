@@ -765,7 +765,8 @@ public sealed class InstallerAuthoringTests
     {
         var doc = File.ReadAllText(Repo.File("docs", "dev", "installer.md"));
         var section = doc[doc.IndexOf("## Uninstall it", StringComparison.Ordinal)..];
-        section = section[..section.IndexOf("\n## ", 3, StringComparison.Ordinal)];
+        var next = section.IndexOf("\n## ", 3, StringComparison.Ordinal);
+        section = next > 0 ? section[..next] : section;
         var upgrade = (string)Package().Root!.Element(Wix + "Package")!.Attribute("UpgradeCode")!;
         var bundle = (string)Bundle().Root!.Element(Wix + "Bundle")!.Attribute("UpgradeCode")!;
 
