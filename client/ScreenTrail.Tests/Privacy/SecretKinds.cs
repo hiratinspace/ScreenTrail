@@ -58,6 +58,17 @@ public static class SecretKinds
         // Credentials an MSP session shows (K2's fix list, DEC-08).
         new("url-userinfo", SecretPromise.MustMask, "https://admin:Hunter2pass9@router.example/login", "Hunter2pass9"),
         new("url-userinfo-ip-host", SecretPromise.MustMask, "postgres://svc_backup:Harbour7Lamp@10.20.0.5:5432/crm", "Harbour7Lamp"),
+
+        // The same rule, in the forms the first two rows did not hold (independent review, K2 reopen): no
+        // user name, as a Redis or AMQP address is written; a user name that is an email address; and a
+        // password holding an @, a # or a ? that was typed as it is rather than percent-encoded. The secret
+        // is the part each form used to leave readable.
+        new("url-userinfo-no-user", SecretPromise.MustMask, "redis-cli -u redis://:Copper9Fern@10.0.0.5:6379/0", "Copper9Fern"),
+        new("url-userinfo-no-user-tls", SecretPromise.MustMask, "CELERY_BROKER_URL=amqps://:Brass8Kettle@mq01.example:5671/jobs", "Brass8Kettle"),
+        new("url-userinfo-email-user", SecretPromise.MustMask, "ftp://jane@contoso.example:Lantern4Moss@ftp.contoso.example/in", "Lantern4Moss"),
+        new("url-userinfo-at-in-password", SecretPromise.MustMask, "https://admin:Har@bour7Lamp@nas01.example/share", "bour7Lamp"),
+        new("url-userinfo-hash-in-password", SecretPromise.MustMask, "mysql://root:P#ssw0rd!x@db01:3306/crm", "ssw0rd!x"),
+        new("url-userinfo-question-in-password", SecretPromise.MustMask, "mongodb+srv://app:Wh?stle5Pine@cluster0.example.net/crm", "stle5Pine"),
         new("net-use", SecretPromise.MustMask, @"net use Z: \\fs01\share Winter2026!! /user:CORP\svc_backup", "Winter2026!!"),
         new("net-use-after-user", SecretPromise.MustMask, @"net use \\fs01\share /user:CORP\svc_backup Harbour7Lamp /persistent:no", "Harbour7Lamp"),
         new("net-user", SecretPromise.MustMask, @"C:\> net user administrator Winter2026! /add", "Winter2026"),
