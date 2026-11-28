@@ -26,6 +26,9 @@ public sealed class ClipboardTextTests
         var ct = TestContext.Current.CancellationToken;
 
         // 1,024 characters and no terminator: a size the allocator gives exactly, so the block ends there.
+        // Windows makes the last character of a text block a NUL when it takes the block (it finds the end
+        // by GlobalSize; both CI runners showed it), so what comes back is the block up to that character:
+        // 1,023 of them, read no further than the block.
         const int Characters = 1_024;
         await OpenAsync(IntPtr.Zero, ct);
         try
@@ -47,7 +50,7 @@ public sealed class ClipboardTextTests
         {
             var text = await Task.Run(ClipboardText.ReadOnce, ct);
 
-            Assert.Equal(new string('A', Characters), text);
+            Assert.Equal(new string('A', Characters - 1), text);
         }
         finally
         {
