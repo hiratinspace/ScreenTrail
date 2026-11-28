@@ -69,8 +69,10 @@ knows; the signature, with a public key compiled into the client; then the paylo
 its architecture, a SHA-256 of 64 lowercase hex characters, a size from 1 byte to 512 MB, a package URL
 that is HTTPS on the default port with no user information on one of the compiled-in package hosts, a
 version not older than the installed one (a downgrade), not older than the newest this installation has
-already verified on that channel (a replayed manifest), and an installed version not older than the
-minimum. The same version is "up to date". Ed25519 was considered; Key Vault does not offer it and .NET
+already verified on that channel (a replayed manifest; the record of those versions, `seen.json` in the
+update folder, is written whole beside itself and moved over, holds the two channels only, and one
+larger than 4 KB is not ours and is ignored, which costs what deleting it would, C-08), and an
+installed version not older than the minimum. The same version is "up to date". Ed25519 was considered; Key Vault does not offer it and .NET
 has no in-box implementation, so P-256 is the one curve both ends have without a new dependency.
 
 ### Trust, compiled in
@@ -119,7 +121,9 @@ every stricter field of the cached policy kept, strictest wins field by field:
 - local-only, in the cache or in the technician's own setting (or in the egress guard), holds every
   check before anything is asked, and the cached `updateChecksUnderLocalOnly` exception is not used.
 
-Nothing in the cache can make a check more likely than the defaults. **Known cost, accepted by the
+Nothing in the cache can make a check more likely than the defaults. **A machine with no backend
+address** never fetches a policy, so its update loop is not gated and always runs under these rules:
+the cached file is never taken as the tenant's (review finding C-08). **Known cost, accepted by the
 owner:** someone who blocks the backend and deletes the cached policy gets past an admin's "checks off"
 or channel lock for that run; what they get is the signed stable release, nothing of their own. Once
 the fetch arrives the tenant's policy applies as usual.
@@ -157,7 +161,9 @@ the check at once instead of at the end of the old interval.
   size; any other answer (416, another offset or total, no range) throws the kept bytes away, writes
   nothing, and the next check starts from zero. The partial file is opened once, with no sharing, to
   hash what was kept and append after it. The bytes read are capped at the manifest's size whether or not
-  the feed sends a length. The file is kept only if its size and SHA-256 over every byte match the
+  the feed sends a length. A body that sends nothing for 60 seconds is given up, with the kept bytes
+  thrown away, so a host cannot hold the download, or the lock Install waits on, open (review finding
+  C-08). The file is kept only if its size and SHA-256 over every byte match the
   manifest; anything else is deleted and logged. Older packages are removed after a download, and at
   every start those no newer than the installed version, after the folder is prepared (so a folder that
   is a link is left alone). Install does not wait behind a check that is running: it waits two seconds

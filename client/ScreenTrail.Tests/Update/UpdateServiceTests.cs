@@ -238,7 +238,7 @@ public sealed class UpdateServiceTests : IDisposable
         var updates = Service(time: time);
 
         var check = updates.CheckAsync(TestContext.Current.CancellationToken);
-        await Seen(updates, s => s.State == UpdateState.Checking);
+        await Seen(updates, s => s.State == UpdateState.Downloading);
         for (var i = 0; i < 1500 && !check.IsCompleted; i++)
         {
             time.Advance(TimeSpan.FromSeconds(10));

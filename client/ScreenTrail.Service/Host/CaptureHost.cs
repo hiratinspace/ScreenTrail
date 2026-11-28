@@ -413,11 +413,12 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
         var updatePreferences = new UpdatePreferences(Path.Combine(paths.DataDirectory, "updates.json"));
         // C-13, DEC-03: before this run's first fetch, the built-in defaults with every stricter field of
         // the cached policy kept, and local-only (the technician's own or the guard's) holding every check.
+        // With no backend there is no fetch, so always (C-08): the cached file is never the tenant's.
         // The technician's setting is read from the applier, built further down; held until then.
         Func<bool> technicianLocalOnly = () => true;
         UpdatePolicy UpdatePolicyNow() => UpdatePolicies.Now(
             policySync.Current,
-            backend is null || policyFetched.Task.IsCompletedSuccessfully,
+            backend is not null && policyFetched.Task.IsCompletedSuccessfully,
             updatePreferences.Load(),
             technicianLocalOnly() || egressPolicy.Settings.LocalOnly);
         // One definition of a session in progress: the same states that keep Settings' meter off the microphone.

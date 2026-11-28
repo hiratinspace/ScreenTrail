@@ -156,6 +156,9 @@ public sealed partial class UpdateService : IDisposable
     /// <summary>How long the loop waits after a check that could not finish, or while a download waits for a session to end.</summary>
     public static readonly TimeSpan RetryAfter = TimeSpan.FromMinutes(30);
 
+    /// <summary>A download that receives nothing for this long is given up (C-08), so a host cannot hold it, and Install, open.</summary>
+    public static readonly TimeSpan StallLimit = TimeSpan.FromSeconds(60);
+
     /// <summary>How long the loop waits for this run's first policy fetch before it checks without it (C-13, DEC-03).</summary>
     public static readonly TimeSpan PolicyWait = TimeSpan.FromHours(1);
 
@@ -531,6 +534,10 @@ public sealed partial class UpdateService : IDisposable
             have = 0;
         }
 
+        // Armed before each read of the body (C-08): a host that sends headers and then nothing does not
+        // keep the check, and the lock Install waits on, for as long as it likes.
+        using var stall = new CancellationTokenSource(Timeout.InfiniteTimeSpan, Time);
+        using var reading = CancellationTokenSource.CreateLinkedTokenSource(ct, stall.Token);
         using var request = Net.EgressRequest.For(HttpMethod.Get, manifest.Package.Url, Net.EgressPurpose.UpdateCheck);
         if (have > 0)
         {
@@ -610,9 +617,15 @@ public sealed partial class UpdateService : IDisposable
                 }
 
                 var buffer = new byte[81920];
-                int n;
-                while ((n = await body.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+                while (true)
                 {
+                    stall.CancelAfter(StallLimit);
+                    var n = await body.ReadAsync(buffer, reading.Token).ConfigureAwait(false);
+                    if (n <= 0)
+                    {
+                        break;
+                    }
+
                     total += n;
                     if (total > size)
                     {
@@ -658,6 +671,11 @@ public sealed partial class UpdateService : IDisposable
         {
             TryDelete(partial);
             return Settle(new UpdateStatus(UpdateState.Blocked, version, Sentence(blocked)));
+        }
+        catch (OperationCanceledException) when (stall.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            TryDelete(partial);
+            return Settle(Failed("The update download stopped arriving. ScreenTrail tries again later."));
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or UnauthorizedAccessException || (ex is TaskCanceledException && !ct.IsCancellationRequested))
         {
@@ -764,6 +782,9 @@ public sealed partial class UpdateService : IDisposable
     {
         private const string FileName = "seen.json";
 
+        /// <summary>The record is a few dozen bytes; one larger than this is not ours and is not read (C-08).</summary>
+        private const long MaxBytes = 4096;
+
         private readonly Dictionary<string, string> _versions;
 
         private Seen(Dictionary<string, string> versions) => _versions = versions;
@@ -773,10 +794,12 @@ public sealed partial class UpdateService : IDisposable
             try
             {
                 var path = System.IO.Path.Combine(folder, FileName);
-                if (File.Exists(path)
+                var file = new FileInfo(path);
+                if (file.Exists
+                    && file.Length <= MaxBytes
                     && System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path)) is { } stored)
                 {
-                    return new Seen(stored);
+                    return new Seen(new Dictionary<string, string>(stored, StringComparer.Ordinal));
                 }
             }
             catch (Exception ex) when (ex is System.Text.Json.JsonException or IOException or UnauthorizedAccessException)
@@ -797,12 +820,22 @@ public sealed partial class UpdateService : IDisposable
             }
 
             _versions[channel.ToWire()] = ReleaseVersion.Format(version);
+
+            // The two channels only, written beside and then moved over the record, so a crash or a full
+            // disk mid-write leaves the old record and never half of one (C-08).
+            var channels = _versions
+                .Where(v => UpdateChannels.TryParse(v.Key, out _))
+                .ToDictionary(v => v.Key, v => v.Value, StringComparer.Ordinal);
+            var path = System.IO.Path.Combine(folder, FileName);
+            var temporary = path + ".tmp";
             try
             {
-                File.WriteAllText(System.IO.Path.Combine(folder, FileName), System.Text.Json.JsonSerializer.Serialize(_versions));
+                File.WriteAllText(temporary, System.Text.Json.JsonSerializer.Serialize(channels));
+                File.Move(temporary, path, overwrite: true);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
+                TryDelete(temporary);
             }
         }
     }
