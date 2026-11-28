@@ -754,6 +754,31 @@ public sealed class InstallerAuthoringTests
         Assert.All(runs, l => Assert.Contains(" -Setup artifacts/installer/packages/ScreenTrail-Setup.exe ", l, StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// Review finding C-05, DEC-05: after an upgrade by the other package (an MSI pushed over a setup
+    /// install, or a setup update over an MSI one), the setup program's own uninstall can leave ScreenTrail
+    /// installed. The documented uninstall works whichever package came last: every product under the
+    /// package's upgrade code by <c>msiexec /x</c>, then the setup program's entry, if one is left.
+    /// </summary>
+    [Fact]
+    public void TheDocumentedUninstallRemovesTheProductByItsUpgradeCodeAndThenTheSetupEntry()
+    {
+        var doc = File.ReadAllText(Repo.File("docs", "dev", "installer.md"));
+        var section = doc[doc.IndexOf("## Uninstall it", StringComparison.Ordinal)..];
+        section = section[..section.IndexOf("\n## ", 3, StringComparison.Ordinal)];
+        var upgrade = (string)Package().Root!.Element(Wix + "Package")!.Attribute("UpgradeCode")!;
+        var bundle = (string)Bundle().Root!.Element(Wix + "Bundle")!.Attribute("UpgradeCode")!;
+
+        var byProduct = section.IndexOf($"'RelatedProducts', $get, $null, $msi, @('{upgrade}')", StringComparison.Ordinal);
+        var removal = section.IndexOf("\"/x $product /qn /norestart", StringComparison.Ordinal);
+        var leftover = section.IndexOf($"$_.BundleUpgradeCode -contains '{bundle}'", StringComparison.Ordinal);
+        Assert.True(byProduct > 0, "the products are found by the package's upgrade code");
+        Assert.True(removal > byProduct, "and each is removed with msiexec /x");
+        Assert.True(leftover > removal, "then the setup program's entry, if one is left");
+        Assert.Contains("harmless", section, StringComparison.Ordinal);
+        Assert.Contains("C:\\Program Files\\ScreenTrail\\ScreenTrail.Service.exe", section, StringComparison.Ordinal);
+    }
+
     private static string Source(string file) => File.ReadAllText(Repo.File("client", "ScreenTrail.Service", "Install", file));
 
     /// <summary>A block-bodied method's text, from its signature to its closing brace at member indentation.</summary>

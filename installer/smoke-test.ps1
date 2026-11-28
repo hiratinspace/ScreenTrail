@@ -59,6 +59,8 @@ $uninstallKeys = @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall', 
 # The backend address the packages are given. Under .invalid, which never resolves (RFC 6761), so a service
 # started with it in place reaches nobody.
 $smokeBackend = 'https://screentrail-smoke.invalid'
+# The setup program's upgrade code (installer/Bundle.wxs), which its Programs and Features entry carries.
+$bundleUpgradeCode = '{B06B249C-CE0B-47AF-AD9E-C7FF7D00A4C0}'
 $decoyName = 'ScreenTrail.SmokeDecoy'
 $decoyCommand = '"C:\Elsewhere\ScreenTrail.Dev\ScreenTrail.UI.exe"'
 
@@ -398,6 +400,34 @@ function Test-SourcesInPackageCache([string]$What, [string]$UpgradeCode) {
         Write-Host "  sources of $product`: $($sources -join ' | ')"
         Check "$What`: every source a repair reads is in the Package Cache" ($sources.Count -gt 0 -and $outside.Count -eq 0) "outside: $($outside -join ', ')"
     }
+}
+
+function Invoke-DocumentedUninstall([string]$What, [string]$UpgradeCode, [string]$LogPrefix) {
+    # Review finding C-05: docs/dev/installer.md's uninstall, which works whichever package installed or last
+    # upgraded ScreenTrail. Every product under the upgrade code by msiexec /x, then the setup program's
+    # entry, if one is left, by its own quiet uninstall command.
+    $since = Get-Date
+    $products = @(Get-RelatedProducts $UpgradeCode)
+    Check "$What`: one product registered under the upgrade code" ($products.Count -eq 1) "found $($products.Count)"
+    $n = 0
+    foreach ($product in $products) {
+        $n++
+        $code = Invoke-Msi '/x' $product "$LogPrefix-product-$n.log"
+        Check "$What`: msiexec /x $product /qn exits 0" ($code -eq 0) "exit $code"
+    }
+    $bundles = @(Get-ArpEntries | Where-Object { $_.PSObject.Properties['BundleUpgradeCode'] -and @($_.BundleUpgradeCode) -contains $bundleUpgradeCode })
+    Note "$What`: setup program entries left after the product's removal" "$($bundles.Count)"
+    foreach ($entry in $bundles) {
+        $quiet = [string]$entry.QuietUninstallString
+        $parsed = $quiet -match '^"([^"]+)"\s*(.*)$'
+        Check "$What`: the setup program's entry has a quiet uninstall command" $parsed $quiet
+        if ($parsed) {
+            $code = Invoke-Process $Matches[1] "$($Matches[2]) /norestart /log `"$(Join-Path $Logs "$LogPrefix-setup-entry.log")`""
+            Check "$What`: the setup program's leftover entry uninstalls, exit 0" ($code -eq 0) "exit $code"
+        }
+    }
+    Test-Removed
+    Test-ReleaseWait (Get-UninstallReport $Logs $since)
 }
 
 function Test-AddressNotLogged([string]$What, [string]$Prefix) {
@@ -1045,6 +1075,27 @@ if ($RebuiltMsi) {
     }
     Test-Removed
     Test-ReleaseWait (Get-UninstallReport $Logs $since)
+    if (Test-Path $dataDir) {
+        Remove-Item $dataDir -Recurse -Force
+    }
+}
+
+# --- An MSI pushed over a setup install, then the documented uninstall ----------------------------------
+# C-05: an RMM tool pushes ScreenTrail.msi (here another build of the same version, which replaces the
+# installed one as an upgrade) over a setup program's install. The product the setup program installed is
+# gone, its own entry stays, and the documented uninstall (by product, then the setup entry) must leave
+# nothing of ScreenTrail behind.
+if ($Bundle -and $RebuiltMsi) {
+    Write-Step 'An MSI pushed over a setup install, then the documented uninstall'
+    $code = Invoke-Process $Bundle "/quiet /norestart /log `"$(Join-Path $Logs 'setup-install-c05.log')`""
+    Check 'ScreenTrail-Setup.exe /quiet exits 0 (before the MSI is pushed over it)' ($code -eq 0) "exit $code"
+    Test-SetupLog 'setup program install before the MSI push' 'setup-install-c05.log' $code
+    $code = Invoke-Msi '/i' (Resolve-Path $RebuiltMsi).Path 'install-msi-over-setup.log'
+    Check 'msiexec /i of another build over the setup install exits 0' ($code -eq 0) "exit $code"
+    Test-InstalledLayout $version
+    $rows = @(Get-ArpEntries)
+    Note 'Programs and Features rows after the MSI push over the setup install' "$($rows.Count)"
+    Invoke-DocumentedUninstall 'after an MSI pushed over a setup install' (Get-MsiProperty $Msi 'UpgradeCode') 'uninstall-c05'
     if (Test-Path $dataDir) {
         Remove-Item $dataDir -Recurse -Force
     }
