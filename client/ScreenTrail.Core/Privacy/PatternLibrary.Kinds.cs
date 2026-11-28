@@ -177,8 +177,11 @@ internal static partial class PatternLibrary
         return sum % 10 == 0;
     }
 
-    // A password in a web address's user information: "https://admin:value@host", "postgres://svc:value@10.0.0.5".
-    [GeneratedRegex(@"\b[A-Za-z][A-Za-z0-9+.-]{1,30}://[^\s:/?#@]{1,256}:(?<v>[^\s/?#@]{1,256})@", RegexOptions.CultureInvariant, BuiltInTimeoutMs)]
+    // A password in a web address's user information: "https://admin:value@host", "postgres://svc:value@10.0.0.5",
+    // "redis://:value@host" (no user name), "ftp://jane@contoso.example:value@host" (an email address as the user).
+    // The password runs to the last @ before the host, so one typed with an @, # or ? in it is masked whole;
+    // a / ends it, since past one the address is a path.
+    [GeneratedRegex(@"\b[A-Za-z][A-Za-z0-9+.-]{1,30}://[^\s:/?#]{0,256}:(?<v>[^\s/]{1,256})@", RegexOptions.CultureInvariant, BuiltInTimeoutMs)]
     private static partial Regex UrlUserInfo();
 
     // "net use [Z:] \\server\share value": the password is the argument after the share.

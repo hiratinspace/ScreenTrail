@@ -127,7 +127,8 @@ are written for the United States. What they mask:
   `otpauth://` address.
 - Passwords beside a password label in English or in another language the sign-in check knows
   (Kennwort, Passwort, mot de passe, contraseña, senha, wachtwoord, hasło, lösenord); a password inside
-  a web address (`https://user:password@host`); a Wi-Fi key as `netsh wlan show profile key=clear`
+  a web address (`https://user:password@host`, also with no user name as `redis://:password@host`
+  writes it, and one typed with an `@`, `#` or `?` in it); a Wi-Fi key as `netsh wlan show profile key=clear`
   lists it ("Key Content") or as said ("the wifi key is ..."); every cell of a table's Password column,
   where the header stands as a column of its own with another column beside it; and on a command line
   the password of `net use`, `net user`, `psexec -p`, `cmdkey /pass:`, `-Password`, `--password` and
