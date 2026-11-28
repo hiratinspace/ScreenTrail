@@ -196,4 +196,41 @@ public sealed class SummarizationOptionsTests
 
         Assert.Contains("Summarization:Effort", thrown.Message, StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData(nameof(SummarizationOptions.InputCostPerMillionUsd), "0")]
+    [InlineData(nameof(SummarizationOptions.InputCostPerMillionUsd), "-0.75")]
+    [InlineData(nameof(SummarizationOptions.OutputCostPerMillionUsd), "0")]
+    [InlineData(nameof(SummarizationOptions.CacheReadCostPerMillionUsd), "-1")]
+    [InlineData(nameof(SummarizationOptions.CacheWriteCostPerMillionUsd), "-1")]
+    [InlineData(nameof(SummarizationOptions.MaxSessionCostUsd), "0")]
+    [InlineData(nameof(SummarizationOptions.MaxSessionCostUsd), "-0.10")]
+    [InlineData(nameof(SummarizationOptions.DailyCostCapUsd), "-1")]
+    [InlineData(nameof(SummarizationOptions.DailyCostCapUsd), "0.05")]
+    public void APriceOrACapThatCannotBeRightIsRefusedAtStartup(string setting, string value)
+    {
+        // D-09 (Q30). A price of nothing makes every draft free to the cap, and a reservation above the
+        // day's cap refuses every draft; both are found at startup rather than on the bill.
+        var options = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { [$"Summarization:{setting}"] = value })
+            .Build()
+            .GetSection(SummarizationOptions.Section)
+            .Get<SummarizationOptions>()!;
+
+        var thrown = Assert.Throws<InvalidOperationException>(() => options.Validate(isDevelopment: false));
+
+        Assert.Contains($"Summarization:{setting}", thrown.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("gemini-flash")]
+    [InlineData("claude")]
+    public void TheDefaultPricesAndCapsAndADailyCapOfNothingAreAccepted(string provider)
+    {
+        new SummarizationOptions { Provider = provider }.Validate(isDevelopment: false);
+
+        // A daily cap of zero is how an operator stops drafting spend outright: every draft is refused
+        // with the cap's own message, which is an answer, not a misconfiguration.
+        new SummarizationOptions { Provider = provider, DailyCostCapUsd = 0m }.Validate(isDevelopment: false);
+    }
 }
