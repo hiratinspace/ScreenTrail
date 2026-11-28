@@ -226,6 +226,65 @@ public sealed class UpdateServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ADownloadThatStopsSendingIsGivenUpAndTheCheckEnds()
+    {
+        // Review finding C-08 (c): a package host that sends headers and then nothing would otherwise
+        // keep the download, and the check's lock Install waits on, for as long as it liked.
+        _ = _feed.Answer(StableManifest, Envelope(_signer, Payload())).Answer(PackageUrl(), () => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StreamContent(new StallingStream(Package[..1000])),
+        });
+        var time = new TickingTime(DateTimeOffset.UtcNow);
+        var updates = Service(time: time);
+
+        var check = updates.CheckAsync(TestContext.Current.CancellationToken);
+        await Seen(updates, s => s.State == UpdateState.Checking);
+        for (var i = 0; i < 1500 && !check.IsCompleted; i++)
+        {
+            time.Advance(TimeSpan.FromSeconds(10));
+            await Task.Delay(20, TestContext.Current.CancellationToken);
+        }
+
+        var status = await check.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        Assert.Equal(UpdateState.Failed, status.State);
+        Assert.Null(updates.Ready);
+    }
+
+    [Fact]
+    public async Task AnOversizedRecordOfReleasesSeenIsIgnored()
+    {
+        // Review finding C-08 (b): the record is a few dozen bytes. One far larger is not ours, and is
+        // not read whole at every check; ignoring it costs only what deleting it would.
+        Directory.CreateDirectory(_dir);
+        await File.WriteAllTextAsync(Path.Combine(_dir, "seen.json"), "{\"stable\":\"0.1.25\"}" + new string(' ', 1024 * 1024), TestContext.Current.CancellationToken);
+        _ = _feed.Answer(StableManifest, Envelope(_signer, Payload())).Answer(PackageUrl(), Package);
+
+        var status = await Service().CheckAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(UpdateState.Ready, status.State);
+        Assert.True(new FileInfo(Path.Combine(_dir, "seen.json")).Length < 4096, "the record is written again, small");
+    }
+
+    [Fact]
+    public void WithNoBackendTheUpdateLoopDoesNotTakeTheCachedPolicyAsTheTenants()
+    {
+        // Review finding C-08 (a): with no backend there is no fetch, so the cached policy (a file the
+        // technician can edit) is never taken as fetched; the update loop runs under the defaults with
+        // every stricter cached field kept (UpdatePolicies.BeforeFetch).
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "client", "ScreenTrail.sln")))
+        {
+            directory = directory.Parent;
+        }
+
+        var host = File.ReadAllText(Path.Combine(directory?.FullName ?? throw new InvalidOperationException("Not inside the repository."), "client", "ScreenTrail.Service", "Host", "CaptureHost.cs"));
+        var call = host[host.IndexOf("UpdatePolicy UpdatePolicyNow() => UpdatePolicies.Now(", StringComparison.Ordinal)..];
+        call = call[..call.IndexOf(';', StringComparison.Ordinal)];
+        Assert.Contains("backend is not null && policyFetched.Task.IsCompletedSuccessfully", call, StringComparison.Ordinal);
+        Assert.DoesNotContain("backend is null ||", call, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task WhileThePolicyIsAwaitedSettingsSaysSo()
     {
         // Review finding C-13: the technician sees why nothing has been checked yet.
