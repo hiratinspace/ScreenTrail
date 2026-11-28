@@ -117,6 +117,19 @@ public sealed class UpdateServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task AReleaseIsKeptAsTheSetupProgramItIsInstalledWith()
+    {
+        // Review finding C-01, DEC-05: an update is ScreenTrail-Setup.exe. Its engine copies the package
+        // into the administrators-only Package Cache before Windows Installer reads it, so a later repair
+        // goes back to that copy and never to the technician's own folder.
+        _ = _feed.Answer(StableManifest, Envelope(_signer, Payload())).Answer(PackageUrl(), Package);
+        var updates = Service();
+
+        Assert.Equal(UpdateState.Ready, (await updates.CheckAsync(TestContext.Current.CancellationToken)).State);
+        Assert.Equal("ScreenTrail-Setup-0.1.20.exe", Path.GetFileName(updates.Ready!.Path));
+    }
+
+    [Fact]
     public async Task WhileASessionIsRecordingNothingIsDownloaded()
     {
         _ = _feed.Answer(StableManifest, Envelope(_signer, Payload())).Answer(PackageUrl(), Package);

@@ -727,6 +727,33 @@ public sealed class InstallerAuthoringTests
         Assert.Contains("return UpgradeRelease.Run(Console.Out);", program[mode..program.IndexOf("SingleInstance.TryAcquire", StringComparison.Ordinal)], StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Review finding C-01, DEC-05: the self-update starts the verified setup program, never the MSI on its
+    /// own. The setup program's engine copies the package into the administrators-only Package Cache
+    /// before Windows Installer reads it, so the source a later repair goes back to is that copy and not
+    /// the technician's update folder. The MSI stays for RMM tools and Intune.
+    /// </summary>
+    [Fact]
+    public void TheSelfUpdateStartsTheVerifiedSetupProgramWhoseEngineCachesThePackage()
+    {
+        var launcher = File.ReadAllText(Repo.File("client", "ScreenTrail.Service", "Update", "WindowsUpdates.cs"));
+        Assert.DoesNotContain("msiexec", launcher, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("new ProcessStartInfo(package) { UseShellExecute = false", launcher, StringComparison.Ordinal);
+
+        // The engine keeps the package it installed (Cache="keep" is WiX's default), so repairs have it.
+        var package = Assert.Single(Bundle().Descendants(Wix + "MsiPackage"));
+        Assert.Contains((string?)package.Attribute("Cache"), new string?[] { null, "keep" });
+
+        // The manifest names, hashes and sizes the setup program, and CI hands it the setup program.
+        var script = File.ReadAllText(Repo.File("installer", "update-manifest.ps1"));
+        Assert.Contains("$packageUrl = \"$base$Version/ScreenTrail-Setup.exe\"", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("ScreenTrail.msi", script, StringComparison.Ordinal);
+        var runs = File.ReadAllLines(Repo.File(".github", "workflows", "ci.yml"))
+            .Where(l => l.Contains("update-manifest.ps1 -Channel pilot", StringComparison.Ordinal)).ToList();
+        Assert.Equal(2, runs.Count);
+        Assert.All(runs, l => Assert.Contains(" -Setup artifacts/installer/packages/ScreenTrail-Setup.exe ", l, StringComparison.Ordinal));
+    }
+
     private static string Source(string file) => File.ReadAllText(Repo.File("client", "ScreenTrail.Service", "Install", file));
 
     /// <summary>A block-bodied method's text, from its signature to its closing brace at member indentation.</summary>
