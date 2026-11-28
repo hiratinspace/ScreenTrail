@@ -55,7 +55,8 @@ three ways (msiexec `/qn`, msiexec `/passive /norestart`, and the setup program,
 another process reads `ScreenTrail.Service.exe` for 4 seconds from the moment the old service ends, and
 each must exit 0 with nothing left for a restart. After the setup program installs, and after it upgrades
 an MSI install, every source Windows Installer keeps for a repair must be in `C:\ProgramData\Package Cache`
-(review finding C-01). It installs the setup program with `BACKENDURL` and
+(review finding C-01). It pushes another build's MSI over a setup install and checks that "Uninstall it"
+below (by product, then the setup entry) leaves nothing (C-05). It installs the setup program with `BACKENDURL` and
 checks the machine-wide `BackendUrl` value holds it, gives `msiexec` the address before the setup
 program's upgrade and checks the upgrade, given none, kept it, and checks that no installer log shows the
 address but for Windows Installer's record of the registry write (see "The backend address" below). It
@@ -444,7 +445,8 @@ Left out, nothing is written (see below).
   program was run again after a restart, and without `/norestart` a `/quiet` install restarted the
   machine without asking. Keep `/norestart` on every command line all the same.
 - **Upgrades:** deploy the newer package the same way. It replaces the old version and keeps every
-  user's data. A package of the version already installed (a rebuild, or the signed package of the same
+  user's data. After an upgrade by the other package (the MSI over a setup install, or an update from
+  Settings, which is the setup program, over an MSI one), uninstall as "Uninstall it" below says. A package of the version already installed (a rebuild, or the signed package of the same
   build) replaces it the same way; only an older version is refused. Running ScreenTrail processes are ended first, so no restart is needed. That reaches
   every signed-in user when the installer runs as the system account (as Intune and RMM tools run it);
   run by hand from one user's session, it may only reach that session. Where Windows Installer's Restart
@@ -468,19 +470,59 @@ Left out, nothing is written (see below).
 
 ## Uninstall it
 
+**After any upgrade, and whenever you do not know which package was installed last, uninstall by
+product, then remove a leftover setup entry** (review finding C-05). ScreenTrail can be installed by one
+package and upgraded by the other: an RMM tool pushes `ScreenTrail.msi` over a setup program's install,
+or a ScreenTrail update (which is the setup program) runs over an MSI an RMM tool installed. After the
+first of those, the setup program's own uninstall may remove only its entry and leave ScreenTrail
+installed, still started at every sign-in. These two steps work whichever package came last; run them as
+an administrator or the system account, in Windows PowerShell:
+
 ```powershell
-# Installed with the setup program
+# 1. Every ScreenTrail product, found by its upgrade code, removed by Windows Installer
+$get = [Reflection.BindingFlags]::GetProperty
+$msi = New-Object -ComObject WindowsInstaller.Installer
+$list = $msi.GetType().InvokeMember('RelatedProducts', $get, $null, $msi, @('{85199A85-ACAA-43AA-8CDC-BA38D3570929}'))
+$count = $list.GetType().InvokeMember('Count', $get, $null, $list, $null)
+for ($i = 0; $i -lt $count; $i++) {
+    $product = $list.GetType().InvokeMember('Item', $get, $null, $list, @($i))
+    (Start-Process msiexec.exe "/x $product /qn /norestart /l*v C:\Windows\Temp\screentrail-uninstall.log" -Wait -PassThru).ExitCode
+}
+
+# 2. Then the setup program's entry in Programs and Features, if one is left
+Get-ChildItem HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall, HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall |
+    Get-ItemProperty | Where-Object { $_.BundleUpgradeCode -contains '{B06B249C-CE0B-47AF-AD9E-C7FF7D00A4C0}' } |
+    ForEach-Object {
+        if ($_.QuietUninstallString -match '^"([^"]+)"\s*(.*)$') {
+            (Start-Process $Matches[1] "$($Matches[2]) /norestart" -Wait -PassThru).ExitCode
+        }
+    }
+```
+
+Each line it prints is an exit code: `0` is success, `3010` success with a restart pending, `1605` from
+step 1 means that product was already gone. Step 2 prints nothing when no setup entry is left. **A
+leftover setup entry is harmless:** after a setup update over an MSI an RMM tool installed, step 1
+leaves the setup program's row in Programs and Features, which installs and removes nothing more; step 2
+removes it. **Detection** (for an RMM check or Intune): ScreenTrail is installed while
+`C:\Program Files\ScreenTrail\ScreenTrail.Service.exe` exists, and it is gone once that file is gone and
+no product is registered under the upgrade code above.
+
+Where only one package was ever used, its own uninstall also works:
+
+```powershell
+# Installed with the setup program, never upgraded by the MSI
 "C:\ProgramData\Package Cache\<id>\ScreenTrail-Setup.exe" /uninstall /quiet /norestart
 # or, from the same file that installed it
 ScreenTrail-Setup.exe /uninstall /quiet /norestart
 
-# Installed with the MSI
+# Installed with the MSI, never updated from Settings
 msiexec /x ScreenTrail.msi /qn /norestart /l*v C:\Windows\Temp\screentrail-uninstall.log
 # or by product code, from Programs and Features or:
 #   Get-Package ScreenTrail | Select-Object -ExpandProperty FastPackageReference
 ```
 
-Or *Settings → Apps → ScreenTrail → Uninstall*.
+Or *Settings → Apps → ScreenTrail → Uninstall* (after an MSI was pushed over a setup install there are
+two ScreenTrail rows; uninstall both).
 
 **What an uninstall removes, for everybody:** the program files, the Start menu shortcut, the machine
 entry that starts the service at sign-in, every running ScreenTrail process, and the "Start UI at login"
