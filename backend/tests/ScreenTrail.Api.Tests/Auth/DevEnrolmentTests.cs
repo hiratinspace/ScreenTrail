@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using ScreenTrail.Api.Auth;
@@ -83,5 +84,50 @@ public sealed class DevEnrolmentTests(ApiFixture api) : IClassFixture<ApiFixture
 
         Assert.Equal(first.DeviceId, again.DeviceId);
         Assert.Equal(1, await api.UseAsync(db => db.Devices.CountAsync(d => d.Name == DevEnrolment.DeviceName, TestContext.Current.CancellationToken)));
+    }
+}
+
+/// <summary>
+/// D-07. The utility's device is the one it made itself, in its own tenant, never a device of some
+/// tenant that happens to carry the same name. A database of its own for each case, so no development
+/// device exists before the case's own.
+/// </summary>
+public sealed class DevEnrolmentTenantTests
+{
+    [Theory]
+    [InlineData("Acme IT", "t.ortiz@acme.example")]
+    [InlineData("Development", "developer@localhost")]
+    public async Task TheDevelopmentTokenIsNeverForAnotherTenantsDevice(string tenantName, string email)
+    {
+        // A technician of an ordinary tenant names their PC as the utility names its own, at activation;
+        // in the second case the tenant and the technician's address are also the utility's own.
+        await using var api = new ApiFixture();
+        await api.InitializeAsync();
+        var victim = await ActivateAsync(api, tenantName, email, DevEnrolment.DeviceName);
+
+        var enrolled = await api.UseAsync(db => DevEnrolment.EnrolAsync(db, api.Issuer, isDevelopment: true, TestContext.Current.CancellationToken));
+
+        Assert.NotEqual(victim.TenantId, enrolled.TenantId);
+        Assert.NotEqual(victim.DeviceId, enrolled.DeviceId);
+
+        // And the utility's own device is found again the next time, not a second one made.
+        var again = await api.UseAsync(db => DevEnrolment.EnrolAsync(db, api.Issuer, isDevelopment: true, TestContext.Current.CancellationToken));
+        Assert.Equal(enrolled.DeviceId, again.DeviceId);
+    }
+
+    private static async Task<(Guid TenantId, Guid DeviceId)> ActivateAsync(ApiFixture api, string tenantName, string email, string deviceName)
+    {
+        var tenantId = Guid.NewGuid();
+        var invite = await api.UseAsync(async db =>
+        {
+            db.Tenants.Add(new Tenant { Id = tenantId, Name = tenantName, Seats = 5, CreatedAt = DateTimeOffset.UtcNow });
+            _ = await db.SaveChangesAsync();
+            return await Api.Tenancy.Invites.CreateAsync(db, tenantId, email, "A Technician", TimeProvider.System);
+        });
+        using var client = api.CreateClient();
+        using var response = await client.PostAsJsonAsync(new Uri("/v1/devices/activate", UriKind.Relative), new Api.Endpoints.ActivateDeviceRequest(invite.Code, deviceName), TestContext.Current.CancellationToken);
+        Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+        var activated = await response.Content.ReadFromJsonAsync<Api.Endpoints.ActivatedDevice>(TestContext.Current.CancellationToken);
+        return (tenantId, activated!.DeviceId);
     }
 }
