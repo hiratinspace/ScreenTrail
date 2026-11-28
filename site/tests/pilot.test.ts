@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { check, clean, compose, sameOrigin } from '../worker/pilot';
+import { check, clean, compose, sameOrigin, visitorKey } from '../worker/pilot';
 import worker, { handlePilot, type Env } from '../worker/index';
 
 const good = {
@@ -13,11 +13,12 @@ const good = {
 };
 const form = (over: Record<string, string> = {}) => new URLSearchParams({ ...good, ...over });
 
-function env(send = vi.fn(async () => ({ messageId: 'x' })), allowed = true): Env {
+function env(send = vi.fn(async () => ({ messageId: 'x' })), allowed = true, everyone = true): Env {
   return {
     ASSETS: {} as Fetcher,
     PILOT_MAIL: { send } as unknown as SendEmail,
     PILOT_LIMIT: { limit: vi.fn(async () => ({ success: allowed })) } as unknown as RateLimit,
+    PILOT_ALL: { limit: vi.fn(async () => ({ success: everyone })) } as unknown as RateLimit,
     PILOT_FROM: 'pilot-form@screentrail.example',
     PILOT_TO: 'pilot-inbox@screentrail.example',
   };
@@ -140,6 +141,35 @@ describe('handlePilot', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it('counts an IPv6 visitor by their /64, so a new address in the same network is the same visitor', async () => {
+    const e = env();
+    await handlePilot(post(form().toString(), { 'CF-Connecting-IP': '2001:db8::1' }), e);
+    await handlePilot(post(form().toString(), { 'CF-Connecting-IP': '2001:db8::2' }), e);
+    await handlePilot(post(form().toString(), { 'CF-Connecting-IP': '2001:db8:0:1::1' }), e);
+    const keys = vi.mocked(e.PILOT_LIMIT.limit).mock.calls.map(([options]) => options.key);
+    expect(keys[0]).toBe(keys[1]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it('sends nothing when the limit for every visitor together says no', async () => {
+    const send = vi.fn();
+    const e = env(send, true, false);
+    const res = await handlePilot(post(form().toString()), e);
+    expect(res.headers.get('Location')).toContain('/pilot/busy/');
+    expect(send).not.toHaveBeenCalled();
+    expect(e.PILOT_ALL.limit).toHaveBeenCalledWith({ key: 'pilot:all' });
+  });
+
+  it('spends the limit for every visitor only on an enquiry that would be sent', async () => {
+    const e = env();
+    await handlePilot(post(form({ hp_trap: 'x' }).toString()), e);
+    await handlePilot(post(form({ email: 'nope' }).toString()), e);
+    expect(e.PILOT_ALL.limit).not.toHaveBeenCalled();
+    const busy = env(vi.fn(), false);
+    await handlePilot(post(form().toString()), busy);
+    expect(busy.PILOT_ALL.limit).not.toHaveBeenCalled();
+  });
+
   it('refuses another site, another method, another body type and an oversized body', async () => {
     const e = env();
     expect((await handlePilot(post(form().toString(), { Origin: 'https://evil.example' }), e)).status).toBe(403);
@@ -164,6 +194,34 @@ describe('handlePilot', () => {
     expect(res.headers.get('Content-Security-Policy')).toContain("default-src 'none'");
     expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
     expect(res.headers.get('Cache-Control')).toBe('no-store');
+  });
+});
+
+describe('visitorKey', () => {
+  it('keys an IPv6 address by its /64, however it is written', () => {
+    const key = visitorKey('2001:db8::1');
+    expect(key).toBe('pilot:2001:db8:0:0::/64');
+    for (const same of ['2001:db8::2', '2001:DB8:0:0:ffff:ffff:ffff:ffff', '2001:0db8:0000:0000:0000:0000:0000:0001', '2001:db8::192.0.2.1']) {
+      expect(visitorKey(same), same).toBe(key);
+    }
+    expect(visitorKey('2001:db8:0:1::1')).toBe('pilot:2001:db8:0:1::/64');
+    expect(visitorKey('::1')).toBe('pilot:0:0:0:0::/64');
+  });
+
+  it('keys an IPv4 address by the whole address, written or mapped into IPv6', () => {
+    expect(visitorKey('203.0.113.9')).toBe('pilot:203.0.113.9');
+    expect(visitorKey('203.0.113.10')).toBe('pilot:203.0.113.10');
+    expect(visitorKey('::ffff:203.0.113.9')).toBe('pilot:203.0.113.9');
+    expect(visitorKey('::FFFF:cb00:7109')).toBe('pilot:203.0.113.9');
+    expect(visitorKey('0:0:0:0:0:ffff:203.0.113.9')).toBe('pilot:203.0.113.9');
+  });
+
+  it.each([
+    null, '', 'unknown', 'not-an-ip', ' 203.0.113.9', '203.0.113', '203.0.113.9.1', '203.0.113.256', '203.0.113.09',
+    '2001:db8::1::2', '2001:db8:::1', '2001:db8::12345', '1:2:3:4:5:6:7:8:9', '1:2:3:4:5:6:7', '2001:db8::g',
+    'fe80::1%eth0', '::ffff:203.0.113.256', '2001:db8::1/64', '[2001:db8::1]',
+  ])('puts a missing or malformed address (%j) in one shared key', (address) => {
+    expect(visitorKey(address)).toBe('pilot:unknown');
   });
 });
 
