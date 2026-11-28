@@ -16,7 +16,8 @@ namespace ScreenTrail.Tests.Windows.Update;
 
 /// <summary>
 /// ST-113 on Windows: the publisher read by WinVerifyTrust through an open handle, on files Windows
-/// really signs; the package write-locked while Windows Installer would run; msiexec by full path; and
+/// really signs; the package write-locked while the setup program would run; the setup program by its
+/// full path; an update reached through a junction refused; and
 /// the download folder's own permissions. No ScreenTrail build is signed yet, so the signed sample is the
 /// SDK's own dotnet.exe, which Microsoft signs with a timestamp the way ScreenTrail's release will be.
 /// </summary>
