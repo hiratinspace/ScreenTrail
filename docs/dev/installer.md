@@ -249,7 +249,8 @@ nobody signed never updates itself either.
   well-formed SHA-256 and a size up to 512 MB. Any failure is refused and logged (`Update refused:` and
   a fixed sentence; never the manifest's text).
 - The download's size and SHA-256. Then, just before the setup program starts, the same again through
-  a handle that stops the file being changed, renamed or deleted, plus its Authenticode signature, its
+  a handle that stops the file being changed, renamed or deleted (on the path Windows reports for that
+  handle, which must be the package's own on a local disk with no link on the way, review finding C-03), plus its Authenticode signature, its
   timestamp and its publisher, compared by identity (subject and Artifact Signing's validation EKU), not
   by leaf certificate. A build signed with a store certificate, which has no validation EKU, updates only
   to a package signed with the same key. So **moving from a store certificate to Artifact Signing, or

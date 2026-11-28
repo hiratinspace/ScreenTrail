@@ -264,6 +264,28 @@ public sealed partial class UpdateService : IDisposable
         }
     }
 
+    /// <summary>
+    /// For the installer, under the check's lock: prepares the update folder again, which refuses a folder
+    /// that has become a link (C-03). False when it could not be prepared; the reason is logged.
+    /// </summary>
+    internal bool PrepareFolder()
+    {
+        try
+        {
+            Folder.Prepare();
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            if (Logger is { } logger)
+            {
+                LogFolderRefused(logger, ex.GetType().Name);
+            }
+
+            return false;
+        }
+    }
+
     /// <summary>Installing, for the installer: the ready package is in the setup program's hands.</summary>
     internal void Installing() =>
         Set(new UpdateStatus(UpdateState.Installing, Status.AvailableVersion, $"Installing ScreenTrail {Status.AvailableVersion}."));
@@ -698,6 +720,9 @@ public sealed partial class UpdateService : IDisposable
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Update refused: {Reason}")]
     private static partial void LogRefused(ILogger logger, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Update not installed: the update folder could not be prepared ({Error})")]
+    private static partial void LogFolderRefused(ILogger logger, string error);
 
     /// <summary>
     /// The newest version each channel has shown this installation, so an older manifest replayed later is

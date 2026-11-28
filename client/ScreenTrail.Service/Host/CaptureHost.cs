@@ -435,7 +435,7 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
         // A tool refused its session while the hold was in force is decided again when it goes; the
         // coordinator is built further down.
         Action retryForeground = () => { };
-        var installer = new UpdateInstaller(updates, new PackageSignature(), new SetupLauncher(), runningPublisher, machine.HoldStartsAsync, () => retryForeground());
+        var installer = new UpdateInstaller(updates, new PackageSignature(), new SetupLauncher(), new WindowsPackagePlace(), runningPublisher, machine.HoldStartsAsync, () => retryForeground());
         var updateCommands = new UpdateCommands(updates, installer, UpdatePolicyNow, updatePreferences, SessionBusy, updates.CheckSoon);
 
         // ST-027, ST-080 AC3: the technician's microphone, built here rather than with the recorder below

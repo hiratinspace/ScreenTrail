@@ -165,7 +165,7 @@ public sealed class PackageSignatureTests : IDisposable
         AssertOwnersOnly(updatesFolder);
         var dotnet = Authenticode.Publisher(Dotnet);
         var launcher = new Probing(updatesFolder);
-        var installer = new UpdateInstaller(updates, new SamePublisher(dotnet), launcher, dotnet, _ => Task.FromResult<IDisposable?>(new Nothing()));
+        var installer = new UpdateInstaller(updates, new SamePublisher(dotnet), launcher, new WindowsPackagePlace(), dotnet, _ => Task.FromResult<IDisposable?>(new Nothing()));
 
         var answer = await installer.InstallAsync(TestContext.Current.CancellationToken);
         await installer.Finished;
@@ -198,7 +198,7 @@ public sealed class PackageSignatureTests : IDisposable
         Assert.Equal(UpdateState.Ready, (await updates.CheckAsync(TestContext.Current.CancellationToken)).State);
         var dotnet = Authenticode.Publisher(Dotnet);
         var launcher = new Counting();
-        var installer = new UpdateInstaller(updates, new SamePublisher(dotnet), launcher, dotnet, _ => Task.FromResult<IDisposable?>(new Nothing()));
+        var installer = new UpdateInstaller(updates, new SamePublisher(dotnet), launcher, new WindowsPackagePlace(), dotnet, _ => Task.FromResult<IDisposable?>(new Nothing()));
 
         var answer = await installer.InstallAsync(TestContext.Current.CancellationToken);
 

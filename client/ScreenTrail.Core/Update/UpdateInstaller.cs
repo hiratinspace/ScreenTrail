@@ -16,6 +16,22 @@ public interface IInstallerLauncher
     Task<int> RunAsync(string package, CancellationToken ct = default);
 }
 
+/// <summary>
+/// Where an open package really is, read from its handle (review finding C-03), so the setup program is
+/// started on the file that was checked and not on a path that a link could aim elsewhere afterwards.
+/// </summary>
+/// <param name="FinalPath">The path Windows reports for the open handle, which the setup program is started with.</param>
+/// <param name="ExpectedPath">The package's own path, in the same long form, links not followed.</param>
+/// <param name="LocalFixedVolume">Whether the file is on a local fixed disk, not a network share or a removable drive.</param>
+/// <param name="ThroughLink">Whether the file, or any folder from the volume's root down to it, is a link (a reparse point).</param>
+public sealed record PackagePlace(string FinalPath, string ExpectedPath, bool LocalFixedVolume, bool ThroughLink);
+
+/// <summary>Reads where an open package is. Null when Windows cannot say.</summary>
+public interface IPackagePlace
+{
+    PackagePlace? Read(string path, SafeFileHandle file);
+}
+
 /// <param name="Refusal">Why nothing was started, for the technician.</param>
 public sealed record InstallAnswer(bool Ok, string? Refusal);
 
@@ -46,6 +62,7 @@ public sealed class UpdateInstaller(
     UpdateService updates,
     IPackagePublisher publisher,
     IInstallerLauncher launcher,
+    IPackagePlace place,
     PublisherIdentity? running,
     Func<CancellationToken, Task<IDisposable?>> holdSessions,
     Action? sessionsReleased = null)
@@ -56,12 +73,17 @@ public sealed class UpdateInstaller(
 
     public const string CheckRunning = "A check for updates is running. Try again in a moment.";
 
+    public const string FolderRefused = "ScreenTrail's update folder could not be checked, so the update was not installed.";
+
+    public const string PlaceRefused = "The downloaded update is not where ScreenTrail saved it, or is reached through a link or a network folder, so it was not installed.";
+
     /// <summary>How long Install waits for a check in progress before it says so instead.</summary>
     private static readonly TimeSpan CheckWait = TimeSpan.FromSeconds(2);
 
     private readonly UpdateService _updates = updates ?? throw new ArgumentNullException(nameof(updates));
     private readonly IPackagePublisher _publisher = publisher ?? throw new ArgumentNullException(nameof(publisher));
     private readonly IInstallerLauncher _launcher = launcher ?? throw new ArgumentNullException(nameof(launcher));
+    private readonly IPackagePlace _place = place ?? throw new ArgumentNullException(nameof(place));
     private readonly Func<CancellationToken, Task<IDisposable?>> _holdSessions = holdSessions ?? throw new ArgumentNullException(nameof(holdSessions));
     private readonly PublisherIdentity? _running = running;
     private readonly Action _released = sessionsReleased ?? (() => { });
@@ -113,6 +135,13 @@ public sealed class UpdateInstaller(
                 return Refused(PublisherIdentity.Mismatch(null, null)!);
             }
 
+            // The folder is checked again (C-03): it was checked when the package downloaded, perhaps days
+            // ago, and a folder that has since become a link is refused before anything in it is opened.
+            if (!_updates.PrepareFolder())
+            {
+                return Refused(FolderRefused);
+            }
+
             hold = await _holdSessions(ct).ConfigureAwait(false);
             if (hold is null)
             {
@@ -130,6 +159,15 @@ public sealed class UpdateInstaller(
                 return Discarded(ready, "The downloaded update could not be opened to be checked, so it was not installed.");
             }
 
+            // Bound to the file, not the path (C-03): the path Windows reports for this handle must be the
+            // package's own, on a local fixed disk, with no link anywhere on the way, and it is that path
+            // the signature is read for and the setup program is started on.
+            if (_place.Read(ready.Path, package.SafeFileHandle) is not { LocalFixedVolume: true, ThroughLink: false } where
+                || !string.Equals(where.FinalPath, where.ExpectedPath, StringComparison.OrdinalIgnoreCase))
+            {
+                return await DiscardAsync(package, ready, PlaceRefused).ConfigureAwait(false);
+            }
+
             if (package.Length != ready.Manifest.Package.Size)
             {
                 return await DiscardAsync(package, ready, "The downloaded update changed size since it was downloaded, so it was not installed.").ConfigureAwait(false);
@@ -141,13 +179,13 @@ public sealed class UpdateInstaller(
                 return await DiscardAsync(package, ready, "The downloaded update changed since it was downloaded, so it was not installed.").ConfigureAwait(false);
             }
 
-            if (PublisherIdentity.Mismatch(_running, _publisher.Read(ready.Path, package.SafeFileHandle)) is { } stranger)
+            if (PublisherIdentity.Mismatch(_running, _publisher.Read(where.FinalPath, package.SafeFileHandle)) is { } stranger)
             {
                 return await DiscardAsync(package, ready, stranger).ConfigureAwait(false);
             }
 
             _updates.Installing();
-            Finished = AfterAsync(_launcher.RunAsync(ready.Path, CancellationToken.None), package, hold);
+            Finished = AfterAsync(_launcher.RunAsync(where.FinalPath, CancellationToken.None), package, hold);
             started = true;
             return new InstallAnswer(true, null);
         }

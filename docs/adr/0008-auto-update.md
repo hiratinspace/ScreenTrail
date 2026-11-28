@@ -31,7 +31,7 @@ Settings. Five facts shape it:
 | New privileged code | None | None | An elevated updater, run on a trigger | A service running all day |
 | Needs an administrator at the moment | Yes, at the UAC prompt (or the MSP pushes instead) | No | No | No |
 | Unattended fleet update | No; that is B | Yes | Yes | Yes |
-| What an attacker with the technician's rights gains | Nothing new: they cannot write Program Files, and the package is re-verified through a write-locked handle immediately before it is started | Nothing | A path from user-writable state to SYSTEM if any check is wrong | The same, all day, plus whatever the service listens on |
+| What an attacker with the technician's rights gains | Nothing new: they cannot write Program Files, and the package is re-verified through a write-locked handle immediately before it is started, on the path Windows reports for that handle, with no link on the way (C-03) | Nothing | A path from user-writable state to SYSTEM if any check is wrong | The same, all day, plus whatever the service listens on |
 | Fits "never during a session" | Yes: the service holds starts and Install is refused while recording | Up to the MSP's schedule (ADR-0007: upgrades end running copies) | Needs a session check across processes | Needs a session check across processes |
 
 **Chosen: A, with B always available.** The service downloads and verifies in the background; Settings
@@ -154,10 +154,17 @@ in the Privacy document, which is saved whole.
   (both are decisions for the owner, below). Install's checks take the update check's own lock, so a
   check that finds a new release cannot replace the package being verified, and a refusal deletes only
   the package that was checked.
-- **Re-verified immediately before it is launched:** the package is opened for reading with sharing that
+- **Re-verified immediately before it is launched:** the update folder is prepared again (a folder that
+  has become a link is refused), then the package is opened for reading with sharing that
   denies writing, renaming and deleting (the Windows suite shows the file, and its folder, cannot be
-  changed while the handle is open); its size and SHA-256 are read through that handle and compared with
-  the verified manifest; `WinVerifyTrust` checks its Authenticode signature through the same handle; and
+  changed while the handle is open). The handle does not stop a link above the folder from being
+  re-pointed, so the install is bound to the file, not the path (review finding C-03): the path Windows
+  reports for the open handle (`GetFinalPathNameByHandle`) must be the package's own path in long form,
+  on a local fixed disk, with no reparse point on the file or any folder from the volume's root down,
+  or the package is refused and deleted; it is that path the signature is read for and the setup program
+  is started on; its size and SHA-256 are read through that handle and compared with
+  the verified manifest; `WinVerifyTrust` checks its Authenticode signature, given the same handle (whether its signature
+  provider reads through the handle or opens the path again is a manual check, MC-b3); and
   its publisher must be the running service's, **by identity, not by leaf thumbprint**: the signing
   certificate's subject, plus Artifact Signing's identity-validation EKU (`1.3.6.1.4.1.311.97.*`) when
   the running build carries one, or the same public key when it carries none (a certificate from the

@@ -171,7 +171,7 @@ public sealed class UpdateReviewTests : IDisposable
         _ = await updates.CheckAsync(TestContext.Current.CancellationToken);
         using var publisher = new BlockingPublisher();
         publisher.Release(Identity("CN=Ours"));
-        var installer = new UpdateInstaller(updates, publisher, new NeverLauncher(), Identity("CN=Ours"), _ => Task.FromResult<IDisposable?>(new NoHold()));
+        var installer = new UpdateInstaller(updates, publisher, new NeverLauncher(), new SamePlace(), Identity("CN=Ours"), _ => Task.FromResult<IDisposable?>(new NoHold()));
         using var running = await updates.ExclusiveAsync(TestContext.Current.CancellationToken);
 
         var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -243,7 +243,7 @@ public sealed class UpdateReviewTests : IDisposable
         var updates = Service(feed);
         Assert.Equal(UpdateState.Ready, (await updates.CheckAsync(TestContext.Current.CancellationToken)).State);
         using var publisher = new BlockingPublisher();
-        var installer = new UpdateInstaller(updates, publisher, new NeverLauncher(), Identity("CN=Ours"), _ => Task.FromResult<IDisposable?>(new NoHold()));
+        var installer = new UpdateInstaller(updates, publisher, new NeverLauncher(), new SamePlace(), Identity("CN=Ours"), _ => Task.FromResult<IDisposable?>(new NoHold()));
 
         var installing = Task.Run(() => installer.InstallAsync(TestContext.Current.CancellationToken), TestContext.Current.CancellationToken);
         Assert.True(publisher.Entered.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
@@ -271,7 +271,7 @@ public sealed class UpdateReviewTests : IDisposable
         var launcher = new ExitingLauncher(1602);
         using var publisher = new BlockingPublisher();
         publisher.Release(Identity("CN=Ours"));
-        var installer = new UpdateInstaller(updates, publisher, launcher, Identity("CN=Ours"), _ => Task.FromResult<IDisposable?>(new NoHold()), () => released++);
+        var installer = new UpdateInstaller(updates, publisher, launcher, new SamePlace(), Identity("CN=Ours"), _ => Task.FromResult<IDisposable?>(new NoHold()), () => released++);
 
         Assert.True((await installer.InstallAsync(TestContext.Current.CancellationToken)).Ok);
         await installer.Finished;
@@ -494,6 +494,12 @@ public sealed class UpdateReviewTests : IDisposable
             _go.Dispose();
             Entered.Dispose();
         }
+    }
+
+    /// <summary>The open package is exactly where it was saved, on a local disk.</summary>
+    private sealed class SamePlace : IPackagePlace
+    {
+        public PackagePlace? Read(string path, SafeFileHandle file) => new(path, path, LocalFixedVolume: true, ThroughLink: false);
     }
 
     private sealed class NeverLauncher : IInstallerLauncher
