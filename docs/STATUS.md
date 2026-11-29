@@ -74,8 +74,7 @@ not to the demo PSA, and not to ConnectWise or Hudu, which have still never been
   it.
 - **Dependency updates are set up for every manifest the product is built from** (#401, then #416).
   Dependabot runs weekly over the site and its deploy tooling, the web admin, the shared schema, the
-  client and backend packages, the two images and the compose file; minor and patch updates are grouped
-  per folder and a major update comes on its own. It does not update the workflows.
+  client and backend packages, the two images and the compose file; minor and patch updates are grouped per folder and a major update comes on its own, except for the site, whose group takes every update. It does not update the workflows.
   `scripts/ci/check_dependabot.py` holds the list. Merged: the site group (#372, 2026-11-25) and, on
   2026-11-29, the web proxy's image (#402), the backend image (#404), the web group (#408) and the
   backend packages (#411). #416 made the site and its deploy tooling one entry, so Wrangler moves in
@@ -152,8 +151,7 @@ stop during one lets go only when the pass ends (about 4.7 s on one thread; `doc
 
 **Pull `main` before the next run on the laptop.** The pipe contract is version 19 (v10 for "Not
 confirmed", v11 for the rail's rows, v12 for the diagnostics' backend note, v13 for the tray's Start capture, v14 for the coverage banner, v15 for the panel's live CPU and capture level, v16 for the reason a draft failed, v17 for confirmed settings saves, v18 for the pill's checked report, v19 for a store that will not open), and the service and the UI
-must match it exactly (`docs/ipc-contract.md`). The demo scripts are unaffected by #326's machine-wide backend address: they run a
-development build from the clone, which still reads `SCREENTRAIL_BACKEND`.
+must match it exactly (`docs/ipc-contract.md`). The demo scripts run a development build from the clone, which reads `SCREENTRAIL_BACKEND`, except on a machine that has a machine-wide `BackendUrl`: there it reads that address unless an administrator set `AllowDevelopmentOverrides` (#401, `docs/dev/installer.md`).
 
 **What landed from 2026-11-10 to 2026-11-17** (the snapshot before that):
 
@@ -295,7 +293,7 @@ deployment #403 and #405. Four are major updates that came on their own: Postgre
 closed without merging.
 
 **`main` is green** at `0dd842c2` (CI run 46270303184; #419 changed documents only, so most jobs were
-skipped). The last run that ran every suite is 46214461177, on `e3b4f932` (#401): every job passed, and
+skipped). The last run that ran every suite is 46214461177, on `e3b4f932` (#401): every job that ran passed, and
 §2's figures are read from it.
 
 **The laptop runner** gave green hardware evidence for #401 (`hardware-checks` runs 46208498233 and
@@ -482,7 +480,7 @@ Phases A and B of the ordered plan (backlog Part C) are complete apart from what
   the last four characters before).
 - **An installed build learns its backend from the machine** (#326, #330): only from
   `HKLM\SOFTWARE\ScreenTrail\BackendUrl`, written by `BACKENDURL` on the setup program's or the MSI's
-  command line and kept across upgrades. A development build still reads `SCREENTRAIL_BACKEND` first.
+  command line and kept across upgrades. A development build reads `SCREENTRAIL_BACKEND` first only on a machine with no machine-wide address, or where an administrator set `AllowDevelopmentOverrides` (#401).
   Without an address the device card, activation and diagnostics say the ScreenTrail owner sets it
   (every technician-facing message names "your ScreenTrail owner" since #348).
 - **Device activation** takes a twenty-character invite code only and claims the invite and the seat
@@ -775,14 +773,13 @@ chose it says so.
   line says the queue was full, so a bundle's purged frames cannot be told apart by cause from the log.
 - **Whispering is not transcribed** (#369): the voicing check needs a pitch, and quiet speakers lose a
   few more words (`research/eval/voice_gate/RESULTS.md`).
-- **One hosted timing check sits on its ceiling**: the busy-desktop wakeup test read 10.5 against 10 on
-  one hosted run (§1).
+- **One hosted timing check sits on its ceiling**: the busy-desktop wakeup test (`ServiceCostTests.WithNoSessionABusyDesktopDoesNotWakeTheService`) read 10.5 against 10 on one hosted run.
 
 ## 7. Next steps
 
 | When | What | Who |
 |---|---|---|
-| **Now** | **The laptop check on `main`** (§5): a silent, a busy and a narrated session with #365 to #369 together. Then the timing check's margin if the rerun fails again, and a log line for frames the queue refuses | Owner runs it; agent reads the report and fixes what it shows |
+| **Now** | **The laptop check on `main`** (§5): a silent, a busy and a narrated session with #365 to #369 together. Then the timing check's margin if it fails again, and a log line for frames the queue refuses | Owner runs it; agent reads the report and fixes what it shows |
 | Then | **Redaction recall** (ST-042): 92.5% through a scaled, lossy viewer on synthetic pages since #374, against a 98% target. The drafts #417 and #423 work on a card number OCR misread; the gate itself waits for ST-030's captures | Agent |
 | Then | **The laptop looks for the design review tickets** (ST-126 to ST-144), from each ticket's Status line | Owner, with the agent's lists |
 | Alongside | The owner's review of the coverage banner (spec v0.7.3) and the other "Awaiting owner review" rows; the manual Narrator pass; ST-027's own narration | Owner, with the agent |
