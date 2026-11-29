@@ -5,9 +5,11 @@ a password typed during it is kept out, Claude (or Gemini, if you choose it) dra
 you review it. Two commands
 start it and one stops it. Each of them says in plain words what is wrong when something is missing.
 
-**Read this first.** As of 2026-10-28 the whole loop has run end to end only unattended, on a Windows
-VM, with the scripted test provider in place of a model (`docs/dev/e2e.md`). It has never run with a
-person at the laptop, a real model drafting, or Remote Desktop starting the session. So do a full
+**Read this first.** On 2026-11-13 the demo ran on the laptop with a person at it: AnyDesk coming to
+the front started a session by itself, Claude drafted the note, and it was read in Review
+(`docs/STATUS.md`, §1). That run was started by AnyDesk, not Remote Desktop, and Publish was not part of
+it. The whole loop through to the note on the Demo PSA's ticket has run only unattended, on a Windows
+VM, with the scripted test provider in place of a model (`docs/dev/e2e.md`). So do a full
 rehearsal on the laptop before the real demo, and write down anything that looks wrong (the checklist at
 the end says what to look for).
 
@@ -407,10 +409,12 @@ machine also has `AllowDevelopmentOverrides` set (`docs/dev/installer.md`).
 
 ---
 
-## Rehearsal checklist (the first real run)
+## Rehearsal checklist
 
-Do the whole story once, then write down what happened. These are the things never yet seen on a real
-machine:
+Do the whole story once, then write down what happened. When this list was written none of it had been
+seen on a real machine. The run of 2026-11-13 showed some of it once (the pill appearing by itself, with
+AnyDesk in front; "Draft ready" arriving; a note that described the session). Check every line again;
+Publish (step 13) was not part of that run.
 
 - [ ] `setup.cmd` ran to "Setup is complete", and running it a second time changed nothing.
 - [ ] `start.cmd` reached READY. How long did the first start take? A second start?
