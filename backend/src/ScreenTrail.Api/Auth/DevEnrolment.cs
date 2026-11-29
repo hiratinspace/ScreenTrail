@@ -32,6 +32,8 @@ public static class DevEnrolment
 
     private const string TenantName = "Development";
 
+    private const string UserEmail = "developer@localhost";
+
     /// <summary>
     /// Finds or creates the development tenant, user and device, and returns a token for them.
     ///
@@ -57,8 +59,13 @@ public static class DevEnrolment
                 + "Development. Devices are enrolled by signing in (ST-010).");
         }
 
+        // The device this utility made: its name, its tenant and its technician, and no invite. A device a
+        // technician activated carries the invite that made it, whatever its tenant, technician or PC are
+        // called, so a device of a real tenant is never the one a token is printed for (D-07).
         var device = await db.Devices
-            .Where(d => d.Name == DeviceName && d.RevokedAt == null)
+            .Where(d => d.Name == DeviceName && d.RevokedAt == null && d.User!.Email == UserEmail)
+            .Where(d => db.Tenants.Any(t => t.Id == d.TenantId && t.Name == TenantName))
+            .Where(d => !db.Invites.Any(i => i.DeviceId == d.Id))
             .OrderBy(d => d.ActivatedAt)
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
@@ -71,7 +78,7 @@ public static class DevEnrolment
             {
                 Id = Guid.NewGuid(),
                 TenantId = tenant.Id,
-                Email = "developer@localhost",
+                Email = UserEmail,
                 DisplayName = "Developer",
                 CreatedAt = now,
             };

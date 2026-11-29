@@ -1,9 +1,11 @@
 # Security headers for every static page and file (docs/dev/site.md, "Headers"). The Worker sends the
 # same set on its own answers (worker/index.ts). tests/headers.test.ts holds the two together and
 # scripts/check-dist.mjs proves the built pages need nothing this policy does not allow.
+# Strict-Transport-Security is the Worker's HSTS value, without preload until the owner adds it
+# (docs/dev/site.md, First deploy, step 7).
 /*
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; upgrade-insecure-requests; require-trusted-types-for 'script'; trusted-types 'none'
-  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
+  Strict-Transport-Security: max-age=63072000; includeSubDomains
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()

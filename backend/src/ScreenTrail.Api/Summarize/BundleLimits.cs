@@ -88,14 +88,26 @@ public static partial class BundleLimits
             return "A session id is required.";
         }
 
+        // JSON null binds as null, so a list left null, or a null inside it, is refused in words like the
+        // frames and transcript below, not thrown on.
+        if (bundle.StyleHints is null)
+        {
+            return "The style hints must be a list, even when empty.";
+        }
+
         if (bundle.StyleHints.Count > StyleHints.Max)
         {
             return $"At most {StyleHints.Max} style hints.";
         }
 
+        if (bundle.StyleHints.Any(id => id is null))
+        {
+            return "A style hint may not be null.";
+        }
+
         if (bundle.StyleHints.FirstOrDefault(id => !StyleHints.IsKnown(id)) is { } unknown)
         {
-            return $"\"{unknown}\" is not a style hint this backend knows.";
+            return $"\"{DraftValidator.Echoed(unknown)}\" is not a style hint this backend knows.";
         }
 
         if (bundle.SessionId.Length > MaxSessionIdLength)
@@ -262,6 +274,12 @@ public static partial class BundleLimits
     /// the image goes on to the provider as the text it arrived as.
     /// </summary>
     private static bool IsBase64(string value) => Base64.IsValid(value);
+
+    /// <summary>
+    /// Whether a session id passes the rule <see cref="Check"/> holds a bundle's to: 1 to
+    /// <see cref="MaxSessionIdLength"/> characters of <see cref="Identifier"/>. The metrics route uses it too (D-05).
+    /// </summary>
+    public static bool IsSessionId(string? sessionId) => sessionId is not null && Identifier().IsMatch(sessionId);
 
     /// <summary>
     /// Letters, digits and the punctuation an opaque id uses. No spaces, no separators, nothing that

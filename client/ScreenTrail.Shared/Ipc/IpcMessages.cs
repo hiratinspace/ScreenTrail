@@ -21,6 +21,7 @@ namespace ScreenTrail.Shared.Ipc;
 [JsonDerivedType(typeof(ListSessionsCommand), "list_sessions")]
 [JsonDerivedType(typeof(GetCoverageCommand), "get_coverage")]
 [JsonDerivedType(typeof(EraseAllLocalDataCommand), "erase_all_local_data")]
+[JsonDerivedType(typeof(RetryStoreCommand), "retry_store")]
 [JsonDerivedType(typeof(RequestConfirmationCommand), "request_confirmation")]
 [JsonDerivedType(typeof(IndicatorShowingCommand), "indicator_showing")]
 [JsonDerivedType(typeof(GetSessionCommand), "get_session")]
@@ -145,9 +146,11 @@ public sealed record DiscardSessionsCommand : IpcCommand
 /// painting without closing: the socket stays open and the pill goes stale. The service expires a
 /// report it has not heard repeated.
 ///
-/// The rectangle is the pill's own, in virtual-screen coordinates. It is there so the claim is a
-/// specific one a person could check against a screenshot rather than a bare assertion, and because the
-/// UI has to compute it anyway to know whether the pill is on a screen at all.
+/// The rectangle is the pill window's own as Windows has it, in device pixels on the virtual screen
+/// (contract v18). The service checks it: a pill is believed only where the process the connection was
+/// verified as has a visible window at that rectangle, and only from the connection reporting the
+/// indicator (security review B-03). A report it does not believe is answered with <c>ok</c> false and
+/// does not count.
 ///
 /// A zero width and height means the technician chose tray-only between sessions; the pill returns as a
 /// session starts. Once a session runs a zero-size report does not count, and the indicator guard
@@ -226,6 +229,13 @@ public sealed record EraseAllLocalDataCommand : IpcCommand
 }
 
 /// <summary>
+/// Asks a service whose store would not open to try again (contract v19). Accepted only in the
+/// <see cref="CaptureStates.StoreUnavailable"/> state: a key that would not open can come back, when the
+/// password Windows protected it with is restored. Anywhere else it is refused.
+/// </summary>
+public sealed record RetryStoreCommand : IpcCommand;
+
+/// <summary>
 /// Asks for a token to confirm something irreversible with (ST-085). Answered by a
 /// <see cref="ConfirmationIssued"/>.
 ///
@@ -234,7 +244,11 @@ public sealed record EraseAllLocalDataCommand : IpcCommand
 /// </summary>
 public sealed record RequestConfirmationCommand : IpcCommand
 {
-    /// <summary><c>discard_session</c>, <c>discard_sessions</c> or <c>erase_everything</c>. A token is good for one of them.</summary>
+    /// <summary>
+    /// <c>discard_session</c>, <c>discard_sessions</c> or <c>erase_everything</c>; or, since contract v17,
+    /// <c>change_settings</c> and <c>change_capture_settings</c>, whose token a settings save carries (DEC-06).
+    /// A token is good for one of them.
+    /// </summary>
     [JsonPropertyName("action")]
     public required string Action { get; init; }
 
@@ -426,7 +440,7 @@ public sealed record SaveDraftCommand : IpcCommand
 /// <summary>What the tenant has connected. Answered by an <see cref="IntegrationsListed"/>.</summary>
 public sealed record GetIntegrationsCommand : IpcCommand;
 
-/// <param name="Secret">The last four characters behind bullets, as the backend shows them. Never more.</param>
+/// <param name="Secret">As the backend sends it: empty, since the backend returns no part of a credential (security review E-14). Not shown.</param>
 public sealed record IntegrationInfo(
     [property: JsonPropertyName("provider")] string Provider,
     [property: JsonPropertyName("site_url")] string SiteUrl,
@@ -613,6 +627,14 @@ public sealed record SettingsReported : IpcEvent
     /// <summary>Retention in days as it is in force: the admin's under a policy (up to 365), otherwise the technician's own.</summary>
     [JsonPropertyName("effective_retention_days")]
     public required int EffectiveRetentionDays { get; init; }
+
+    /// <summary>
+    /// An installed build (contract v17, DEC-06): the four built-in rules (social security numbers, cards,
+    /// API keys, passwords) stay on until the tenant's policy can set a floor, and a save that switches one
+    /// off is refused. <see cref="Settings"/> stays the technician's own, as for the other locks.
+    /// </summary>
+    [JsonPropertyName("built_in_rules_locked")]
+    public bool BuiltInRulesLocked { get; init; }
 }
 
 /// <summary>The whole document, every time. Refused with the first problem as a failed <c>result</c>.</summary>
@@ -620,6 +642,15 @@ public sealed record SetSettingsCommand : IpcCommand
 {
     [JsonPropertyName("settings")]
     public required ScreenTrail.Shared.Settings.ClientSettings Settings { get; init; }
+
+    /// <summary>
+    /// A token from <c>request_confirmation</c> with the action <c>change_settings</c>, issued moments ago on
+    /// this connection (contract v17). Without it the service refuses a save that changes a redaction switch
+    /// or takes a custom pattern, an excluded app or local-only away (DEC-06).
+    /// </summary>
+    [JsonPropertyName("confirmation")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Confirmation { get; init; }
 }
 
 /// <summary>
@@ -685,6 +716,14 @@ public sealed record SetCaptureSettingsCommand : IpcCommand
 {
     [JsonPropertyName("settings")]
     public required ScreenTrail.Shared.Settings.CaptureSettings Settings { get; init; }
+
+    /// <summary>
+    /// A token from <c>request_confirmation</c> with the action <c>change_capture_settings</c>, issued moments
+    /// ago on this connection (contract v17). Without it the service refuses a save that turns all windows on (INV-5).
+    /// </summary>
+    [JsonPropertyName("confirmation")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Confirmation { get; init; }
 }
 
 /// <param name="Id">Windows' endpoint id, the value <c>microphone_id</c> keeps.</param>
@@ -801,13 +840,13 @@ public sealed record MapCompanyCommand : IpcCommand
 // ---- Settings → Integrations (ST-082; 2026-09-25) --------------------------------------------------------
 //
 // The Settings screen manages the tenant's credentials through the service, which asks the backend's
-// vault. A secret crosses this pipe once, on its way in, and is never read back: the list carries its
-// last four characters and nothing more.
+// vault. A secret crosses this pipe once, on its way in, and is never read back: the list carries no part
+// of it (security review E-14).
 
 /// <summary>The integrations with everything the card shows. Answered by an <see cref="IntegrationDetailsListed"/>.</summary>
 public sealed record ListIntegrationsCommand : IpcCommand;
 
-/// <param name="Secret">The last four characters behind bullets. Never more.</param>
+/// <param name="Secret">As the backend sends it: empty, since the backend returns no part of a credential (security review E-14). The UI does not read it.</param>
 public sealed record IntegrationDetailRow(
     [property: JsonPropertyName("provider")] string Provider,
     [property: JsonPropertyName("site_url")] string SiteUrl,
@@ -1002,6 +1041,13 @@ public static class RejectReasons
     public const string BadToken = "bad_token";
     public const string ContractMismatch = "contract_mismatch";
     public const string Protocol = "protocol";
+
+    /// <summary>
+    /// The handshake ran out of time after the token matched: the service could not verify the client in
+    /// time (security review B-08). Also the audit reason for a peer that said nothing in time, which is
+    /// sent nothing.
+    /// </summary>
+    public const string Slow = "slow";
 }
 
 /// <summary>What every open UI shows. ST-020 owns the transitions and extends this.</summary>
@@ -1135,6 +1181,26 @@ public static class CaptureStates
     /// Nothing is being captured; the session is named, and can still be discarded.
     /// </summary>
     public const string DraftPending = "draft_pending";
+
+    /// <summary>
+    /// The service is running and its store would not open (contract v19). Nothing is captured and nothing
+    /// is read; <c>reason</c> says why, from <see cref="StoreUnavailableReasons"/>. The service accepts only
+    /// <c>retry_store</c> and "Delete everything" with its typed confirmation.
+    /// </summary>
+    public const string StoreUnavailable = "store_unavailable";
+}
+
+/// <summary>Why the store would not open, in the <c>reason</c> of a <see cref="CaptureStates.StoreUnavailable"/> snapshot (v19).</summary>
+public static class StoreUnavailableReasons
+{
+    /// <summary>
+    /// Windows would not unprotect the key file: the account's password was reset, or the profile came from
+    /// another PC. It can come back when the password does.
+    /// </summary>
+    public const string KeyRefused = "key_refused";
+
+    /// <summary>The key was read and the store would not open with it.</summary>
+    public const string StoreRefused = "store_refused";
 }
 
 /// <summary>

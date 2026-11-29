@@ -242,6 +242,171 @@ public sealed class IpcServerTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task TheHandlerIsToldWhenAConnectionEndsWithTheIdItsCommandsCarried()
+    {
+        // Security review A-09: the indicator a connection reported is withdrawn when it closes, which
+        // needs the server to say so, with the same id the reports were filed under.
+        await StartServerAsync();
+        var ui = await ConnectAsync();
+        Assert.True((await ui.SendAsync(id => new PauseCommand { RequestId = id })).Ok);
+        var caller = Assert.Single(_controller.Calls).Caller;
+        Assert.Empty(_controller.ClosedConnections);
+
+        await ui.DisposeAsync();
+        await WaitUntilAsync(() => _controller.ClosedConnections.Count == 1);
+
+        Assert.Equal(caller, Assert.Single(_controller.ClosedConnections));
+    }
+
+    [Fact]
+    public async Task ARejectedConnectionIsNotReportedAsClosed()
+    {
+        // Only a connection the handler was told of is one it is told has ended.
+        await StartServerAsync();
+
+        var reply = await RawHandshakeAsync(new HelloCommand { RequestId = 1, ContractVersion = IpcContract.Version, Token = IpcToken.Encode(new byte[32]), ClientName = "stranger" });
+        await WaitUntilAsync(() => _audit.Types.Any(type => type.StartsWith("ipc_rejected_", StringComparison.Ordinal)));
+
+        Assert.IsType<Rejected>(reply);
+        Assert.Empty(_controller.ClosedConnections);
+    }
+
+    [Fact]
+    public async Task AServiceThatCannotClaimThePipeLeavesTheTokenFileAlone()
+    {
+        // Security review B-07: a second copy of the service (the same account signed in to a second
+        // Windows session) wrote its token over the running one's and only then found the name held, so
+        // every UI from then on offered the running service a token it had never issued.
+        var file = Path.Combine(Path.GetTempPath(), $"st-token-{Guid.NewGuid():N}");
+        var running = IpcToken.Generate();
+        IpcTokenFile.Write(file, running);
+        var before = await File.ReadAllBytesAsync(file, TestContext.Current.CancellationToken);
+        var calls = 0;
+        try
+        {
+            _server = new IpcServer(() => { Interlocked.Increment(ref calls); throw new PipeNameHeldException(); }, _token, new FakeVerifier(null), _controller, _audit, "0.0.1-test")
+            {
+                FactoryRetry = TimeSpan.FromMilliseconds(10),
+                Claimed = token => IpcTokenFile.Write(file, token),
+            };
+            _server.Start();
+            await WaitUntilAsync(() => Volatile.Read(ref calls) >= 5);
+
+            Assert.Equal(before, await File.ReadAllBytesAsync(file, TestContext.Current.CancellationToken));
+            Assert.Equal(running, IpcTokenFile.Read(file));
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Fact]
+    public async Task TheTokenIsWrittenOnceTheNameIsClaimedAndBeforeAnyoneIsServed()
+    {
+        var file = Path.Combine(Path.GetTempPath(), $"st-token-{Guid.NewGuid():N}");
+        var calls = 0;
+        var real = IpcServer.DefaultPipeFactory(_pipeName);
+        var writes = 0;
+        try
+        {
+            _server = new IpcServer(() => ++calls <= 3 ? throw new PipeNameHeldException() : real(), _token, new FakeVerifier(null), _controller, _audit, "0.0.1-test")
+            {
+                FactoryRetry = TimeSpan.FromMilliseconds(10),
+                Claimed = token =>
+                {
+                    Interlocked.Increment(ref writes);
+                    IpcTokenFile.Write(file, token);
+                },
+            };
+            _server.Start();
+
+            // The UI's way: wait for the file, read it, connect with what it says.
+            await WaitUntilAsync(() => File.Exists(file));
+            await using var ui = await IpcClient.ConnectAsync(_pipeName, IpcTokenFile.Read(file), "test-ui", serverVerifier: null, "0.0.1", Patient);
+            await using var second = await IpcClient.ConnectAsync(_pipeName, IpcTokenFile.Read(file), "test-ui-2", serverVerifier: null, "0.0.1", Patient);
+
+            Assert.True(ui.IsConnected);
+            Assert.True(second.IsConnected);
+            Assert.Equal(_token, IpcTokenFile.Read(file));
+            Assert.Equal(1, Volatile.Read(ref writes));
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Fact]
+    public void TheHostWritesTheTokenOnlyOnceThePipeIsClaimed()
+    {
+        // The host side of B-07: the one write of the token file is the server's Claimed callback, not a
+        // line before the server is made.
+        var host = File.ReadAllText(Path.Combine(Repository(), "client", "ScreenTrail.Service", "Host", "CaptureHost.cs"));
+
+        var write = Assert.Single(System.Text.RegularExpressions.Regex.Matches(host, @"IpcTokenFile\.Write\(").Cast<System.Text.RegularExpressions.Match>());
+        var claimed = host.IndexOf("Claimed = ", StringComparison.Ordinal);
+        Assert.True(claimed >= 0, "the host sets no Claimed callback");
+        Assert.True(write.Index > claimed && write.Index - claimed < 200, "the token file is written outside the Claimed callback");
+    }
+
+    [Fact]
+    public async Task ANameHeldByAnotherPipeIsSaidOnceAfterAFewTries()
+    {
+        // Security review B-06: another account can hold the capture pipe's name, and the service only
+        // logged it while nothing was captured. Past a few refusals in a row the server says so, once, for
+        // the host to put where somebody will see it; and it goes on trying, and serves once it is free.
+        var calls = 0;
+        var notices = 0;
+        var held = IpcServer.NameHeldNoticeAfter + 3;
+        var real = IpcServer.DefaultPipeFactory(_pipeName);
+        _server = new IpcServer(() => ++calls <= held ? throw new PipeNameHeldException() : real(), _token, new FakeVerifier(null), _controller, _audit, "0.0.1-test")
+        {
+            FactoryRetry = TimeSpan.FromMilliseconds(20),
+        };
+        _server.NameHeld += () => Interlocked.Increment(ref notices);
+        _server.Start();
+
+        await using var ui = await IpcClient.ConnectAsync(_pipeName, _token, "test-ui", serverVerifier: null, "0.0.1", Patient);
+
+        Assert.True(ui.IsConnected);
+        Assert.True(calls > held, $"the factory was called {calls} time(s)");
+        Assert.Equal(1, Volatile.Read(ref notices));
+    }
+
+    [Fact]
+    public async Task AFewRefusalsOrOtherPipeFailuresSayNothing()
+    {
+        // A name held for a moment (the service's own previous run, a UI letting go) and handle pressure
+        // are not another account holding the name.
+        var calls = 0;
+        var notices = 0;
+        var real = IpcServer.DefaultPipeFactory(_pipeName);
+        _server = new IpcServer(
+            () => ++calls switch
+            {
+                <= 4 => throw new PipeNameHeldException(),
+                <= 10 => throw new IOException("out of handles"),
+                _ => real(),
+            },
+            _token,
+            new FakeVerifier(null),
+            _controller,
+            _audit,
+            "0.0.1-test")
+        {
+            FactoryRetry = TimeSpan.FromMilliseconds(20),
+        };
+        _server.NameHeld += () => Interlocked.Increment(ref notices);
+        _server.Start();
+
+        await using var ui = await IpcClient.ConnectAsync(_pipeName, _token, "test-ui", serverVerifier: null, "0.0.1", Patient);
+
+        Assert.True(ui.IsConnected);
+        Assert.Equal(0, Volatile.Read(ref notices));
+    }
+
+    [Fact]
     public async Task AClientThatStopsReadingDoesNotHoldUpTheOthers()
     {
         // T-72. A broadcast goes to every client at once, each with its own deadline. One at a time, a
@@ -546,6 +711,67 @@ public sealed class IpcServerTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task AStateChangedHandlerThatThrowsEndsTheConnectionAndSaysSo()
+    {
+        // Security review B-10: a StateChanged subscriber throwing anything but the four expected types
+        // ended the UI's read loop without marking the connection closed. Disconnected was never raised, so
+        // nothing reconnected; requests waited for ever; and the service's next write to the unread pipe
+        // blocked, so the pill stopped being reported and capture was suppressed.
+        _controller.Holds = typeof(GetIntegrationsCommand);
+        await StartServerAsync();
+        var ui = await ConnectAsync();
+        var ct = TestContext.Current.CancellationToken;
+        var disconnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ui.Disconnected += () => disconnected.TrySetResult();
+        ui.StateChanged += _ => throw new InvalidOperationException("a window's handler failed");
+
+        var pending = ui.RequestAsync<IntegrationsListed>(id => new GetIntegrationsCommand { RequestId = id }, ct);
+        await _controller.Holding.Task.WaitAsync(Soon, ct);
+        await _server!.BroadcastAsync(new StateChanged { State = Recording("s1") }, ct);
+
+        await disconnected.Task.WaitAsync(Soon, ct);
+        await Assert.ThrowsAsync<IOException>(() => pending.WaitAsync(Soon, ct));
+        Assert.False(ui.IsConnected);
+
+        // Closed from our side as well, so the service is not left writing to a pipe nobody reads (once
+        // the held command is let go, the service's serve loop for it ends), and disposing it afterwards
+        // does not throw the handler's fault back.
+        _controller.Release.TrySetResult();
+        await WaitUntilAsync(() => _server.ConnectedClients == 0);
+        await ui.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task AConnectionWhoseStateHandlerThrewIsReplacedByANewOne()
+    {
+        // The rest of B-10: the window reconnects on its own.
+        await StartServerAsync();
+        var ct = TestContext.Current.CancellationToken;
+        var shell = new ScreenTrail.Core.Shell.ShellState();
+        var opened = 0;
+        await using var connection = new ScreenTrail.Core.Shell.CaptureConnection(
+            shell,
+            async open =>
+            {
+                var client = await ConnectAsync();
+                if (Interlocked.Increment(ref opened) == 1)
+                {
+                    client.StateChanged += _ => throw new InvalidOperationException("a window's handler failed");
+                }
+
+                return client;
+            },
+            retryAfter: _ => TimeSpan.FromMilliseconds(20));
+        await connection.StartAsync(ct);
+        await WaitUntilAsync(() => _server!.ConnectedClients == 1);
+
+        await _server!.BroadcastAsync(new StateChanged { State = Recording("s1") }, ct);
+
+        await WaitUntilAsync(() => Volatile.Read(ref opened) == 2 && _server.ConnectedClients == 1);
+        Assert.Equal(ScreenTrail.Core.Shell.ServiceConnection.Connected, shell.Snapshot.Connection);
+    }
+
+    [Fact]
     public async Task AnAnswerTooLargeForThePipeIsRefusedAndTheConnectionStaysUp()
     {
         // 2026-10-12 review, E-2. Writing a reply over the frame limit threw out of the serve loop and the
@@ -712,7 +938,49 @@ public sealed class IpcServerTests : IAsyncDisposable
 
         var reply = await RawHandshakeAsync(new HelloCommand { RequestId = 1, ContractVersion = 15, Token = IpcToken.Encode(_token), ClientName = "v15-ui" });
 
-        Assert.Equal(16, IpcContract.Version);
+        Assert.True(IpcContract.Version >= 16);
+        Assert.Equal(RejectReasons.ContractMismatch, Assert.IsType<Rejected>(reply).Reason);
+    }
+
+    [Fact]
+    public async Task AVersionSixteenUiIsTurnedAwayByAVersionSeventeenService()
+    {
+        // Contract v17 (security review A-03, DEC-06): set_settings and set_capture_settings carry a
+        // confirmation token and the settings reply says whether the built-in rules are locked. A v16 peer
+        // would refuse or fail on the new members, so it is refused at the handshake.
+        await StartServerAsync();
+
+        var reply = await RawHandshakeAsync(new HelloCommand { RequestId = 1, ContractVersion = 16, Token = IpcToken.Encode(_token), ClientName = "v16-ui" });
+
+        Assert.True(IpcContract.Version >= 17);
+        Assert.Equal(RejectReasons.ContractMismatch, Assert.IsType<Rejected>(reply).Reason);
+    }
+
+    [Fact]
+    public async Task AVersionSeventeenUiIsTurnedAwayByAVersionEighteenService()
+    {
+        // Contract v18 (security review B-03): indicator_showing's rectangle is in device pixels and the
+        // service checks it against the verified process's windows. A v17 UI sends the same members in
+        // another unit, which would be misread, so it is refused at the handshake.
+        await StartServerAsync();
+
+        var reply = await RawHandshakeAsync(new HelloCommand { RequestId = 1, ContractVersion = 17, Token = IpcToken.Encode(_token), ClientName = "v17-ui" });
+
+        Assert.True(IpcContract.Version >= 18);
+        Assert.Equal(RejectReasons.ContractMismatch, Assert.IsType<Rejected>(reply).Reason);
+    }
+
+    [Fact]
+    public async Task AVersionEighteenUiIsTurnedAwayByAVersionNineteenService()
+    {
+        // Contract v19 (security review F-10): a service whose store will not open serves the pipe in the
+        // store_unavailable state and takes retry_store. A v18 UI would show the state as unknown and could
+        // not ask to retry, so it is refused at the handshake.
+        await StartServerAsync();
+
+        var reply = await RawHandshakeAsync(new HelloCommand { RequestId = 1, ContractVersion = 18, Token = IpcToken.Encode(_token), ClientName = "v18-ui" });
+
+        Assert.Equal(19, IpcContract.Version);
         Assert.Equal(RejectReasons.ContractMismatch, Assert.IsType<Rejected>(reply).Reason);
     }
 
@@ -1009,6 +1277,58 @@ public sealed class IpcServerTests : IAsyncDisposable
         Assert.Equal(0, read);
         Assert.Equal(0, _server!.ConnectedClients);
         Assert.True(_server.RefusedConnections > 0, "the connection was dropped without being counted");
+    }
+
+    [Fact]
+    public async Task AVerificationThatOutlastsTheHandshakeDeadlineStillAdmitsTheUi()
+    {
+        // Security review B-08: the handshake's deadline also covered verifying the peer's signature, so
+        // a signed UI's first connection after boot (cold files, full WinVerifyTrust checks) was closed
+        // with nothing said and nothing recorded. The deadline is for saying hello with the right token;
+        // verification has a bound of its own.
+        var slow = new SlowVerifier(TimeSpan.FromSeconds(1.5));
+        await StartServerAsync(verifier: slow, handshakeTimeout: TimeSpan.FromMilliseconds(500));
+
+        await using var ui = await IpcClient.ConnectAsync(_pipeName, _token, "test-ui", serverVerifier: null, "0.0.1", Patient);
+
+        Assert.True(ui.IsConnected);
+        Assert.Empty(_audit.Types);
+    }
+
+    [Fact]
+    public async Task AVerificationThatNeverEndsIsRefusedAsSlowAndRecorded()
+    {
+        var slow = new SlowVerifier(TimeSpan.FromMinutes(5));
+        _server = new IpcServer(IpcServer.DefaultPipeFactory(_pipeName), _token, slow, _controller, _audit, "0.0.1-test")
+        {
+            VerificationTimeout = TimeSpan.FromMilliseconds(300),
+        };
+        _server.Start();
+
+        var reply = await RawHandshakeAsync(new HelloCommand { RequestId = 1, ContractVersion = IpcContract.Version, Token = IpcToken.Encode(_token), ClientName = "ui" });
+        await WaitUntilAsync(() => _audit.Types.Contains("ipc_rejected_" + RejectReasons.Slow));
+
+        Assert.Equal(RejectReasons.Slow, Assert.IsType<Rejected>(reply).Reason);
+        Assert.Equal(0, _server.ConnectedClients);
+    }
+
+    [Fact]
+    public async Task APeerThatSaysNothingIsDroppedAtTheDeadlineWithOneRow()
+    {
+        // Still dropped with nothing sent (it is not listening, and a write to it would wait), and now
+        // recorded: one row, however many there are in the minute.
+        await StartServerAsync(handshakeTimeout: TimeSpan.FromMilliseconds(300));
+
+        for (var i = 0; i < 3; i++)
+        {
+            await using var silent = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+            await silent.ConnectAsync((int)Soon.TotalMilliseconds);
+            var read = await silent.ReadAsync(new byte[1]).AsTask().WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.Equal(0, read);
+        }
+
+        await WaitUntilAsync(() => _audit.Types.Contains("ipc_rejected_" + RejectReasons.Slow));
+        Assert.Equal(["ipc_rejected_" + RejectReasons.Slow], _audit.Types);
     }
 
     [Fact]
@@ -1434,6 +1754,17 @@ public sealed class IpcServerTests : IAsyncDisposable
         return await IpcFraming.ReadAsync<IpcEvent>(pipe);
     }
 
+    private static string Repository()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "client", "ScreenTrail.sln")))
+        {
+            directory = directory.Parent;
+        }
+
+        return directory?.FullName ?? throw new InvalidOperationException("Not inside the repository.");
+    }
+
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
         var deadline = DateTime.UtcNow + Soon;
@@ -1461,6 +1792,27 @@ public sealed class IpcServerTests : IAsyncDisposable
 
         private readonly List<(IpcCommand Command, Guid Caller)> _calls = [];
         private Action? _afterStateIsRead;
+        private readonly List<Guid> _closed = [];
+
+        /// <summary>The connections the server said had ended, in order.</summary>
+        public IReadOnlyList<Guid> ClosedConnections
+        {
+            get
+            {
+                lock (_closed)
+                {
+                    return [.. _closed];
+                }
+            }
+        }
+
+        public void Closed(Guid caller)
+        {
+            lock (_closed)
+            {
+                _closed.Add(caller);
+            }
+        }
 
         /// <summary>What reached the handler, in the order it arrived. A copy: two lanes add to it at once.</summary>
         public IReadOnlyList<IpcCommand> Received => [.. Calls.Select(c => c.Command)];

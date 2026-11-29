@@ -3,6 +3,8 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using ScreenTrail.Core.Audit;
+using ScreenTrail.Core.Store;
 using ScreenTrail.Shared.Settings;
 
 namespace ScreenTrail.Core.Net;
@@ -41,16 +43,30 @@ public interface IPolicyCache
     void Save(TenantPolicy policy);
 }
 
-/// <summary>A JSON file beside the store. Not a secret: a policy says what the client does, not what it saw.</summary>
+/// <summary>
+/// A JSON file beside the store. Not a secret: a policy says what the client does, not what it saw.
+///
+/// Read as strictly as the backend's answer (security review F-06): every member the contract requires,
+/// numbers as numbers, a version that is not blank. A file that breaks any of that is no policy, and the
+/// defaults apply until the first fetch, where it used to read a missing lock as unlocked. What this build
+/// writes, and a file from before the update fields (ST-113), still load.
+/// </summary>
 public sealed class FilePolicyCache(string path) : IPolicyCache
 {
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        WriteIndented = true,
+        RespectRequiredConstructorParameters = true,
+        NumberHandling = JsonNumberHandling.Strict,
+    };
 
     public TenantPolicy? Load()
     {
         try
         {
-            return File.Exists(path) ? JsonSerializer.Deserialize<TenantPolicy>(File.ReadAllText(path), Json) : null;
+            return File.Exists(path) && JsonSerializer.Deserialize<TenantPolicy>(File.ReadAllText(path), Json) is { } policy && !string.IsNullOrWhiteSpace(policy.Version)
+                ? policy
+                : null;
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
@@ -82,7 +98,8 @@ public sealed record AppliedPolicy(string Version, TimeSpan Retention, bool Loca
 /// <summary>
 /// What a policy means for this client, next to what the technician chose (INV-11). With an admin
 /// policy in force retention is the admin's; local-only is the admin's only when locked. With no policy
-/// beyond the defaults, both are the technician's own settings (ST-081).
+/// beyond the defaults, both are the technician's own settings (ST-081), retention inside the technician's
+/// 1 to 30 days wherever the document came from.
 /// </summary>
 public static class PolicyApplication
 {
@@ -91,10 +108,12 @@ public static class PolicyApplication
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(user);
         var adminSet = policy.Version != TenantPolicy.Default.Version;
-        var days = adminSet ? policy.RetentionDays : user.RetentionDays;
+        var days = adminSet
+            ? Math.Clamp(policy.RetentionDays, 1, 365)
+            : Math.Clamp(user.RetentionDays, ClientSettings.MinRetentionDays, ClientSettings.MaxRetentionDays);
         return new AppliedPolicy(
             policy.Version,
-            TimeSpan.FromDays(Math.Clamp(days, 1, 365)),
+            TimeSpan.FromDays(days),
             policy.LocalOnlyLocked ? policy.LocalOnly : user.LocalOnly,
             policy.LocalOnlyLocked,
             policy.CaptureAllWindows,
@@ -107,7 +126,11 @@ public static class PolicyApplication
 /// fetch goes under its own egress purpose, allowed in local-only mode, because the policy that turns
 /// local-only on has to be able to turn it off again. Nothing here is content (INV-10).
 /// </summary>
-public sealed class PolicySync(HttpClient http, Func<string?> token, IPolicyCache cache, TimeProvider? time = null)
+/// <param name="audit">
+/// Where a policy that took effect is recorded, as <c>policy_applied</c> with its version (ST-045). The
+/// store, in the service.
+/// </param>
+public sealed class PolicySync(HttpClient http, Func<string?> token, IPolicyCache cache, TimeProvider? time = null, IAuditLog? audit = null)
 {
     public static readonly TimeSpan Every = TimeSpan.FromHours(1);
 
@@ -195,9 +218,50 @@ public sealed class PolicySync(HttpClient http, Func<string?> token, IPolicyCach
                 _unapplied = true;
                 Changed?.Invoke(policy);
                 _unapplied = false;
+                await RecordAppliedAsync(policy, ct).ConfigureAwait(false);
             }
 
             return true;
+        }
+    }
+
+    /// <summary>
+    /// The policy that just took effect, in the audit log (ST-045). Its version is the detail when it is a
+    /// label, as the backend's are; anything else is left out rather than written (INV-10). The version
+    /// comes from the backend rather than from an enum or a host, so a line break in it is refused here as
+    /// well as by the label rule.
+    ///
+    /// A store that cannot take the row does not stop the sync: the policy is already in force, and the
+    /// loop that would end here is the one that lifts and sets local-only.
+    /// </summary>
+    private async Task RecordAppliedAsync(TenantPolicy policy, CancellationToken ct)
+    {
+        if (audit is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await audit.RecordAsync(
+                AuditTypes.PolicyApplied, null, null, AuditDetail.IsValid(policy.Version) && !policy.Version.Contains('\n', StringComparison.Ordinal) ? policy.Version : null, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Kept from the loop on purpose; see above.
+        }
+    }
+
+    /// <summary>
+    /// The policy kept between runs, when there is one, in the audit log as the policy in force at start
+    /// (security review F-06): until the first fetch it decides scope, retention and local-only. Once; a
+    /// fetch that brings the same policy records nothing more. The host calls it after the first apply.
+    /// </summary>
+    public async Task RecordInForceAtStartAsync(CancellationToken ct = default)
+    {
+        if (Current is { } current && !ReferenceEquals(current, TenantPolicy.Default))
+        {
+            await RecordAppliedAsync(current, ct).ConfigureAwait(false);
         }
     }
 

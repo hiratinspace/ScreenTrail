@@ -95,7 +95,12 @@ builder.Services
 var adminOptions = builder.Configuration.GetSection(AdminOptions.Section).Get<AdminOptions>() ?? new AdminOptions();
 adminOptions.Validate(jwt);
 builder.Services.AddSingleton(adminOptions);
-builder.Services.AddHttpClient(GoogleSigningKeys.HttpClientName, client => client.Timeout = GoogleSigningKeys.FetchTimeout);
+builder.Services.AddHttpClient(GoogleSigningKeys.HttpClientName, client =>
+{
+    client.Timeout = GoogleSigningKeys.FetchTimeout;
+    FixedHostHttp.Limit(client);
+})
+    .ConfigurePrimaryHttpMessageHandler(FixedHostHttp.Handler);
 
 // The web admin's browser tests sign their own Google ID tokens with a key pair made for the run, and
 // hand this host the public half (Testing:GoogleSigningKeys). Refused outside Development, where the
@@ -163,18 +168,24 @@ builder.Services.AddScoped<ICostLedger, CostLedger>();
 // One fixed host per provider, and nothing else. The backend has no general egress list for drafting:
 // each model is reached through a named client whose base address is set here and nowhere else, and the
 // Claude provider pins the SDK to that address and that key, so neither ANTHROPIC_BASE_URL nor
-// ANTHROPIC_API_KEY in the environment can redirect a customer's session.
+// ANTHROPIC_API_KEY in the environment can redirect a customer's session. Nor can the host itself: a
+// redirect comes back as the answer rather than being followed, no proxy from the environment is used,
+// and an answer is held only up to its limit (FixedHostHttp, security review E-11).
 var prompt = PromptLibrary.Note();
 builder.Services.AddHttpClient(nameof(GeminiProvider), client =>
 {
     client.BaseAddress = new Uri("https://generativelanguage.googleapis.com/");
     client.Timeout = summarization.Timeout;
-});
+    FixedHostHttp.Limit(client);
+})
+    .ConfigurePrimaryHttpMessageHandler(FixedHostHttp.Handler);
 builder.Services.AddHttpClient(nameof(ClaudeProvider), client =>
 {
     client.BaseAddress = new Uri("https://api.anthropic.com/");
     client.Timeout = summarization.Timeout;
-});
+    FixedHostHttp.Limit(client);
+})
+    .ConfigurePrimaryHttpMessageHandler(FixedHostHttp.Handler);
 
 // The client is asked for by name. Handing this to ActivatorUtilities looked the same and was not: it
 // resolves a plain HttpClient from the container, which is the unnamed one: no base address, so the
@@ -201,12 +212,16 @@ builder.Services.AddScoped<SummarizationService>(services => new SummarizationSe
     fallback: null,
     services.GetRequiredService<ICostLedger>(),
     summarization,
-    services.GetRequiredService<TimeProvider>()));
+    services.GetRequiredService<TimeProvider>(),
+    services.GetRequiredService<DeviceDraftShares>()));
+builder.Services.AddSingleton<DeviceDraftShares>();
 
 // ST-009. The vault's master key has no default either: without one the service starts, lists what it
 // has, and refuses to store a credential with a reason. A development default would protect every
 // tenant's PSA key with a string in the repository.
+// A key that is set must be one: 32 bytes of base64, and the previous key not the current one (E-08).
 var vault = builder.Configuration.GetSection(VaultOptions.Section).Get<VaultOptions>() ?? new VaultOptions();
+vault.Validate();
 builder.Services.AddSingleton(vault);
 builder.Services.AddScoped<IIntegrationVault, IntegrationVault>();
 
@@ -236,6 +251,7 @@ var hudu = builder.Configuration.GetSection(HuduOptions.Section).Get<HuduOptions
 builder.Services.AddSingleton(hudu);
 builder.Services.AddSingleton<HuduCompanyCache>();
 builder.Services.AddSingleton<MappingChangeLimit>();
+builder.Services.AddSingleton<CallerLimits>();
 builder.Services.AddHttpClient(nameof(HuduProvider), ProviderHttp.Configure)
     .ConfigurePrimaryHttpMessageHandler(() => PublicNetwork.Handler(providerNetwork.AllowPrivateAddresses));
 builder.Services.AddScoped<IDocProviderFactory, HuduProviderFactory>();
@@ -284,70 +300,75 @@ if (testGoogleKeys is not null)
 }
 
 // ST-010: the operator's side of tenancy, until there is a web admin (ST-099) and a mail provider.
-// `--invite` issues a code for a tenant (or a new one) and prints it once; `--offboard-tenant` deletes
-// every row of a tenant. Both exit without listening.
+// `--invite` issues a code for a tenant (or a new one) and prints it once; `--offboard-tenant` shows what a
+// tenant holds and deletes every row of it once `--confirm` gives the tenant's name back. Both exit without
+// listening, non-zero when they refused or found no tenant (OperatorCommands, D-09).
 if (Array.IndexOf(args, "--invite") is var inviteAt and >= 0)
 {
-    // --invite <tenant-id | new:Name:seats> <email> [display name]
-    var target = args.ElementAtOrDefault(inviteAt + 1) ?? throw new InvalidOperationException("--invite <tenant-id | new:Name:seats> <email> [display name]");
+    var target = args.ElementAtOrDefault(inviteAt + 1) ?? throw new InvalidOperationException(OperatorCommands.InviteUsage);
     var email = args.ElementAtOrDefault(inviteAt + 2) ?? throw new InvalidOperationException("--invite needs the technician's email after the tenant.");
-    var displayName = args.ElementAtOrDefault(inviteAt + 3) ?? email;
     await using var scope = app.Services.CreateAsyncScope();
-    var db = scope.ServiceProvider.GetRequiredService<ScreenTrailContext>();
-    var time = scope.ServiceProvider.GetRequiredService<TimeProvider>();
-    Guid tenantId;
-    if (target.StartsWith("new:", StringComparison.Ordinal))
-    {
-        var parts = target.Split(':', 3);
-        var tenant = new Tenant { Id = Guid.NewGuid(), Name = parts.ElementAtOrDefault(1) is { Length: > 0 } n ? n : "New tenant", Seats = int.TryParse(parts.ElementAtOrDefault(2), out var seats) ? seats : 5, CreatedAt = time.GetUtcNow() };
-        db.Tenants.Add(tenant);
-        _ = await db.SaveChangesAsync();
-        tenantId = tenant.Id;
-        Console.WriteLine($"tenant  {tenant.Id}  {tenant.Name}  {tenant.Seats} seats");
-    }
-    else
-    {
-        tenantId = Guid.Parse(target);
-    }
-
-    var issued = await Invites.CreateAsync(db, tenantId, email, displayName, time);
-    Console.WriteLine($"invite  {issued.Id}  for {email}  expires {issued.ExpiresAt:u}");
-    Console.WriteLine();
-    Console.WriteLine($"code    {issued.Code}");
+    Environment.ExitCode = await OperatorCommands.InviteAsync(
+        scope.ServiceProvider.GetRequiredService<ScreenTrailContext>(),
+        target,
+        email,
+        args.ElementAtOrDefault(inviteAt + 3),
+        scope.ServiceProvider.GetRequiredService<TimeProvider>(),
+        Console.Out,
+        Console.Error);
     return;
 }
 
 // ST-047: --set-policy <tenant-id> [retention=<days>] [local-only=true|false] [locked=true|false] [all-windows=true|false]
 // ST-113: [update-channel=stable|pilot] [update-channel-locked=true|false] [update-hours=0-168] [update-local-only=true|false]
-// A new policy row each time; devices pick it up within the hour.
+// A new policy row each time a field changes, from the latest one: a field left out keeps its value (D-02).
+// Turning a local-only lock off also takes --confirm-unlock. Devices pick it up within the hour.
 if (Array.IndexOf(args, "--set-policy") is var policyAt and >= 0)
 {
-    var tenantId = Guid.Parse(args.ElementAtOrDefault(policyAt + 1) ?? throw new InvalidOperationException("--set-policy <tenant-id> [retention=7] [local-only=false] [locked=false] [all-windows=false]"));
-    var settings = args.Skip(policyAt + 2).TakeWhile(a => a.Contains('=', StringComparison.Ordinal)).Select(a => a.Split('=', 2)).ToDictionary(kv => kv[0].ToLowerInvariant(), kv => kv[1], StringComparer.Ordinal);
+    var tenantId = Guid.Parse(args.ElementAtOrDefault(policyAt + 1) ?? throw new InvalidOperationException(PolicyArguments.Usage));
     await using var scope = app.Services.CreateAsyncScope();
-    var set = await Policies.SetAsync(
-        scope.ServiceProvider.GetRequiredService<ScreenTrailContext>(),
-        tenantId,
-        settings.TryGetValue("retention", out var r) && int.TryParse(r, out var days) ? days : 7,
-        settings.TryGetValue("local-only", out var lo) && bool.Parse(lo),
-        settings.TryGetValue("locked", out var lk) && bool.Parse(lk),
-        settings.TryGetValue("all-windows", out var aw) && bool.Parse(aw),
-        new Policies.UpdateSettings(
-            settings.TryGetValue("update-channel", out var uc) ? uc : "stable",
-            settings.TryGetValue("update-channel-locked", out var ucl) && bool.Parse(ucl),
-            settings.TryGetValue("update-hours", out var uh) && int.TryParse(uh, out var hours) ? hours : 24,
-            settings.TryGetValue("update-local-only", out var ulo) && bool.Parse(ulo)),
-        scope.ServiceProvider.GetRequiredService<TimeProvider>());
+    PolicyArguments.Result result;
+    try
+    {
+        result = await PolicyArguments.SetAsync(
+            scope.ServiceProvider.GetRequiredService<ScreenTrailContext>(),
+            tenantId,
+            PolicyArguments.Of(args.Skip(policyAt + 2)),
+            scope.ServiceProvider.GetRequiredService<TimeProvider>());
+    }
+    catch (ArgumentException refused)
+    {
+        await Console.Error.WriteLineAsync(refused.Message.Split(" (Parameter", 2)[0]);
+        Environment.ExitCode = 2;
+        return;
+    }
+
+    if (result.Policy is not { } set)
+    {
+        Console.WriteLine("policy  unchanged: no field differs from the tenant's latest policy, nothing written");
+        return;
+    }
+
+    foreach (var change in result.Changes)
+    {
+        Console.WriteLine($"        {change.Field}: {change.Before} -> {change.After}");
+    }
+
     Console.WriteLine($"policy  {set.Version}  retention {set.RetentionDays} d  local-only {set.LocalOnly} (locked {set.LocalOnlyLocked})  all-windows {set.CaptureAllWindows}  updates {set.UpdateChannel} (locked {set.UpdateChannelLocked}) every {set.UpdateCheckHours} h, under local-only {set.UpdateChecksUnderLocalOnly}");
     return;
 }
 
 if (Array.IndexOf(args, "--offboard-tenant") is var offboardAt and >= 0)
 {
-    var tenantId = Guid.Parse(args.ElementAtOrDefault(offboardAt + 1) ?? throw new InvalidOperationException("--offboard-tenant <tenant-id>"));
+    var tenantId = args.ElementAtOrDefault(offboardAt + 1) ?? throw new InvalidOperationException(OperatorCommands.OffboardUsage);
+    var confirm = Array.IndexOf(args, "--confirm") is var confirmAt and >= 0 ? args.ElementAtOrDefault(confirmAt + 1) ?? string.Empty : null;
     await using var scope = app.Services.CreateAsyncScope();
-    var gone = await Offboarding.DeleteTenantAsync(scope.ServiceProvider.GetRequiredService<ScreenTrailContext>(), tenantId);
-    Console.WriteLine($"offboarded {gone.TenantId}: {gone.Rows} row(s) deleted across every table");
+    Environment.ExitCode = await OperatorCommands.OffboardAsync(
+        scope.ServiceProvider.GetRequiredService<ScreenTrailContext>(),
+        tenantId,
+        confirm,
+        Console.Out,
+        Console.Error);
     return;
 }
 
@@ -369,8 +390,8 @@ if (args.Contains("--enrol-dev-device", StringComparer.Ordinal))
     return;
 }
 
-// ST-009. Rewraps every credential still under Vault:PreviousMasterKey and exits without listening.
-// docs/security/key-rotation.md says when to run it and what to do after.
+// ST-009. Rewraps every credential still under Vault:PreviousMasterKey and exits without listening, 1 while
+// any row is left under another key. docs/security/key-rotation.md says when to run it and what to do after.
 if (args.Contains("--rotate-vault-keys", StringComparer.Ordinal))
 {
     await using var scope = app.Services.CreateAsyncScope();
@@ -386,9 +407,18 @@ if (args.Contains("--rotate-vault-keys", StringComparer.Ordinal))
 
     foreach (var unopened in rotated.Unopenable)
     {
-        Console.WriteLine($"legacy row {unopened} does not open under the key it names, so it was left as it is: ask the owner to connect that integration again");
+        Console.WriteLine($"row {unopened} does not open under the key it names, so it was left as it is: ask the owner to connect that integration again");
         Environment.ExitCode = 1;
     }
+
+    // Counted, not worked out (E-07): a row under a third key is never rewrapped, so "rotated 0" alone
+    // does not show that the previous key can go. Zero here does.
+    Console.WriteLine($"rows not under the current key: {rotated.NotUnderCurrentKey}");
+    if (rotated.NotUnderCurrentKey > 0)
+    {
+        Environment.ExitCode = 1;
+    }
+
     return;
 }
 
@@ -466,6 +496,7 @@ app.UseCrossSiteRefusal();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+_ = CallerLimits.Use(app);
 app.UseDraftingConcurrency();
 app.UsePublishConcurrency();
 
@@ -495,9 +526,13 @@ _ = app.MapGroup("/v1/devices").AllowAnonymous().MapDevices();
 // Mapped beside the device group, not inside it, so no device policy applies here and no owner policy
 // applies there.
 _ = app.MapGroup("/v1/admin").AllowAnonymous().WithMetadata(new RequestSizeLimitAttribute(AdminSession.AnonymousBodyLimit)).MapAdminSession();
-_ = app.MapGroup("/v1/admin").RequireAuthorization(OwnerPolicy.Name).MapAdmin().MapAdminIntegrations();
 
-var v1 = app.MapGroup("/v1").RequireAuthorization(CallerPolicy.Name);
+// Every body these two groups read is a few fields, so each route reads at most 16 KB unless it says
+// otherwise: drafting and publishing declare their own, larger limits, which win over the group's
+// (D-01). Without it a route was left on the server's 30 MB default.
+_ = app.MapGroup("/v1/admin").RequireAuthorization(OwnerPolicy.Name).WithMetadata(new RequestSizeLimitAttribute(BodyLimits.Default)).MapAdmin().MapAdminIntegrations();
+
+var v1 = app.MapGroup("/v1").RequireAuthorization(CallerPolicy.Name).WithMetadata(new RequestSizeLimitAttribute(BodyLimits.Default), new CallerLimits.Spends(CallerLimits.Requests));
 _ = v1.MapMe();
 _ = v1.MapSummarize();
 _ = v1.MapIntegrations();

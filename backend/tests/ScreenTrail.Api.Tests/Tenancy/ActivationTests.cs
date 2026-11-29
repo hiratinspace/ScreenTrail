@@ -218,6 +218,107 @@ public sealed class ActivationTests(ApiFixture api) : IClassFixture<ApiFixture>
         Assert.Equal(1, await api.UseAsync(db => db.Tenants.CountAsync(t => t.Id == kept)));
     }
 
+    [Fact]
+    public async Task OffboardingLeavesNoRowInAnyTableThatBelongsToATenant()
+    {
+        // D-10. Every entity type the model gives a TenantId (and the tenant itself) gets a row for two
+        // tenants; offboarding one must leave none of its rows in any of them, and every row of the other.
+        // A table added later with a TenantId fails here until it has a row below and a line in
+        // Offboarding.DeleteTenantAsync, so it cannot be forgotten by the one and not the other.
+        var owned = await api.UseAsync(db => Task.FromResult(TenantOwned(db)));
+        var unseeded = owned.Select(t => t.Type).Except([typeof(Tenant), .. TenantRows.Keys]).Select(t => t.Name).Order(StringComparer.Ordinal).ToList();
+        Assert.True(unseeded.Count == 0, $"Add a row for {string.Join(", ", unseeded)} to TenantRows, and a line for it in Offboarding.DeleteTenantAsync.");
+
+        var gone = await SeedEveryTenantTableAsync();
+        var kept = await SeedEveryTenantTableAsync();
+        foreach (var (type, key) in owned)
+        {
+            Assert.True(await CountAsync(type, key, gone) > 0, $"No {type.Name} row was seeded for the tenant being offboarded.");
+        }
+
+        _ = await api.UseAsync(db => Offboarding.DeleteTenantAsync(db, gone));
+
+        foreach (var (type, key) in owned)
+        {
+            Assert.True(await CountAsync(type, key, gone) == 0, $"Offboarding left {type.Name} rows of the offboarded tenant.");
+            Assert.True(await CountAsync(type, key, kept) > 0, $"Offboarding deleted {type.Name} rows of another tenant.");
+        }
+    }
+
+    [Fact]
+    public async Task ADeviceWhoseTechnicianBelongsToAnotherTenantIsRefused()
+    {
+        // D-10. A device row that pairs one tenant with another tenant's technician is not a caller of
+        // either: /v1/me would otherwise show the other tenant's technician, and so would a publish footer.
+        var (home, _) = await InviteAsync(seats: 2, "home@acme.example");
+        var (other, _) = await InviteAsync(seats: 2, "other@birch.example");
+        var stranger = Guid.NewGuid();
+        var device = Guid.NewGuid();
+        _ = await api.UseAsync(async db =>
+        {
+            db.Users.Add(new User { Id = stranger, TenantId = other, Email = "stranger@birch.example", DisplayName = "Another Tenant's Technician", CreatedAt = DateTimeOffset.UtcNow });
+            db.Devices.Add(new Device { Id = device, TenantId = home, UserId = stranger, Name = "MISPAIRED", TokenHash = DeviceTokens.Hash(DeviceTokens.Create()), ActivatedAt = DateTimeOffset.UtcNow });
+            return await db.SaveChangesAsync();
+        });
+        using var client = api.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", api.Issuer.ForDevice(home, stranger, device).Token);
+
+        using var me = await client.GetAsync(new Uri("/v1/me", UriKind.Relative), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, me.StatusCode);
+    }
+
+    /// <summary>A row of every tenant-owned type, for one tenant. Keyed by type so the test above can tell which are missing.</summary>
+    private static readonly Dictionary<Type, Action<ScreenTrailContext, Guid, Guid, Guid>> TenantRows = new()
+    {
+        [typeof(User)] = (db, tenant, user, _) => db.Users.Add(new User { Id = user, TenantId = tenant, Email = $"{user:N}@acme.example", DisplayName = "A Technician", CreatedAt = DateTimeOffset.UtcNow }),
+        [typeof(Device)] = (db, tenant, user, device) => db.Devices.Add(new Device { Id = device, TenantId = tenant, UserId = user, Name = "PC", TokenHash = DeviceTokens.Hash(DeviceTokens.Create()), ActivatedAt = DateTimeOffset.UtcNow }),
+        [typeof(Owner)] = (db, tenant, _, _) => db.Owners.Add(new Owner { Id = Guid.NewGuid(), TenantId = tenant, GoogleSubject = $"g-{Guid.NewGuid():N}", Email = "owner@acme.example", DisplayName = "Owner", CreatedAt = DateTimeOffset.UtcNow }),
+        [typeof(Invite)] = (db, tenant, _, device) => db.Invites.Add(new Invite { Id = Guid.NewGuid(), TenantId = tenant, Email = "t@acme.example", DisplayName = "T", CodeHash = Invites.Hash(Invites.NewCode()), CreatedAt = DateTimeOffset.UtcNow, ExpiresAt = DateTimeOffset.UtcNow + Invites.Lifetime, AcceptedAt = DateTimeOffset.UtcNow, DeviceId = device }),
+        [typeof(Integration)] = (db, tenant, _, _) => db.Integrations.Add(new Integration { Id = Guid.NewGuid(), TenantId = tenant, Provider = "hudu", SiteUrl = "https://x.example", ConnectedAt = DateTimeOffset.UtcNow }),
+        [typeof(IntegrationChange)] = (db, tenant, user, device) => db.IntegrationChanges.Add(new IntegrationChange { Id = Guid.NewGuid(), TenantId = tenant, At = DateTimeOffset.UtcNow, Provider = "hudu", Action = "mapping_saved", UserId = user, DeviceId = device }),
+        [typeof(CompanyMapping)] = (db, tenant, _, _) => db.CompanyMappings.Add(new CompanyMapping { Id = Guid.NewGuid(), TenantId = tenant, PsaCompany = "Acme", DocCompanyId = "7", DocCompanyName = "Acme", Confidence = "manual", CreatedAt = DateTimeOffset.UtcNow }),
+        [typeof(Policy)] = (db, tenant, _, _) => db.Policies.Add(new Policy { Id = Guid.NewGuid(), TenantId = tenant, Version = "p1", CreatedAt = DateTimeOffset.UtcNow }),
+        [typeof(SessionMetric)] = (db, tenant, _, device) => db.SessionMetrics.Add(new SessionMetric { Id = Guid.NewGuid(), TenantId = tenant, DeviceId = device, SessionId = "s-1", StartedAt = DateTimeOffset.UtcNow }),
+        [typeof(DraftCost)] = (db, tenant, _, _) => db.DraftCosts.Add(new DraftCost { Id = Guid.NewGuid(), TenantId = tenant, SessionId = "s-1", Provider = "gemini", CostUsd = 0.01m, At = DateTimeOffset.UtcNow }),
+    };
+
+    /// <summary>The tenant itself (by its id) and every entity type with a TenantId property (by that), as the model has them.</summary>
+    private static List<(Type Type, string Key)> TenantOwned(ScreenTrailContext db) =>
+    [
+        (typeof(Tenant), nameof(Tenant.Id)),
+        .. db.Model.GetEntityTypes()
+            .Where(t => t.FindProperty("TenantId") is not null)
+            .Select(t => (t.ClrType, "TenantId")),
+    ];
+
+    private async Task<Guid> SeedEveryTenantTableAsync()
+    {
+        var tenant = Guid.NewGuid();
+        var user = Guid.NewGuid();
+        var device = Guid.NewGuid();
+        _ = await api.UseAsync(async db =>
+        {
+            db.Tenants.Add(new Tenant { Id = tenant, Name = "Every Table IT", Seats = 2, CreatedAt = DateTimeOffset.UtcNow });
+            foreach (var add in TenantRows.Values)
+            {
+                add(db, tenant, user, device);
+            }
+
+            return await db.SaveChangesAsync();
+        });
+        return tenant;
+    }
+
+    private Task<int> CountAsync(Type type, string key, Guid tenant) => api.UseAsync(db =>
+        (Task<int>)typeof(ActivationTests).GetMethod(nameof(CountOf), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+            .MakeGenericMethod(type)
+            .Invoke(null, [db, key, tenant])!);
+
+    private static Task<int> CountOf<T>(ScreenTrailContext db, string key, Guid tenant)
+        where T : class =>
+        db.Set<T>().CountAsync(row => EF.Property<Guid>(row, key) == tenant);
+
     private async Task<(Guid TenantId, IssuedInvite Invite)> InviteAsync(int seats, string email)
     {
         var tenantId = Guid.NewGuid();

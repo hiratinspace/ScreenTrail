@@ -6,6 +6,7 @@ using System.Security.Principal;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 using ScreenTrail.Core.Install;
+using ScreenTrail.Core.Notifications;
 using ScreenTrail.Platform.Ipc;
 
 namespace ScreenTrail.Service.Install;
@@ -71,6 +72,11 @@ internal static class UninstallCleanup
 
         public int Unreadable { get; set; }
 
+        /// <summary>Signed-in users whose ScreenTrail toasts Windows cleared, and those it did not (F-09, DEC-02).</summary>
+        public int ToastsCleared { get; set; }
+
+        public int ToastsNotCleared { get; set; }
+
         /// <summary>Why files were left in doubt, by reason token, counted. No path or name (INV-10).</summary>
         public Dictionary<string, int> DoubtReasons { get; } = new(StringComparer.Ordinal);
     }
@@ -84,11 +90,12 @@ internal static class UninstallCleanup
         var started = TimeProvider.System.GetTimestamp();
 
         // For the uninstaller, which runs it as the system account: holding another user's token needs
-        // that account's privilege anyway. An ordinary user who found the flag gets a sentence and
-        // nothing removed; "delete everything" for one person is the Settings button, which asks first.
+        // that account's privilege anyway. Anybody else who found the flag, an elevated administrator
+        // included, gets a sentence and nothing removed; "delete everything" for one person is the
+        // Settings button, which asks first.
         if (!RunByTheInstaller())
         {
-            output.WriteLine("This step is run by the ScreenTrail uninstaller as an administrator. Nothing was removed.");
+            output.WriteLine("This step is run by the ScreenTrail uninstaller as the system account. Nothing was removed.");
             return 2;
         }
 
@@ -130,6 +137,7 @@ internal static class UninstallCleanup
         }
 
         output.WriteLine($"ScreenTrail uninstall: {valuesRemoved} Run values removed, {valuesLeft} could not be removed.");
+        output.WriteLine($"ScreenTrail uninstall: notifications cleared for {tally.ToastsCleared} signed-in users, {tally.ToastsNotCleared} could not be.");
         output.WriteLine(
             $"ScreenTrail uninstall: waited {(long)release.Waited.TotalMilliseconds} ms for other programs to close the installed files; "
             + $"{release.StillHeld} still open.");
@@ -142,14 +150,16 @@ internal static class UninstallCleanup
     }
 
     /// <summary>
-    /// Whether this process is the installer's: the system account, or an administrator. Holding another
-    /// user's token needs the system account's privilege anyway; the check is what gives an ordinary user
-    /// who found a flag a sentence instead of a half-done step.
+    /// Whether this process is the installer's: the system account, which is how Windows Installer runs
+    /// both steps (deferred, not impersonated), on every route. Not an elevated administrator (C-07): for
+    /// one, asking for a signed-in user's token fails, so everybody looks signed out and every user's key
+    /// and credentials would be removed, unasked and unrecorded. The check is also what gives anybody else
+    /// who found a flag a sentence instead of a step.
     /// </summary>
     internal static bool RunByTheInstaller()
     {
         using var identity = WindowsIdentity.GetCurrent();
-        return identity.IsSystem || new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+        return identity.IsSystem;
     }
 
     /// <summary>
@@ -268,12 +278,43 @@ internal static class UninstallCleanup
             {
                 RemoveData(tally, owners, name, countUnreadable: name == InstalledFootprint.DataFolderNames[0]);
             }
+
+            if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 10240))
+            {
+                ClearToasts(tally, owners);
+            }
         }
         finally
         {
             foreach (var owner in owners.Values)
             {
                 owner.Dispose();
+            }
+        }
+    }
+
+    /// <summary>
+    /// ScreenTrail's toasts, cleared from each signed-in user's notification centre under that user's own
+    /// token (F-09, DEC-02): a "Draft ready" toast names the note and the customer, and Windows keeps it in a
+    /// store of its own. Each is given <see cref="DraftToasts.LongestClear"/>. A user who is not signed in
+    /// cannot be reached; Windows removes their toasts when they expire, a day after they were shown.
+    /// </summary>
+    [SupportedOSPlatform("windows10.0.10240.0")]
+    private static void ClearToasts(Tally tally, Dictionary<string, WindowsIdentity> owners)
+    {
+        foreach (var owner in owners.Values)
+        {
+            var token = owner.AccessToken;
+            var cleared = DraftToasts.TryWithin(
+                () => WindowsIdentity.RunImpersonated(token, () => Windows.UI.Notifications.ToastNotificationManager.History.Clear(ToastContent.AppId)),
+                DraftToasts.LongestClear);
+            if (cleared)
+            {
+                tally.ToastsCleared++;
+            }
+            else
+            {
+                tally.ToastsNotCleared++;
             }
         }
     }
@@ -481,8 +522,9 @@ internal static class UninstallCleanup
 
     /// <summary>
     /// The identity of every user with a session on this machine, keyed by their security identifier.
-    /// Asking for a session's token needs the system account's privilege; for anybody else this is
-    /// empty, and the plan then deletes nothing.
+    /// Asking for a session's token needs the system account's privilege; for anybody else this would be
+    /// empty and every user would look signed out, which the plan answers by removing their key and
+    /// credentials. That is one reason the step runs only as the system account (<see cref="RunByTheInstaller"/>).
     /// </summary>
     private static Dictionary<string, WindowsIdentity> SignedInUsers()
     {

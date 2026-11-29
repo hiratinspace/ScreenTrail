@@ -21,6 +21,11 @@
     An older package built from the same payload. Installed first, so the test can check that an
     upgrade replaces it and keeps the user's data.
 
+.PARAMETER RebuiltMsi
+    A second package of the same version, built from the same payload (so with a product code of its
+    own). Installed over the package, to check it replaces it as an upgrade: one product registered, no
+    uninstall step run, the user's data kept.
+
 .PARAMETER Bundle
     ScreenTrail-Setup.exe. Installed and uninstalled after the package, with a link planted where the
     data folder would be, to check the uninstall leaves what a link points at untouched. Installed with
@@ -35,6 +40,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Msi,
     [Parameter(Mandatory = $true)][string]$Version,
     [string]$OlderMsi,
+    [string]$RebuiltMsi,
     [string]$Bundle,
     [string]$Logs = (Join-Path ([IO.Path]::GetTempPath()) 'screentrail-installer-logs'),
     [switch]$Force
@@ -53,6 +59,8 @@ $uninstallKeys = @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall', 
 # The backend address the packages are given. Under .invalid, which never resolves (RFC 6761), so a service
 # started with it in place reaches nobody.
 $smokeBackend = 'https://screentrail-smoke.invalid'
+# The setup program's upgrade code (installer/Bundle.wxs), which its Programs and Features entry carries.
+$bundleUpgradeCode = '{B06B249C-CE0B-47AF-AD9E-C7FF7D00A4C0}'
 $decoyName = 'ScreenTrail.SmokeDecoy'
 $decoyCommand = '"C:\Elsewhere\ScreenTrail.Dev\ScreenTrail.UI.exe"'
 
@@ -306,6 +314,122 @@ function Get-BackendUrl {
     }
 }
 
+function Get-MsiProperty([string]$Path, [string]$Name) {
+    # A value from a package's Property table, read with the database opened read-only and closed again
+    # before anything installs the package. Windows Installer's automation objects are late-bound COM, so
+    # each call goes through IDispatch by name, inline: a COM object written to the pipeline (returned from
+    # a helper) could be enumerated on the way.
+    $call = [Reflection.BindingFlags]::InvokeMethod
+    $get = [Reflection.BindingFlags]::GetProperty
+    $installer = New-Object -ComObject WindowsInstaller.Installer
+    $database = $null
+    $view = $null
+    $record = $null
+    $value = $null
+    try {
+        $database = $installer.GetType().InvokeMember('OpenDatabase', $call, $null, $installer, @($Path, 0))
+        $query = 'SELECT `Value` FROM `Property` WHERE `Property` = ''{0}''' -f $Name
+        $view = $database.GetType().InvokeMember('OpenView', $call, $null, $database, @($query))
+        $null = $view.GetType().InvokeMember('Execute', $call, $null, $view, $null)
+        $record = $view.GetType().InvokeMember('Fetch', $call, $null, $view, $null)
+        if ($null -ne $record) {
+            $value = [string]$record.GetType().InvokeMember('StringData', $get, $null, $record, @(1))
+        }
+        $null = $view.GetType().InvokeMember('Close', $call, $null, $view, $null)
+    } finally {
+        foreach ($object in @($record, $view, $database, $installer)) {
+            if ($null -ne $object) {
+                $null = [Runtime.InteropServices.Marshal]::ReleaseComObject($object)
+            }
+        }
+        $record = $null
+        $view = $null
+        $database = $null
+        $installer = $null
+        [GC]::Collect()
+        [GC]::WaitForPendingFinalizers()
+    }
+    return $value
+}
+
+function Get-RelatedProducts([string]$UpgradeCode) {
+    # The product codes Windows Installer has registered under the upgrade code, one per line of output.
+    $get = [Reflection.BindingFlags]::GetProperty
+    $installer = New-Object -ComObject WindowsInstaller.Installer
+    try {
+        $list = $installer.GetType().InvokeMember('RelatedProducts', $get, $null, $installer, @($UpgradeCode))
+        $count = [int]$list.GetType().InvokeMember('Count', $get, $null, $list, $null)
+        for ($i = 0; $i -lt $count; $i++) {
+            [string]$list.GetType().InvokeMember('Item', $get, $null, $list, @($i))
+        }
+    } finally {
+        $null = [Runtime.InteropServices.Marshal]::ReleaseComObject($installer)
+    }
+}
+
+function Get-PackedGuid([string]$Guid) {
+    # Windows Installer's registry form of a product code: the first three groups reversed, then each
+    # byte of the rest with its two hex digits swapped.
+    $g = $Guid.Trim('{', '}').Replace('-', '').ToUpperInvariant()
+    $packed = (-join $g.Substring(0, 8)[7..0]) + (-join $g.Substring(8, 4)[3..0]) + (-join $g.Substring(12, 4)[3..0])
+    for ($i = 16; $i -lt 32; $i += 2) {
+        $packed += "$($g[$i + 1])$($g[$i])"
+    }
+    return $packed
+}
+
+function Test-SourcesInPackageCache([string]$What, [string]$UpgradeCode) {
+    # Review finding C-01: every source Windows Installer keeps for the installed product, the one a later
+    # elevated repair reads, must be in the administrators-only Package Cache, never in the folder the
+    # setup program was started from (an update folder the technician can write to).
+    $cache = (Join-Path $env:ProgramData 'Package Cache').TrimEnd('\') + '\'
+    $products = @(Get-RelatedProducts $UpgradeCode)
+    Check "$What`: one product registered" ($products.Count -eq 1) "found $($products.Count)"
+    foreach ($product in $products) {
+        $key = "HKLM:\SOFTWARE\Classes\Installer\Products\$(Get-PackedGuid $product)\SourceList"
+        $sources = @()
+        $net = Get-ItemProperty -Path "$key\Net" -ErrorAction SilentlyContinue
+        if ($net) {
+            $sources += @($net.PSObject.Properties | Where-Object { $_.Name -match '^\d+$' } | ForEach-Object { [string]$_.Value })
+        }
+        $last = [string](Get-ItemProperty -Path $key -ErrorAction SilentlyContinue).LastUsedSource
+        if ($last) {
+            $sources += ($last -replace '^[nmu];\d+;', '')
+        }
+        $outside = @($sources | Where-Object { -not ([Environment]::ExpandEnvironmentVariables($_)).StartsWith($cache, [StringComparison]::OrdinalIgnoreCase) })
+        Write-Host "  sources of $product`: $($sources -join ' | ')"
+        Check "$What`: every source a repair reads is in the Package Cache" ($sources.Count -gt 0 -and $outside.Count -eq 0) "outside: $($outside -join ', ')"
+    }
+}
+
+function Invoke-DocumentedUninstall([string]$What, [string]$UpgradeCode, [string]$LogPrefix) {
+    # Review finding C-05: docs/dev/installer.md's uninstall, which works whichever package installed or last
+    # upgraded ScreenTrail. Every product under the upgrade code by msiexec /x, then the setup program's
+    # entry, if one is left, by its own quiet uninstall command.
+    $since = Get-Date
+    $products = @(Get-RelatedProducts $UpgradeCode)
+    Check "$What`: one product registered under the upgrade code" ($products.Count -eq 1) "found $($products.Count)"
+    $n = 0
+    foreach ($product in $products) {
+        $n++
+        $code = Invoke-Msi '/x' $product "$LogPrefix-product-$n.log"
+        Check "$What`: msiexec /x $product /qn exits 0" ($code -eq 0) "exit $code"
+    }
+    $bundles = @(Get-ArpEntries | Where-Object { $_.PSObject.Properties['BundleUpgradeCode'] -and @($_.BundleUpgradeCode) -contains $bundleUpgradeCode })
+    Note "$What`: setup program entries left after the product's removal" "$($bundles.Count)"
+    foreach ($entry in $bundles) {
+        $quiet = [string]$entry.QuietUninstallString
+        $parsed = $quiet -match '^"([^"]+)"\s*(.*)$'
+        Check "$What`: the setup program's entry has a quiet uninstall command" $parsed $quiet
+        if ($parsed) {
+            $code = Invoke-Process $Matches[1] "$($Matches[2]) /norestart /log `"$(Join-Path $Logs "$LogPrefix-setup-entry.log")`""
+            Check "$What`: the setup program's leftover entry uninstalls, exit 0" ($code -eq 0) "exit $code"
+        }
+    }
+    Test-Removed
+    Test-ReleaseWait (Get-UninstallReport $Logs $since)
+}
+
 function Test-AddressNotLogged([string]$What, [string]$Prefix) {
     # The setup program's log and the package's log it writes beside it (and msiexec's own) name BACKENDURL
     # but show the value as asterisks: the variable and the package's properties are hidden. One line is
@@ -478,7 +602,7 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 if (-not $Force -and ((Test-Path $installDir) -or (Test-Path $dataDir))) {
     throw "ScreenTrail is installed here, or $dataDir exists. This test uninstalls it and deletes that folder; run it on a throwaway machine, or pass -Force."
 }
-foreach ($file in @($Msi, $OlderMsi, $Bundle) | Where-Object { $_ }) {
+foreach ($file in @($Msi, $OlderMsi, $RebuiltMsi, $Bundle) | Where-Object { $_ }) {
     if (-not (Test-Path $file)) {
         throw "$file does not exist."
     }
@@ -507,6 +631,30 @@ Check 'and installs nothing there' (-not (Test-Path (Join-Path $elsewhere 'Scree
 Check 'and registers nothing' (@(Get-ArpEntries).Count -eq 0)
 Remove-Item $elsewhere -Recurse -Force -ErrorAction SilentlyContinue
 
+# C-06: the expected folder is Windows Installer's own ProgramFiles64Folder, so a caller whose environment
+# points ProgramW6432 at the other folder too is refused the same way, and the folder the package expected,
+# in the installer's own property list, is still the one under Program Files.
+Write-Step 'A silent install into another folder is refused when the caller''s ProgramW6432 points there too'
+$spoofRoot = Join-Path $env:SystemDrive 'ScreenTrailSpoof'
+$savedProgramW6432 = $env:ProgramW6432
+try {
+    $env:ProgramW6432 = $spoofRoot
+    $code = Invoke-Msi '/i' $Msi 'install-elsewhere-environment.log' "INSTALLFOLDER=$(Join-Path $spoofRoot 'ScreenTrail')"
+} finally {
+    $env:ProgramW6432 = $savedProgramW6432
+}
+$spoofLog = @(Get-Content (Join-Path $Logs 'install-elsewhere-environment.log') -ErrorAction SilentlyContinue)
+Check 'msiexec /i with INSTALLFOLDER and ProgramW6432 both outside Program Files is refused by the folder check' ($code -eq 1603 -and @($spoofLog | Where-Object { $_ -match 'RefuseInstallFolder\. Return value 3' }).Count -ge 1) "exit $code"
+Check 'and installs nothing there' (-not (Test-Path (Join-Path $spoofRoot 'ScreenTrail\ScreenTrail.Service.exe')))
+Check 'and registers nothing' (@(Get-ArpEntries).Count -eq 0)
+$expectedFolder = @($spoofLog | ForEach-Object { [regex]::Match($_, '^Property\(S\): EXPECTEDINSTALLFOLDER = (.*)$') } | Where-Object { $_.Success } | ForEach-Object { $_.Groups[1].Value.Trim() }) | Select-Object -Last 1
+if ($expectedFolder) {
+    Check 'the folder the installer expected is the one under Program Files' ($expectedFolder -eq "$installDir\") "EXPECTEDINSTALLFOLDER $expectedFolder"
+} else {
+    Note 'the installer log has no property list with EXPECTEDINSTALLFOLDER' 'the refusal above is the check'
+}
+Remove-Item $spoofRoot -Recurse -Force -ErrorAction SilentlyContinue
+
 # --- Install (and upgrade) -----------------------------------------------------------------------------
 # A fresh profile need not have a Run key of its own yet (some hosted images do not), and the checks
 # below plant values in it.
@@ -529,8 +677,9 @@ if ($OlderMsi) {
 
     Write-Step 'Silent upgrade to the new package while the service is running'
     # ST-113: the update installer holds the package open, sharing it for reading only, for as long as
-    # Windows Installer runs. The upgrade runs the same way here, so a package Windows Installer could not
-    # open alongside that handle fails this check rather than a technician's update.
+    # it runs. The package is the setup program since DEC-05 (held the same way in its upgrade below);
+    # the MSI is held here too, so a package Windows Installer could not open alongside that handle fails
+    # this check rather than an MSP's deployment.
     # And another program reads the service's executable as the old version is removed.
     $since = Get-Date
     $holder = Start-ForeignHolder 'msiexec /qn upgrade'
@@ -572,10 +721,16 @@ try {
 }
 Check 'the installed service answers --capabilities with JSON' (($code -eq 0 -or $code -eq 1) -and $null -ne $json) "exit $code"
 
-$gallery = Join-Path $Logs 'gallery'
-$code = Invoke-Process $uiExe "--gallery --screenshot `"$gallery`"" 180
-$pngs = @(Get-ChildItem $gallery -Filter '*.png' -ErrorAction SilentlyContinue)
-Check 'the installed UI renders its gallery (WPF from the single file)' ($code -eq 0 -and $pngs.Count -ge 3) "exit $code, $($pngs.Count) images"
+# K6: the screenshot harness is compiled out of the installer's build, so the installed UI carries none of
+# its switches (the single file is not compressed, so its strings are there to read). WPF from the single
+# file is proved below, where the installed UI is started and opens its window for Restart Manager.
+# A .NET string is UTF-16 and may start at an odd offset, so the file is read both ways.
+$uiBytes = [System.IO.File]::ReadAllBytes($uiExe)
+$uiText = @([System.Text.Encoding]::Unicode.GetString($uiBytes, 0, $uiBytes.Length), [System.Text.Encoding]::Unicode.GetString($uiBytes, 1, $uiBytes.Length - 1))
+$switches = @(@('--screenshot', '--gallery', '--note', '--hud') | Where-Object { $name = $_; @($uiText | Where-Object { $_.Contains($name) }).Count -gt 0 })
+$uiText = $null
+$uiBytes = $null
+Check "the installed UI has no screenshot harness (none of its switches is in the file)" ($switches.Count -eq 0) "found: $($switches -join ', ')"
 
 Check 'the installed service starts and writes its pipe token' (Start-InstalledService)
 
@@ -770,6 +925,7 @@ if ($Bundle) {
     Test-AddressNotLogged 'setup program install' 'setup-install'
     $bundles = @(Get-ArpEntries | Where-Object { $_.PSObject.Properties['BundleVersion'] })
     Check 'the setup program is listed in Programs and Features' ($bundles.Count -eq 1) "found $($bundles.Count)"
+    Test-SourcesInPackageCache 'setup program install from a folder the user can write' (Get-MsiProperty $Msi 'UpgradeCode')
 
     # A folder outside the profile, and the data folder replaced by a junction to it. The uninstall must
     # leave the junction and everything it points at.
@@ -798,15 +954,15 @@ if ($Bundle) {
     Remove-Item $sentinel -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-# --- Upgrades the way the update installer and the setup program run them, with the executable held ----
-# ST-113's update installer starts msiexec /i <package> /passive /norestart; the setup program upgrades
-# through its own engine. Each runs over the older package with its service running, while another program
-# reads the service's executable from the moment that service ends, and must end 0 with the new version
-# installed and nothing left for a restart.
+# --- Upgrades with msiexec /passive and with the setup program, with the executable held -----------------
+# An MSP may push the MSI with /passive; ST-113's update installer starts the setup program with
+# /passive /norestart (DEC-05), which upgrades through its own engine. Each runs over the older package with
+# its service running, while another program reads the service's executable from the moment that service
+# ends, and must end 0 with the new version installed and nothing left for a restart.
 if ($OlderMsi) {
-    Write-Step 'Upgrade with the update installer''s command line while another program reads the service'
+    Write-Step 'Upgrade with msiexec /passive while another program reads the service'
     $code = Invoke-Msi '/i' (Resolve-Path $OlderMsi).Path 'install-older-2.log'
-    Check 'msiexec /i older /qn exits 0 (for the update installer''s upgrade)' ($code -eq 0) "exit $code"
+    Check 'msiexec /i older /qn exits 0 (for the msiexec /passive upgrade)' ($code -eq 0) "exit $code"
     Check 'the installed service starts and writes its pipe token' (Start-InstalledService)
     $since = Get-Date
     $holder = Start-ForeignHolder 'msiexec /passive upgrade'
@@ -834,8 +990,15 @@ if ($OlderMsi) {
         Check 'the installed service starts and writes its pipe token' (Start-InstalledService)
         $since = Get-Date
         $holder = Start-ForeignHolder 'setup program upgrade'
-        $code = Invoke-Process $Bundle "/quiet /norestart /log `"$(Join-Path $Logs 'setup-upgrade.log')`""
+        # Held open for reading only, as the update installer holds the setup program it starts (DEC-05).
+        $held = [System.IO.File]::Open($Bundle, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
+        try {
+            $code = Invoke-Process $Bundle "/quiet /norestart /log `"$(Join-Path $Logs 'setup-upgrade.log')`""
+        } finally {
+            $held.Dispose()
+        }
         Check 'ScreenTrail-Setup.exe /quiet over the older package exits 0, with no restart needed' ($code -eq 0) "exit $code"
+        Check 'the setup program ran while it was held open for reading only, as the update installer holds it' ($code -eq 0)
         Test-SetupLog 'setup program upgrade' 'setup-upgrade.log' $code
         $upgradeReport = Get-UninstallReport $Logs $since 'ScreenTrail upgrade:'
         $upgradeReport | ForEach-Object { Write-Host "  $_" }
@@ -843,6 +1006,7 @@ if ($OlderMsi) {
         Test-InstalledLayout $version
         $address = Get-BackendUrl
         Check 'the setup program''s upgrade, given no BACKENDURL, kept the address already on the machine' ($address -eq $smokeBackend) "value: $address"
+        Test-SourcesInPackageCache 'setup program upgrade over an MSI install' (Get-MsiProperty $Msi 'UpgradeCode')
 
         Write-Step 'Silent uninstall with the setup program, after its upgrade'
         $since = Get-Date
@@ -854,7 +1018,7 @@ if ($OlderMsi) {
     } else {
         $since = Get-Date
         $code = Invoke-Msi '/x' $Msi 'uninstall-2.log'
-        Check 'msiexec /x /qn exits 0, with no restart needed (after the update installer''s upgrade)' ($code -eq 0) "exit $code"
+        Check 'msiexec /x /qn exits 0, with no restart needed (after the msiexec /passive upgrade)' ($code -eq 0) "exit $code"
         Test-Removed
         Test-ReleaseWait (Get-UninstallReport $Logs $since)
     }
@@ -863,6 +1027,212 @@ if ($OlderMsi) {
     if (Test-Path $dataDir) {
         Remove-Item $dataDir -Recurse -Force
     }
+}
+
+# --- A second package of the same version replaces the installed one ------------------------------------
+# C-09: every build has a product code of its own, and two builds can carry one version (a local build left
+# at its default, the unsigned and the signed package of one CI run). Installed over the first, the second
+# must replace it as an upgrade: one product registered under the upgrade code, no uninstall step run, the
+# user's data kept. Its uninstall is then the only one there is.
+if ($RebuiltMsi) {
+    $RebuiltMsi = (Resolve-Path $RebuiltMsi).Path
+    Write-Step 'A rebuilt package of the same version replaces the installed one'
+    $upgradeCode = $null
+    $firstCode = $null
+    $rebuiltCode = $null
+    $alike = $false
+    try {
+        $upgradeCode = Get-MsiProperty $Msi 'UpgradeCode'
+        $firstCode = Get-MsiProperty $Msi 'ProductCode'
+        $rebuiltCode = Get-MsiProperty $RebuiltMsi 'ProductCode'
+        $alike = (Get-MsiProperty $RebuiltMsi 'ProductVersion') -eq (Get-MsiProperty $Msi 'ProductVersion') -and (Get-MsiProperty $RebuiltMsi 'UpgradeCode') -eq $upgradeCode
+    } catch {
+        Write-Host "  Reading the packages' Property tables failed: $($_.Exception.Message)"
+    }
+    Check 'the rebuilt package has the same version and upgrade code, and a product code of its own' ($alike -and $firstCode -and $rebuiltCode -and $rebuiltCode -ne $firstCode) "$firstCode then $rebuiltCode"
+    $code = Invoke-Msi '/i' $Msi 'install-same-version.log'
+    Check 'msiexec /i /qn exits 0 (before the rebuilt package)' ($code -eq 0) "exit $code"
+    Check 'the installed service starts and writes its pipe token' (Start-InstalledService)
+    $since = Get-Date
+    $code = Invoke-Msi '/i' $RebuiltMsi 'install-same-version-rebuilt.log'
+    Check 'msiexec /i rebuilt /qn over the same version exits 0, with no restart needed' ($code -eq 0) "exit $code"
+    $related = @(if ($upgradeCode) { Get-RelatedProducts $upgradeCode })
+    Check 'exactly one product is registered under the upgrade code, the rebuilt one' ($related.Count -eq 1 -and $related[0] -eq $rebuiltCode) ($related -join ', ')
+    Check 'the replacement ran no uninstall step' (@(Get-UninstallReport $Logs $since).Count -eq 0)
+    Check 'the replacement kept the user data (store key still there)' (Test-Path (Join-Path $dataDir 'store.key'))
+    Test-InstalledLayout $version
+
+    Write-Step 'Silent uninstall after the same-version replacement'
+    $since = Get-Date
+    $n = 0
+    # Every product left under the upgrade code (one, or two if the second installed beside the first);
+    # by the packages themselves if the code could not be read.
+    $products = $(if ($upgradeCode) { @(Get-RelatedProducts $upgradeCode) } else { @($RebuiltMsi, $Msi) })
+    foreach ($product in $products) {
+        $n++
+        $code = Invoke-Msi '/x' $product "uninstall-same-version-$n.log"
+        Check "msiexec /x $product /qn exits 0, with no restart needed" ($code -eq 0 -or ($code -eq 1605 -and -not $upgradeCode)) "exit $code"
+    }
+    Test-Removed
+    Test-ReleaseWait (Get-UninstallReport $Logs $since)
+    if (Test-Path $dataDir) {
+        Remove-Item $dataDir -Recurse -Force
+    }
+}
+
+# --- An MSI pushed over a setup install, then the documented uninstall ----------------------------------
+# C-05: an RMM tool pushes ScreenTrail.msi (here another build of the same version, which replaces the
+# installed one as an upgrade) over a setup program's install. The product the setup program installed is
+# gone, its own entry stays, and the documented uninstall (by product, then the setup entry) must leave
+# nothing of ScreenTrail behind.
+if ($Bundle -and $RebuiltMsi) {
+    Write-Step 'An MSI pushed over a setup install, then the documented uninstall'
+    $code = Invoke-Process $Bundle "/quiet /norestart /log `"$(Join-Path $Logs 'setup-install-c05.log')`""
+    Check 'ScreenTrail-Setup.exe /quiet exits 0 (before the MSI is pushed over it)' ($code -eq 0) "exit $code"
+    Test-SetupLog 'setup program install before the MSI push' 'setup-install-c05.log' $code
+    $code = Invoke-Msi '/i' (Resolve-Path $RebuiltMsi).Path 'install-msi-over-setup.log'
+    Check 'msiexec /i of another build over the setup install exits 0' ($code -eq 0) "exit $code"
+    Test-InstalledLayout $version
+    $rows = @(Get-ArpEntries)
+    Note 'Programs and Features rows after the MSI push over the setup install' "$($rows.Count)"
+    Invoke-DocumentedUninstall 'after an MSI pushed over a setup install' (Get-MsiProperty $Msi 'UpgradeCode') 'uninstall-c05'
+    if (Test-Path $dataDir) {
+        Remove-Item $dataDir -Recurse -Force
+    }
+}
+
+# --- The backend address: given by an administrator, on an install or an upgrade ------------------------
+# C-02: the address properties are not Secure, so Windows Installer takes BACKENDURL only from a command line
+# that is already elevated, and drops it from anyone else's. A repair keeps the address on the machine,
+# whoever starts it: msiexec /f hands none of its command line's properties to Windows Installer's service
+# (the first hosted run's log: the service's command line had only REINSTALL and REINSTALLMODE), and a
+# repair whose command line does carry another address, as an administrator's msiexec /i of the installed
+# product with REINSTALL does, is refused by the package's address check. A new address that is not https
+# with a host name, or that carries a user name, a password or a query, is refused before anything is
+# installed.
+$otherBackend = 'https://screentrail-smoke-other.invalid'
+
+function Get-ServiceCommandLine([object[]]$Lines) {
+    # The command line Windows Installer's service ran with, as a verbose log records it (the property
+    # values hidden), or $null if the log has none.
+    return @($Lines | Where-Object { $_ -match '^MSI \(s\) .*: Command Line: ' }) | Select-Object -First 1
+}
+
+function Test-RepairKeepsAddress([string]$Action, [string]$LogName, [string]$Properties, [string]$Who) {
+    # A repair given another address may not change the one on the machine. Two outcomes are right: the
+    # package's address check refuses it (1603, RefuseBackendUrlChange), or it runs and BACKENDURL never
+    # reached Windows Installer's service. A repair that runs with BACKENDURL on the service's command line
+    # fails, whatever its exit code, and either way the address must be the one the machine had.
+    $code = Invoke-Msi $Action $productCode $LogName $Properties
+    $lines = @(Get-Content (Join-Path $Logs $LogName) -ErrorAction SilentlyContinue)
+    $refused = @($lines | Where-Object { $_ -match 'RefuseBackendUrlChange\. Return value 3' }).Count -ge 1
+    $server = Get-ServiceCommandLine $lines
+    $carried = [bool]$server -and ($server -match '\sBACKENDURL=')
+    $path = $null
+    if ($code -eq 1603 -and $refused) {
+        $path = 'refused by the address check (RefuseBackendUrlChange)'
+    } elseif ($code -eq 0 -and $server -and -not $carried) {
+        $path = 'ran, and BACKENDURL never reached Windows Installer''s service (not on its command line)'
+    }
+    Check "$Who given another address cannot change it: refused by the address check, or BACKENDURL never reaches Windows Installer's service" ([bool]$path) "exit $code, refused: $refused, service command line logged: $([bool]$server), BACKENDURL on it: $carried"
+    if ($path) {
+        Note "$Who given another address" $path
+    }
+    $address = Get-BackendUrl
+    Check 'and the address on the machine is unchanged' ($address -eq $smokeBackend) "value: $address"
+}
+
+Write-Step 'A new backend address that is not https with a host name, or that carries a user name or a query, is refused'
+$n = 0
+foreach ($bad in @('http://screentrail-smoke.invalid', 'https://', 'https://smoke:smoke@screentrail-smoke.invalid', 'https://screentrail-smoke.invalid/?next=1')) {
+    $n++
+    $log = "install-bad-address-$n.log"
+    $code = Invoke-Msi '/i' $Msi $log "BACKENDURL=$bad"
+    $refused = @(Get-Content (Join-Path $Logs $log) -ErrorAction SilentlyContinue | Where-Object { $_ -match 'RefuseBackendUrl\. Return value 3' }).Count -ge 1
+    Check "msiexec /i BACKENDURL=$bad is refused by the address check" ($code -eq 1603 -and $refused) "exit $code"
+    Check 'and registers nothing' (@(Get-ArpEntries).Count -eq 0)
+}
+Check 'and no backend address was written' ($null -eq (Get-BackendUrl))
+
+Write-Step 'A repair keeps the backend address on the machine'
+$code = Invoke-Msi '/i' $Msi 'install-address.log' "BACKENDURL=$smokeBackend"
+Check 'msiexec /i BACKENDURL=... /qn exits 0 (for the repair checks)' ($code -eq 0) "exit $code"
+$address = Get-BackendUrl
+Check 'msiexec wrote BACKENDURL to HKLM\SOFTWARE\ScreenTrail\BackendUrl (before the repairs)' ($address -eq $smokeBackend) "value: $address"
+$productCode = $null
+try {
+    $productCode = Get-MsiProperty $Msi 'ProductCode'
+} catch {
+    Write-Host "  Reading the package's product code failed: $($_.Exception.Message)"
+}
+Check 'the package''s product code was read' ([bool]$productCode) "$productCode"
+if ($productCode) {
+    Test-RepairKeepsAddress '/fm' 'repair-address-administrator.log' "BACKENDURL=$otherBackend" "an administrator's repair (msiexec /fm)"
+    Test-RepairKeepsAddress '/i' 'repair-address-administrator-reinstall.log' "REINSTALL=ALL REINSTALLMODE=m BACKENDURL=$otherBackend" "an administrator's repair (msiexec /i REINSTALL=ALL)"
+
+    # A standard user's repair, as a second account on the machine would start it. Windows may want an
+    # administrator first for a repair started without elevation, which a /qn run cannot ask for: then the
+    # repair does not run at all, and the address must still be unchanged.
+    $plainName = 'stplain' + (Get-Random -Minimum 1000 -Maximum 9999)
+    $plainPassword = [guid]::NewGuid().ToString('N') + 'Aa1!'
+    $plainFolder = Join-Path $env:SystemDrive 'ScreenTrailSmokeRepair'
+    $plainLog = Join-Path $plainFolder 'repair-address-standard-user.log'
+    $plainCode = $null
+    $plainCreated = $false
+    try {
+        New-LocalUser -Name $plainName -Password (ConvertTo-SecureString $plainPassword -AsPlainText -Force) -Description 'ScreenTrail installer smoke test' | Out-Null
+        $plainCreated = $true
+        New-Item -ItemType Directory -Force -Path $plainFolder | Out-Null
+        $null = & icacls.exe $plainFolder /grant "${plainName}:(OI)(CI)M"
+        $credential = New-Object System.Management.Automation.PSCredential($plainName, (ConvertTo-SecureString $plainPassword -AsPlainText -Force))
+        $msiexec = Join-Path $env:SystemRoot 'System32\msiexec.exe'
+        $process = Start-Process -FilePath $msiexec -ArgumentList "/fm `"$productCode`" /qn /norestart /l*v `"$plainLog`" BACKENDURL=$otherBackend" -Credential $credential -WorkingDirectory $plainFolder -PassThru
+        $null = $process.Handle
+        if ($process.WaitForExit(180000)) {
+            $plainCode = $process.ExitCode
+        } else {
+            $process.Kill()
+            $plainCode = -1
+        }
+    } catch {
+        Note 'a standard user''s repair could not be started here' $_.Exception.Message
+    }
+    if (Test-Path $plainLog) {
+        Copy-Item -LiteralPath $plainLog -Destination $Logs -Force
+    }
+    $plainLines = @(Get-Content -LiteralPath $plainLog -ErrorAction SilentlyContinue)
+    $address = Get-BackendUrl
+    Check "a standard user's repair given another address leaves the address on the machine unchanged" ($address -eq $smokeBackend) "exit $plainCode, value: $address"
+    if ($plainCode -eq 0) {
+        $dropped = @($plainLines | Where-Object { $_ -match 'Ignoring disallowed property BACKENDURL' }).Count
+        $plainServer = Get-ServiceCommandLine $plainLines
+        Note "the standard user's repair ran" "Windows Installer's log has 'Ignoring disallowed property BACKENDURL' $dropped times; BACKENDURL on the service's command line: $([bool]$plainServer -and ($plainServer -match '\sBACKENDURL='))"
+    } elseif ($null -ne $plainCode) {
+        Note "the standard user's repair did not run here" "exit $plainCode; the address check above holds either way"
+    }
+    if ($plainCreated) {
+        $plainSid = $null
+        try { $plainSid = (New-Object Security.Principal.NTAccount($plainName)).Translate([Security.Principal.SecurityIdentifier]).Value } catch { $plainSid = $null }
+        if ($plainSid) {
+            Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $plainSid } | Remove-CimInstance -ErrorAction SilentlyContinue
+        }
+        Remove-LocalUser -Name $plainName -ErrorAction SilentlyContinue
+    }
+    Remove-Item $plainFolder -Recurse -Force -ErrorAction SilentlyContinue
+
+    $code = Invoke-Msi '/fm' $productCode 'repair-address.log'
+    $address = Get-BackendUrl
+    Check 'a repair without BACKENDURL exits 0 and keeps the address' ($code -eq 0 -and $address -eq $smokeBackend) "exit $code, value: $address"
+}
+
+Write-Step 'Silent uninstall after the repairs'
+$since = Get-Date
+$code = Invoke-Msi '/x' $Msi 'uninstall-address.log'
+Check 'msiexec /x /qn exits 0, with no restart needed (after the repairs)' ($code -eq 0) "exit $code"
+Test-Removed
+Test-ReleaseWait (Get-UninstallReport $Logs $since)
+if (Test-Path $dataDir) {
+    Remove-Item $dataDir -Recurse -Force
 }
 
 # Anything of ScreenTrail's still running here would be a failure above; ended now, so it cannot hold the

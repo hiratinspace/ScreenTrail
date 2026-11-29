@@ -24,8 +24,13 @@ public sealed record RedactionOptions
     public TimeSpan ReportEvery { get; init; } = TimeSpan.FromSeconds(1);
 
     /// <summary>
-    /// Below this, a frame is treated as unreadable rather than as clean. A page of text the recogniser
-    /// could not make out is the one place a secret is most likely to be hiding.
+    /// Below this mean confidence, a frame is treated as unreadable rather than as clean. A page of text
+    /// the recogniser could not make out is the one place a secret is most likely to be hiding.
+    ///
+    /// Only a recogniser that reports a confidence can trip it. The Windows engine reports none and
+    /// returns <c>1.0</c> for every frame, so on Windows this gate discards nothing. What it was for is done
+    /// there by looking at the picture (<see cref="TextCoverage"/>): a frame the engine read only in part is
+    /// kept, with the areas that look like text where no word was read masked (docs/security/data-flow.md).
     /// </summary>
     public double MinimumConfidence { get; init; } = 0.3;
 }
@@ -403,6 +408,31 @@ public sealed class RedactionWorker(
         }
 
         var regions = redaction.Regions.ToList();
+
+        // What the recogniser cannot report is looked for in the picture itself (A-02): a QR code is never
+        // text, and text it read no word of is not in the words. Found in the decoded pixels before the
+        // masker paints them, and painted with the text's masks; the stored text is unchanged, since none
+        // of it was read. A check that fails, or stops at
+        // its bound with part of the picture not searched, leaves the picture unchecked, so the frame goes,
+        // as for a masker that fails or a pattern scan that did not finish.
+        IReadOnlyList<MaskedRegion>? picture;
+        try
+        {
+            picture = PictureRegions(decoded, text.Words, regions);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            picture = null;
+        }
+
+        if (picture is null)
+        {
+            await DiscardAsync(queued.SessionId, unread: false, settled, ct).ConfigureAwait(false);
+            return;
+        }
+
+        regions.AddRange(picture);
+        var counts = WithPicture(redaction.Counts, picture.Count);
         var sensitive = LoginScreenHeuristic.LooksLikeLogin(text.Words);
         if (sensitive)
         {
@@ -456,14 +486,60 @@ public sealed class RedactionWorker(
         // my screen", and the honest answer is a number per kind, never the matches themselves (INV-10).
         if (store is IAuditLog audit)
         {
-            foreach (var (kind, count) in redaction.Counts)
+            foreach (var (kind, count) in counts)
             {
                 await audit.RecordAsync(
                     AuditTypes.FrameRedacted, queued.SessionId, count, AuditDetail.Of(kind), ct).ConfigureAwait(false);
             }
         }
 
-        Record(redaction.Counts, Stopwatch.GetElapsedTime(started));
+        Record(counts, Stopwatch.GetElapsedTime(started));
+    }
+
+    /// <summary>
+    /// The masks the picture itself needs (A-02): the square of every QR code on it, and every block that
+    /// looks like text where no word was read and nothing is masked yet. None from a frame the platform
+    /// gives no brightness for; on Windows every decoded frame gives it. Null when the QR search did not
+    /// cover the whole picture. The brightness is cleared as soon as it has been looked at.
+    /// </summary>
+    private static IReadOnlyList<MaskedRegion>? PictureRegions(DecodedFrame? decoded, IReadOnlyList<OcrWord> words, IReadOnlyList<MaskedRegion> found)
+    {
+        var brightness = decoded?.ReadBrightness();
+        if (brightness is null)
+        {
+            return [];
+        }
+
+        try
+        {
+            var codes = QrCodeFinder.Find(brightness);
+            if (!codes.Complete)
+            {
+                return null;
+            }
+
+            return [.. codes.Codes, .. TextCoverage.Unread(brightness, words, [.. found, .. codes.Codes])];
+        }
+        finally
+        {
+            brightness.Clear();
+        }
+    }
+
+    /// <summary>
+    /// The frame's counts with the picture's masks added, as <see cref="MaskKind.SensitiveContext"/>:
+    /// covered for what the picture holds, not for a match in its text. Counts only (INV-10).
+    /// </summary>
+    private static IReadOnlyDictionary<MaskKind, int> WithPicture(IReadOnlyDictionary<MaskKind, int> counts, int picture)
+    {
+        if (picture == 0)
+        {
+            return counts;
+        }
+
+        var all = new Dictionary<MaskKind, int>(counts);
+        all[MaskKind.SensitiveContext] = all.GetValueOrDefault(MaskKind.SensitiveContext) + picture;
+        return all;
     }
 
     /// <summary>

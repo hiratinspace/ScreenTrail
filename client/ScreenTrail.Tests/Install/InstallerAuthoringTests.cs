@@ -62,6 +62,27 @@ public sealed class InstallerAuthoringTests
     }
 
     [Fact]
+    public void ARebuildOfTheInstalledVersionReplacesItAsAnUpgrade()
+    {
+        // C-09: every build of the package has a product code of its own, and two builds can carry one
+        // version (a local build is 0.1.0 unless told otherwise; one CI run builds an unsigned and a signed
+        // package). A second package of the installed version replaces the installed one the way a newer
+        // version does: its removal is part of an upgrade (UPGRADINGPRODUCTCODE), so the user-data step does
+        // not run, and one ScreenTrail stays registered. A downgrade is still refused.
+        var upgrade = Assert.Single(Package().Descendants(Wix + "MajorUpgrade"));
+        Assert.Equal("yes", (string?)upgrade.Attribute("AllowSameVersionUpgrades"));
+        Assert.False(string.IsNullOrWhiteSpace((string?)upgrade.Attribute("DowngradeErrorMessage")));
+
+        // The hosted installer job builds a second package of the same version from the same payload and
+        // gives it to the smoke test, which installs one over the other and counts the products.
+        var ci = File.ReadAllText(Repo.File(".github", "workflows", "ci.yml"));
+        Assert.Contains("./installer/package.ps1 -Step Msi -Version \"0.1.${{ github.run_number }}\" -MsiName ScreenTrail-rebuilt.msi", ci, StringComparison.Ordinal);
+        Assert.Contains("-RebuiltMsi artifacts/installer/packages/ScreenTrail-rebuilt.msi", ci, StringComparison.Ordinal);
+        var smoke = File.ReadAllText(Repo.File("installer", "smoke-test.ps1"));
+        Assert.Contains("[string]$RebuiltMsi", smoke, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void TheServiceStartsAtSignInForEveryUser()
     {
         // ADR-0003: the service is a per-user process started from a Run key, inside the signed-in
@@ -79,6 +100,29 @@ public sealed class InstallerAuthoringTests
 
         var loginStartup = File.ReadAllText(Repo.File("client", "ScreenTrail.Service", "Host", "LoginStartup.cs"));
         Assert.Contains($"ServiceValueName = \"{InstalledFootprint.ServiceRunValue}\"", loginStartup, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Security review A-08: both programs are Windows Error Reporting's excluded applications for every
+    /// user, as WerAddExcludedApplication would list them, in a component the product's feature installs.
+    /// </summary>
+    [Fact]
+    public void BothProgramsAreExcludedFromWindowsErrorReporting()
+    {
+        var package = Package();
+        var excluded = package.Descendants(Wix + "RegistryValue")
+            .Where(v => (string?)v.Attribute("Key") == @"Software\Microsoft\Windows\Windows Error Reporting\ExcludedApplications")
+            .ToList();
+
+        Assert.Equal(["ScreenTrail.Service.exe", "ScreenTrail.UI.exe"], excluded.Select(v => (string?)v.Attribute("Name")).Order(StringComparer.Ordinal));
+        Assert.All(excluded, v =>
+        {
+            Assert.Equal("HKLM", (string?)v.Attribute("Root"));
+            Assert.Equal("integer", (string?)v.Attribute("Type"));
+            Assert.Equal("1", (string?)v.Attribute("Value"));
+        });
+        var component = (string?)excluded[0].Parent!.Attribute("Id");
+        Assert.Contains(package.Descendants(Wix + "ComponentRef"), r => (string?)r.Attribute("Id") == component);
     }
 
     /// <summary>
@@ -230,10 +274,18 @@ public sealed class InstallerAuthoringTests
     {
         // INSTALLFOLDER is a public property, so a command line could install somewhere ordinary users
         // can write, and the uninstall would then run the service from there as the system account. The
-        // package refuses any folder but ScreenTrail under the machine's own Program Files, worked out
-        // from the environment rather than from a property the same command line could set.
+        // package refuses any folder but ScreenTrail under the machine's own Program Files. C-06: that is
+        // ProgramFiles64Folder, which Windows Installer sets from the known folder and a command line cannot
+        // (a private property), the folder the Directory tree installs into; never an environment variable,
+        // which a caller's environment could set.
         var expected = Package().Descendants(Wix + "SetProperty").Single(p => (string?)p.Attribute("Id") == "EXPECTEDINSTALLFOLDER");
-        Assert.Equal(@"[%ProgramW6432]\ScreenTrail\", (string?)expected.Attribute("Value"));
+        Assert.DoesNotContain("[%", (string?)expected.Attribute("Value"), StringComparison.Ordinal);
+        Assert.Equal(@"[ProgramFiles64Folder]ScreenTrail\", (string?)expected.Attribute("Value"));
+        Assert.Equal("CostInitialize", (string?)expected.Attribute("Before"));
+        Assert.Equal("both", (string?)expected.Attribute("Sequence"));
+
+        // And the smoke test tries the other folder with the caller's ProgramW6432 pointed at it as well.
+        Assert.Contains("$env:ProgramW6432 = $spoofRoot", File.ReadAllText(Repo.File("installer", "smoke-test.ps1")), StringComparison.Ordinal);
 
         var refusal = Package().Descendants(Wix + "CustomAction").Single(a => (string?)a.Attribute("Id") == "RefuseInstallFolder");
         Assert.False(string.IsNullOrWhiteSpace((string?)refusal.Attribute("Error")));
@@ -314,13 +366,70 @@ public sealed class InstallerAuthoringTests
         foreach (var id in new[] { "BACKENDURL", "BACKENDURLKEPT", "BACKENDURLLEGACY" })
         {
             var property = package.Descendants(Wix + "Property").Single(p => (string?)p.Attribute("Id") == id);
-            Assert.Equal("yes", (string?)property.Attribute("Secure"));
 
             // Windows Installer's log names the property and shows asterisks for it, as the service never
             // logs the address. (A verbose log's record of the registry write still has the value; the
             // smoke test allows that one line and no other.)
             Assert.Equal("yes", (string?)property.Attribute("Hidden"));
         }
+    }
+
+    /// <summary>The condition of a refusal both sequences run once the address properties are worked out.</summary>
+    private const string AnAddressChangedByARepair =
+        "REINSTALL AND BACKENDURL AND BACKENDURL <> BACKENDURLKEPT AND BACKENDURL <> BACKENDURLLEGACY";
+
+    private const string ANewAddressOfTheWrongShape =
+        "BACKENDURL AND NOT (REMOVE~=\"ALL\") AND BACKENDURL <> BACKENDURLKEPT AND BACKENDURL <> BACKENDURLLEGACY AND "
+        + "(NOT (BACKENDURL ~<< \"https://\") OR BACKENDURL ~= \"https://\" OR BACKENDURL ~<< \"https:///\" OR BACKENDURL >< \"@\" OR BACKENDURL >< \"?\")";
+
+    [Fact]
+    public void TheBackendAddressIsSetOnlyByAnAdministratorAndOnlyByAnInstallOrAnUpgrade()
+    {
+        // C-02. A public property crosses from a command line that is not elevated to the elevated half of
+        // an install only when it is Secure. None of the address properties is, so only an administrator's
+        // or the system account's command line sets the address. The kept values do not need to cross:
+        // AppSearch, which finds them, and the two steps that fall back to them run in the elevated half too.
+        var package = Package();
+        var properties = package.Descendants(Wix + "Property").Where(p => ((string?)p.Attribute("Id"))?.StartsWith("BACKENDURL", StringComparison.Ordinal) == true).ToList();
+        Assert.Equal(["BACKENDURL", "BACKENDURLKEPT", "BACKENDURLLEGACY"], properties.Select(p => (string)p.Attribute("Id")!).Order(StringComparer.Ordinal));
+        Assert.All(properties, p => Assert.Null(p.Attribute("Secure")));
+        Assert.Equal("both", (string?)package.Descendants(Wix + "SetProperty").Single(p => (string?)p.Attribute("Id") == "BACKENDURL" && p.Attribute("Action") is null).Attribute("Sequence"));
+        Assert.Equal("both", (string?)package.Descendants(Wix + "SetProperty").Single(p => (string?)p.Attribute("Action") == "SetBACKENDURLFromLegacy").Attribute("Sequence"));
+
+        // A repair keeps the address on the machine: one given on its command line that differs from it is
+        // refused, before anything is changed. An install and an upgrade still take a new one.
+        // And a new address is an https address with a host and no user name, password or query, or the
+        // install is refused; an address already on the machine is never refused, so an upgrade or a repair
+        // that keeps it goes through, and an uninstall is never refused.
+        foreach (var (id, condition) in new[] { ("RefuseBackendUrlChange", AnAddressChangedByARepair), ("RefuseBackendUrl", ANewAddressOfTheWrongShape) })
+        {
+            var refusal = package.Descendants(Wix + "CustomAction").Single(a => (string?)a.Attribute("Id") == id);
+            Assert.Equal(["Error", "Id"], refusal.Attributes().Select(a => a.Name.LocalName).Order(StringComparer.Ordinal));
+            Assert.Contains("BACKENDURL", (string?)refusal.Attribute("Error"), StringComparison.Ordinal);
+            foreach (var sequence in new[] { "InstallUISequence", "InstallExecuteSequence" })
+            {
+                var scheduled = package.Descendants(Wix + sequence).Elements(Wix + "Custom").Single(c => (string?)c.Attribute("Action") == id);
+                Assert.Equal("SetBACKENDURLFromLegacy", (string?)scheduled.Attribute("After"));
+                Assert.Equal(condition, (string?)scheduled.Attribute("Condition"));
+            }
+        }
+    }
+
+    [Fact]
+    public void TheSmokeTestHoldsEveryRepairGivenAnotherAddressToTheAddressOnTheMachine()
+    {
+        // C-02, after the first hosted run. A repair given another address passes when the package's check
+        // refuses it, or when it runs and BACKENDURL never reached Windows Installer's service (msiexec /f
+        // hands none of its command line's properties on): the smoke test reads that from the service's
+        // command line in the verbose log, so a repair that runs with BACKENDURL there fails, and an exit
+        // code alone decides nothing. Both repair forms are tried, msiexec /f and an msiexec /i of the
+        // installed product with REINSTALL, which does hand its properties on.
+        var smoke = File.ReadAllText(Repo.File("installer", "smoke-test.ps1"));
+        Assert.Contains("function Test-RepairKeepsAddress(", smoke, StringComparison.Ordinal);
+        Assert.Contains("'^MSI \\(s\\) .*: Command Line: '", smoke, StringComparison.Ordinal);
+        Assert.Contains("($code -eq 0 -and $server -and -not $carried)", smoke, StringComparison.Ordinal);
+        Assert.Contains("Test-RepairKeepsAddress '/fm' 'repair-address-administrator.log' \"BACKENDURL=$otherBackend\"", smoke, StringComparison.Ordinal);
+        Assert.Contains("Test-RepairKeepsAddress '/i' 'repair-address-administrator-reinstall.log' \"REINSTALL=ALL REINSTALLMODE=m BACKENDURL=$otherBackend\"", smoke, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -477,6 +586,42 @@ public sealed class InstallerAuthoringTests
         Assert.True(mode > 0 && mode < mutex, "the uninstall mode is dispatched before the single-instance mutex is taken");
     }
 
+    [Theory]
+    [InlineData("InstalledFootprint.UninstallFlag")]
+    [InlineData("InstalledFootprint.UpgradeReleaseFlag")]
+    public void TheInstallersStepsRunBeforeTheForeignCodeRefusal(string flag)
+    {
+        // C-10: Windows Installer runs these as the system account with the machine's environment and
+        // ignores their exit code. A machine-wide profiler variable that arrived after ScreenTrail was in use
+        // made the refusal exit first, so the uninstall removed the files and left every key, credential and
+        // Run value. Neither step reads user data or takes input, and the refusal cannot keep foreign code out
+        // anyway, only stop a process going on as ScreenTrail.
+        var program = File.ReadAllText(Repo.File("client", "ScreenTrail.Service", "Program.cs"));
+
+        var mode = program.IndexOf($"args.Contains({flag}, StringComparer.Ordinal)", StringComparison.Ordinal);
+        var refusal = program.IndexOf("RunningHonestly.WhyNotToStart(", StringComparison.Ordinal);
+        Assert.True(mode > 0 && refusal > 0 && mode < refusal, $"{flag} is dispatched before the foreign-code refusal");
+    }
+
+    [Fact]
+    public void TheInstallersStepsAreRunOnlyForTheSystemAccount()
+    {
+        // C-07: every installer route runs both steps as the system account (deferred, not impersonated).
+        // An elevated administrator is not the installer: with no session token to ask for, everybody looks
+        // signed out and every user's key and credentials would go, with no confirmation and no record.
+        var check = Method(Source("UninstallCleanup.cs"), "internal static bool RunByTheInstaller()");
+
+        Assert.Contains("return identity.IsSystem;", check, StringComparison.Ordinal);
+        Assert.DoesNotContain("IsInRole", check, StringComparison.Ordinal);
+        Assert.DoesNotContain("Administrator", check, StringComparison.Ordinal);
+        foreach (var id in new[] { "RemoveUserData", "ReleaseForUpgrade" })
+        {
+            var action = Package().Descendants(Wix + "CustomAction").Single(a => (string?)a.Attribute("Id") == id);
+            Assert.Equal("deferred", (string?)action.Attribute("Execute"));
+            Assert.Equal("no", (string?)action.Attribute("Impersonate"));
+        }
+    }
+
     [Fact]
     public void TheUninstallStepWaitsForTheInstalledFilesAfterEverythingElseItDoes()
     {
@@ -582,6 +727,59 @@ public sealed class InstallerAuthoringTests
         Assert.Contains("return UpgradeRelease.Run(Console.Out);", program[mode..program.IndexOf("SingleInstance.TryAcquire", StringComparison.Ordinal)], StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Review finding C-01, DEC-05: the self-update starts the verified setup program, never the MSI on its
+    /// own. The setup program's engine copies the package into the administrators-only Package Cache
+    /// before Windows Installer reads it, so the source a later repair goes back to is that copy and not
+    /// the technician's update folder. The MSI stays for RMM tools and Intune.
+    /// </summary>
+    [Fact]
+    public void TheSelfUpdateStartsTheVerifiedSetupProgramWhoseEngineCachesThePackage()
+    {
+        var launcher = File.ReadAllText(Repo.File("client", "ScreenTrail.Service", "Update", "WindowsUpdates.cs"));
+        Assert.DoesNotContain("msiexec", launcher, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("new ProcessStartInfo(package) { UseShellExecute = false", launcher, StringComparison.Ordinal);
+
+        // The engine keeps the package it installed (Cache="keep" is WiX's default), so repairs have it.
+        var package = Assert.Single(Bundle().Descendants(Wix + "MsiPackage"));
+        Assert.Contains((string?)package.Attribute("Cache"), new string?[] { null, "keep" });
+
+        // The manifest names, hashes and sizes the setup program, and CI hands it the setup program.
+        var script = File.ReadAllText(Repo.File("installer", "update-manifest.ps1"));
+        Assert.Contains("$packageUrl = \"$base$Version/ScreenTrail-Setup.exe\"", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("ScreenTrail.msi", script, StringComparison.Ordinal);
+        var runs = File.ReadAllLines(Repo.File(".github", "workflows", "ci.yml"))
+            .Where(l => l.Contains("update-manifest.ps1 -Channel pilot", StringComparison.Ordinal)).ToList();
+        Assert.Equal(2, runs.Count);
+        Assert.All(runs, l => Assert.Contains(" -Setup artifacts/installer/packages/ScreenTrail-Setup.exe ", l, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Review finding C-05, DEC-05: after an upgrade by the other package (an MSI pushed over a setup
+    /// install, or a setup update over an MSI one), the setup program's own uninstall can leave ScreenTrail
+    /// installed. The documented uninstall works whichever package came last: every product under the
+    /// package's upgrade code by <c>msiexec /x</c>, then the setup program's entry, if one is left.
+    /// </summary>
+    [Fact]
+    public void TheDocumentedUninstallRemovesTheProductByItsUpgradeCodeAndThenTheSetupEntry()
+    {
+        var doc = File.ReadAllText(Repo.File("docs", "dev", "installer.md"));
+        var section = doc[doc.IndexOf("## Uninstall it", StringComparison.Ordinal)..];
+        var next = section.IndexOf("\n## ", 3, StringComparison.Ordinal);
+        section = next > 0 ? section[..next] : section;
+        var upgrade = (string)Package().Root!.Element(Wix + "Package")!.Attribute("UpgradeCode")!;
+        var bundle = (string)Bundle().Root!.Element(Wix + "Bundle")!.Attribute("UpgradeCode")!;
+
+        var byProduct = section.IndexOf($"'RelatedProducts', $get, $null, $msi, @('{upgrade}')", StringComparison.Ordinal);
+        var removal = section.IndexOf("\"/x $product /qn /norestart", StringComparison.Ordinal);
+        var leftover = section.IndexOf($"$_.BundleUpgradeCode -contains '{bundle}'", StringComparison.Ordinal);
+        Assert.True(byProduct > 0, "the products are found by the package's upgrade code");
+        Assert.True(removal > byProduct, "and each is removed with msiexec /x");
+        Assert.True(leftover > removal, "then the setup program's entry, if one is left");
+        Assert.Contains("harmless", section, StringComparison.Ordinal);
+        Assert.Contains("C:\\Program Files\\ScreenTrail\\ScreenTrail.Service.exe", section, StringComparison.Ordinal);
+    }
+
     private static string Source(string file) => File.ReadAllText(Repo.File("client", "ScreenTrail.Service", "Install", file));
 
     /// <summary>A block-bodied method's text, from its signature to its closing brace at member indentation.</summary>
@@ -623,6 +821,40 @@ public sealed class InstallerAuthoringTests
         var theme = File.ReadAllText(Repo.File("client", "ScreenTrail.UI", "Theme", "ThemeManager.cs"));
         Assert.Contains("resources.MergedDictionaries[index] = next;", theme, StringComparison.Ordinal);
         Assert.DoesNotContain("MergedDictionaries.Remove(_colors)", theme, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheInstallersBuildSaysSoInItsOwnCode()
+    {
+        // K1, B-02, K6: what the installer packages is known to the code it compiles, so a copy taken out
+        // of Program Files, renamed or stripped of its signature is still the installer's build.
+        var constants = Packaged()["DefineConstants"];
+        Assert.Contains("$(DefineConstants)", constants, StringComparison.Ordinal);
+        Assert.Contains(";SCREENTRAIL_INSTALLER", constants, StringComparison.Ordinal);
+
+        foreach (var project in new[] { "ScreenTrail.Service", "ScreenTrail.UI" })
+        {
+            var kind = File.ReadAllText(Repo.File("client", project, "BuildKind.cs"));
+            Assert.Matches(new Regex(@"#if SCREENTRAIL_INSTALLER\s+public static bool Installer => true;\s+#else\s+public static bool Installer => false;\s+#endif"), kind);
+        }
+    }
+
+    [Fact]
+    public void TheServiceDecidesInstalledFromItsBuildAndTheMachinesSettings()
+    {
+        // K1: installed is the installer's build, the install folder or the signed service executable, and
+        // a build that is none of them reads the variables only where the machine has no address or its
+        // administrator allowed development overrides.
+        var host = File.ReadAllText(Repo.File("client", "ScreenTrail.Service", "Host", "CaptureHost.cs"));
+        Assert.Contains("installerBuild: BuildKind.Installer", host, StringComparison.Ordinal);
+        Assert.Contains("var machineBackend = MachineBackend.Read();", host, StringComparison.Ordinal);
+        Assert.Contains("var overridesAllowed = MachineBackend.DevelopmentOverridesAllowed();", host, StringComparison.Ordinal);
+        Assert.Contains("DeploymentAddresses.Resolve(installed, machineBackend, Environment.GetEnvironmentVariable, overridesAllowed)", host, StringComparison.Ordinal);
+        Assert.Contains("DeploymentAddresses.FallbackToken(installed, Environment.GetEnvironmentVariable, machineBackend, overridesAllowed)", host, StringComparison.Ordinal);
+
+        var machine = File.ReadAllText(Repo.File("client", "ScreenTrail.Service", "Host", "MachineBackend.cs"));
+        Assert.Contains("DeploymentAddresses.DevelopmentOverridesValue", machine, StringComparison.Ordinal);
+        Assert.Contains("RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64)", machine, StringComparison.Ordinal);
     }
 
     /// <summary>The properties Packaging.props sets when the installer build asks for them.</summary>

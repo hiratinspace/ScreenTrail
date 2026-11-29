@@ -74,10 +74,12 @@ public static class CallerCheck
             return null;
         }
 
+        // The technician's tenant as well as the device's: a device row that paired one tenant with another
+        // tenant's technician is a caller of neither (D-10).
         var device = await db.Devices
             .AsNoTracking()
             .Include(d => d.User)
-            .SingleOrDefaultAsync(d => d.Id == deviceId && d.TenantId == tenantId && d.UserId == userId, ct)
+            .SingleOrDefaultAsync(d => d.Id == deviceId && d.TenantId == tenantId && d.UserId == userId && d.User!.TenantId == tenantId, ct)
             .ConfigureAwait(false);
 
         if (device is null || device.RevokedAt is not null || device.User is null || device.User.DisabledAt is not null)

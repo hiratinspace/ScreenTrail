@@ -294,15 +294,18 @@ token on their own. Once a device is activated, `SCREENTRAIL_DEVICE_TOKEN` is ig
 environment's token, delete that file while the service is stopped. Both variables are for development
 builds only: an installed build (signed, or running from Program Files) ignores them and reads its backend
 address from the machine-wide setting the installer writes (`docs/dev/installer.md`, `BACKENDURL`). The `curl` lines above are the same
-two calls made by hand. `--offboard-tenant <id>` deletes every row of a tenant.
+two calls made by hand. `--offboard-tenant <id>` shows what a tenant holds, and `--offboard-tenant <id> --confirm "<tenant name>"` deletes every row of it.
 
 These operator commands (`--invite`, `--offboard-tenant`, `--set-policy`, `--rotate-vault-keys`) run with
 the service's own configuration, so they need `Jwt:SigningKey` as well as the connection string: the host
 checks the key before any command runs and stops with a message naming the setting when it is missing or
-shorter than 32 bytes.
+is not base64 or hex of at least 32 random bytes.
 
 The tenant's policy (ST-047): `--set-policy <tenant-id> retention=3 local-only=true locked=true` writes
-a new versioned row; devices apply it within the hour, and the diagnostics panel shows the version.
+a new versioned row; devices apply it within the hour, and the diagnostics panel shows the version. It
+starts from the tenant's latest policy and changes only the fields named, printing each one before and
+after; `retention=7` later leaves the lock on. Turning `locked` or `local-only` off takes
+`--confirm-unlock` as well, and an unknown key or a malformed value is refused with nothing written.
 
 Usage telemetry (ST-098) is off until switched on in Settings → Privacy & Redaction; the fields it
 sends are listed there and in `shared/contracts/session-metric.v1.json`, and nothing else ever is.

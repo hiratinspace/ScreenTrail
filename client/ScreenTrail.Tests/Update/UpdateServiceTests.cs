@@ -113,7 +113,20 @@ public sealed class UpdateServiceTests : IDisposable
         var ready = updates.Ready!;
         Assert.StartsWith(_dir, ready.Path, StringComparison.Ordinal);
         Assert.Equal(Package, await File.ReadAllBytesAsync(ready.Path, TestContext.Current.CancellationToken));
-        Assert.Equal([Path.GetFileName(ready.Path)], Directory.GetFiles(_dir, "*.msi*").Select(Path.GetFileName));
+        Assert.Equal([Path.GetFileName(ready.Path)], Directory.GetFiles(_dir, "ScreenTrail-*").Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public async Task AReleaseIsKeptAsTheSetupProgramItIsInstalledWith()
+    {
+        // Review finding C-01, DEC-05: an update is ScreenTrail-Setup.exe. Its engine copies the package
+        // into the administrators-only Package Cache before Windows Installer reads it, so a later repair
+        // goes back to that copy and never to the technician's own folder.
+        _ = _feed.Answer(StableManifest, Envelope(_signer, Payload())).Answer(PackageUrl(), Package);
+        var updates = Service();
+
+        Assert.Equal(UpdateState.Ready, (await updates.CheckAsync(TestContext.Current.CancellationToken)).State);
+        Assert.Equal("ScreenTrail-Setup-0.1.20.exe", Path.GetFileName(updates.Ready!.Path));
     }
 
     [Fact]
@@ -162,7 +175,7 @@ public sealed class UpdateServiceTests : IDisposable
 
         Assert.Equal(UpdateState.Refused, status.State);
         Assert.Null(updates.Ready);
-        Assert.Empty(Directory.GetFiles(_dir, "*.msi*"));
+        Assert.Empty(Directory.GetFiles(_dir, "ScreenTrail-*"));
         Assert.Contains(_log.Lines, l => l.Level == LogLevel.Warning && l.Text.Contains("SHA-256", StringComparison.Ordinal));
     }
 
@@ -174,7 +187,7 @@ public sealed class UpdateServiceTests : IDisposable
         var status = await Service().CheckAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(UpdateState.Refused, status.State);
-        Assert.Empty(Directory.GetFiles(_dir, "*.msi*"));
+        Assert.Empty(Directory.GetFiles(_dir, "ScreenTrail-*"));
     }
 
     [Fact]
@@ -196,6 +209,115 @@ public sealed class UpdateServiceTests : IDisposable
         var status = await Service().CheckAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(UpdateState.Failed, status.State);
+    }
+
+    [Fact]
+    public async Task APolicyHeldByLocalOnlyAsksNothingEvenWhereTheGuardWouldLetItOut()
+    {
+        // DEC-03: before the fetch, local-only in the cache or the technician's own setting holds every
+        // check, the admin's exception included.
+        _policy = _policy with { HeldByLocalOnly = true };
+
+        var status = await Service().CheckAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(UpdateState.Blocked, status.State);
+        Assert.Contains("Local-only", status.Sentence, StringComparison.Ordinal);
+        Assert.Empty(_feed.Requests);
+    }
+
+    [Fact]
+    public async Task ADownloadThatStopsSendingIsGivenUpAndTheCheckEnds()
+    {
+        // Review finding C-08 (c): a package host that sends headers and then nothing would otherwise
+        // keep the download, and the check's lock Install waits on, for as long as it liked.
+        _ = _feed.Answer(StableManifest, Envelope(_signer, Payload())).Answer(PackageUrl(), () => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StreamContent(new StallingStream(Package[..1000])),
+        });
+        var time = new TickingTime(DateTimeOffset.UtcNow);
+        var updates = Service(time: time);
+
+        var check = updates.CheckAsync(TestContext.Current.CancellationToken);
+        await Seen(updates, s => s.State == UpdateState.Downloading);
+        for (var i = 0; i < 1500 && !check.IsCompleted; i++)
+        {
+            time.Advance(TimeSpan.FromSeconds(10));
+            await Task.Delay(20, TestContext.Current.CancellationToken);
+        }
+
+        var status = await check.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        Assert.Equal(UpdateState.Failed, status.State);
+        Assert.Null(updates.Ready);
+    }
+
+    [Fact]
+    public async Task AnOversizedRecordOfReleasesSeenIsIgnored()
+    {
+        // Review finding C-08 (b): the record is a few dozen bytes. One far larger is not ours, and is
+        // not read whole at every check; ignoring it costs only what deleting it would.
+        Directory.CreateDirectory(_dir);
+        await File.WriteAllTextAsync(Path.Combine(_dir, "seen.json"), "{\"stable\":\"0.1.25\"}" + new string(' ', 1024 * 1024), TestContext.Current.CancellationToken);
+        _ = _feed.Answer(StableManifest, Envelope(_signer, Payload())).Answer(PackageUrl(), Package);
+
+        var status = await Service().CheckAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(UpdateState.Ready, status.State);
+        Assert.True(new FileInfo(Path.Combine(_dir, "seen.json")).Length < 4096, "the record is written again, small");
+    }
+
+    [Fact]
+    public void WithNoBackendTheUpdateLoopDoesNotTakeTheCachedPolicyAsTheTenants()
+    {
+        // Review finding C-08 (a): with no backend there is no fetch, so the cached policy (a file the
+        // technician can edit) is never taken as fetched; the update loop runs under the defaults with
+        // every stricter cached field kept (UpdatePolicies.BeforeFetch).
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "client", "ScreenTrail.sln")))
+        {
+            directory = directory.Parent;
+        }
+
+        var host = File.ReadAllText(Path.Combine(directory?.FullName ?? throw new InvalidOperationException("Not inside the repository."), "client", "ScreenTrail.Service", "Host", "CaptureHost.cs"));
+        var call = host[host.IndexOf("UpdatePolicy UpdatePolicyNow() => UpdatePolicies.Now(", StringComparison.Ordinal)..];
+        call = call[..call.IndexOf(';', StringComparison.Ordinal)];
+        Assert.Contains("backend is not null && policyFetched.Task.IsCompletedSuccessfully", call, StringComparison.Ordinal);
+        Assert.DoesNotContain("backend is null ||", call, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task WhileThePolicyIsAwaitedSettingsSaysSo()
+    {
+        // Review finding C-13: the technician sees why nothing has been checked yet.
+        var updates = Service(time: new TickingTime(DateTimeOffset.UtcNow));
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+
+        var running = updates.RunAsync(new TaskCompletionSource().Task, stop.Token);
+        await Seen(updates, s => s.State == UpdateState.Waiting && s.Sentence.Contains("waiting for your ScreenTrail admin's policy", StringComparison.Ordinal));
+
+        Assert.Empty(_feed.Requests);
+        await stop.CancelAsync();
+        await running.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task AfterABoundedWaitForThePolicyTheCheckRuns()
+    {
+        // Review finding C-13, DEC-03: a machine that cannot fetch its tenant's policy (not enrolled, or
+        // started during an outage) still gets updates, under the rules the host's fallback policy sets.
+        _ = _feed.Answer(StableManifest, Envelope(_signer, Payload("0.1.10")));
+        var time = new TickingTime(DateTimeOffset.UtcNow);
+        var updates = Service(time: time);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+
+        var running = updates.RunAsync(new TaskCompletionSource().Task, stop.Token);
+        await Seen(updates, s => s.State == UpdateState.Waiting && s.Sentence.Contains("admin's policy", StringComparison.Ordinal));
+        Assert.Empty(_feed.Requests);
+        time.Advance(TimeSpan.FromHours(2));
+        await Seen(updates, s => s.State == UpdateState.UpToDate);
+
+        Assert.Single(_feed.Requests);
+        await stop.CancelAsync();
+        await running.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -237,13 +359,31 @@ public sealed class UpdateServiceTests : IDisposable
         }
     }
 
-    private UpdateService Service(UpdateTrust? trust = null, bool signed = true, bool localOnly = false)
+    private UpdateService Service(UpdateTrust? trust = null, bool signed = true, bool localOnly = false, TimeProvider? time = null)
     {
         trust ??= Trust(_signer.Public);
         var egress = new EgressPolicy(ClientEgress.Settings(Backend, trust));
         egress.Apply(localOnly, enforced: false);
         var http = new HttpClient(new EgressGuard(egress, _feed));
-        return new UpdateService(http, trust, Installed, new PlainUpdateFolder(_dir), () => _policy, () => _busy, signed, _log);
+        return new UpdateService(http, trust, Installed, new PlainUpdateFolder(_dir), () => _policy, () => _busy, signed, _log, time);
+    }
+
+    private static Task Seen(UpdateService updates, Func<UpdateStatus, bool> what)
+    {
+        var seen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        updates.Changed += status =>
+        {
+            if (what(status))
+            {
+                seen.TrySetResult();
+            }
+        };
+        if (what(updates.Status))
+        {
+            seen.TrySetResult();
+        }
+
+        return seen.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
     }
 }
 

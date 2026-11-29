@@ -6,33 +6,38 @@ document that gets forwarded and never checked.
 
 Everything here is enforced in code and named against the invariant that enforces it. Where something is
 not yet built, it says so. **Revised 2026-09-28** against `main` after #168; not yet reviewed by a security
-lead.
+lead. **Corrected 2026-11-27** where it said more than the code does.
 
 ---
 
 ## The short version
 
-ScreenTrail watches a remote-support session on the **technician's** machine, turns it into a draft ticket
-note, and shows that note to the technician before anything leaves the device. It never publishes on its
-own.
+ScreenTrail watches a remote-support session on the **technician's** machine and turns it into a draft ticket
+note. To write the draft, the redacted screenshots, the masked text read from them and the masked transcript
+are sent to the drafting model when the session ends, about 30 seconds after it and before the technician
+opens Review (in local-only mode none of it is sent and the draft is written on the device). The technician then
+reviews the note and the screenshots, and nothing reaches the ticket until they press Publish: it never
+publishes on its own. Review governs what is published, not what the drafting model saw.
 
 ```
   Technician's machine                                          Your PSA
   ┌─────────────────────────────────────────────────┐          ┌──────────┐
   │                                                 │          │          │
-  │  screenshot ──► encrypted store ──► redaction   │          │ ticket   │
-  │  (on click or   (unreadable       (masks what   │          │ note     │
-  │   scene change)  until redacted)    it finds)   │          │          │
-  │                                        │        │          └──────────┘
-  │  microphone ───► transcript ───────────┤        │               ▲
-  │  (technician only)                     │        │               │
-  │                                        ▼        │               │
-  │                                  draft request ─┼──► model ─────┘
-  │                                        │        │    (or on-device)
-  │                                        ▼        │         ▲
-  │                                   YOU REVIEW ───┼─────────┘
-  │                                   AND PUBLISH   │    nothing goes further
-  │                                                 │    without this step
+  │  screenshot ──► redaction ──► encrypted store   │          │ ticket   │
+  │  (on click or   (masks what   (redacted         │          │ note     │
+  │   scene change)  it finds,     frames only)     │          │          │
+  │                  in memory)        │            │          └──────────┘
+  │  microphone ───► transcript ───────┤            │               ▲
+  │  (technician only)                 │            │               │
+  │                                    ▼            │               │
+  │                  draft request, sent when the   │               │
+  │                  session ends (redacted) ───────┼──► model      │
+  │                  (on the device in local-only)  │      │        │
+  │                                    ┌────────────┼──────┘        │
+  │                                    ▼            │               │
+  │                       YOU REVIEW AND PUBLISH ───┼───────────────┘
+  │                                                 │   nothing reaches the ticket
+  │                                                 │   without this step
   └─────────────────────────────────────────────────┘
 ```
 
@@ -58,8 +63,12 @@ cannot quietly add one.
 **Only the technician's microphone** is captured (INV-9). ScreenTrail does not record the customer's audio
 at all in v1. See [consent guidance](../legal/consent-guidance.md) for why that distinction matters.
 
-**Capture stops by itself** when a password field has focus, when an excluded application is in front,
-when a window is running as administrator, or when the screen looks sensitive. Those states **drop the
+**Capture stops by itself** when a password field on the technician's machine has focus, when an
+excluded application is in front, when a window is running as administrator, or when the screen looks
+sensitive. A password field on the customer's machine, seen through the remote-support tool, is not
+detected this way, because the technician's machine sees only the tool's picture of it; there the
+sign-in screen check and the masking below are what apply. A local application that does not answer
+Windows' accessibility interface (UI Automation) in time can be missed too. Those states **drop the
 data rather than hiding it** (INV-6): no screenshot is taken and no typing event is recorded for that
 interval. The gap is shown in the review screen so the technician can see that something was deliberately
 not captured, rather than wondering what went missing.
@@ -82,8 +91,12 @@ silent-capture mode.
 > show live state. The UI tells the service every two seconds that the pill is on screen and where, and
 > the service treats a pill it has not heard from in six seconds as absent, so a UI that has stopped
 > painting without closing does not count as an indicator. **While no indicator is reported, the service
-> suppresses capture** after a short grace for UI restarts, and writes the interval to the audit log; a
-> UI that crashed, was quit, or was never started cannot leave the service recording. Between 2026-09-15 and 2026-09-16 this
+> suppresses capture** after a short grace for UI restarts, and writes the interval to the audit log. A
+> UI that was never started cannot leave the service recording past that grace. A UI that crashed or was
+> quit closes its connection, which withdraws its report at once, so it leaves the service recording for
+> about the grace (three seconds) and no longer (since 2026-11-28, security review A-09). A UI that froze
+> with its connection open leaves it recording for up to about nine seconds (its last report counts for six
+> seconds, then the grace runs). What is captured in either time is kept like the rest of the session. Between 2026-09-15 and 2026-09-16 this
 > document said, correctly, that there was no indicator in the shipping build; an earlier version had
 > claimed one that did not exist.
 
@@ -103,8 +116,59 @@ unreadable frame retained is an unredacted frame, and the count reaches the draf
 than claims to have seen everything.
 
 Redaction runs on the device. It reads the text on each screenshot with the local OCR engine and masks
-what matches (card numbers, national insurance and social security numbers, API keys and tokens,
-password fields), and then, and only then, the frame becomes readable to the rest of the product.
+what matches, and then, and only then, the frame becomes readable to the rest of the product. The rules
+are written for the United States. What they mask:
+
+- Card numbers (Luhn-checked), United States social security numbers, and ITINs (`9XX-XX-XXXX`, or
+  nine digits after "ITIN").
+- API keys and tokens, private keys, BitLocker recovery keys (eight groups of six digits, or groups of
+  six after "recovery key"), the setup key an authenticator app shows when its QR code cannot be
+  scanned (base32 after words such as "secret key", "setup key" or "can't scan"), and the secret in an
+  `otpauth://` address.
+- Passwords beside a password label in English or in another language the sign-in check knows
+  (Kennwort, Passwort, mot de passe, contraseña, senha, wachtwoord, hasło, lösenord); a password inside
+  a web address (`https://user:password@host`, also with no user name as `redis://:password@host`
+  writes it, and one typed with an `@`, `#` or `?` in it); a Wi-Fi key as `netsh wlan show profile key=clear`
+  lists it ("Key Content") or as said ("the wifi key is ..."); every cell of a table's Password column,
+  where the header stands as a column of its own with another column beside it; and on a command line
+  the password of `net use`, `net user`, `psexec -p`, `cmdkey /pass:`, `-Password`, `--password` and
+  `ConvertTo-SecureString`. After `net use`, `net user` and `psexec -p` the value is masked only when it
+  looks like a password (a digit, a capital inside it, a symbol, or twelve characters or more), so a
+  plain word given there is not. `runas` takes no password on its command line; the password it asks
+  for is masked like any other beside its label, if the window shows it.
+
+Built and not switched on: Medicare, passport, driver's licence, bank routing (with its checksum) and
+bank account numbers, each masked only beside its label. They wait for a measurement of how much
+ordinary text each one masks on real screens; until then they are not masked.
+
+What the rules do not recognise, said plainly because a screenshot holding one is sent for drafting
+(see What leaves the device) and kept like any other: names, addresses, dates of birth, phone numbers
+and other free-form personal data; other countries' national identity numbers (a UK National Insurance
+number or a Canadian SIN, for example) and bank account numbers such as IBANs; password hashes and
+hexadecimal keys with no label, MFA backup codes and Windows product keys; a card number said as words;
+and anything that is a picture rather than text (below). Review's blur and exclude are the control for
+these, for what is published.
+
+Pattern masking works on the text the OCR engine read. A frame it could not read at all is deleted, but
+one it read only in part is kept, and text it did not read (small or scaled-down text in a remote viewer,
+low contrast, a script the installed language does not cover, handwriting) is not in the words the
+patterns see. So the worker also looks at the screenshot itself (2026-11-28): it cuts the frame into
+16-pixel cells and, on the pixels no word box covers, takes a cell for text when several of its rows
+cross many sharp edges, it has edges up and down as well, much of it is one flat shade, and a good share
+of its edges have that shade on one side. Cells like that beside one another, grown along the row to a
+line's ends, are masked as blocks, and the frame is kept: what was read stays readable. What this still
+misses: very faint text, text alone in one small patch, and text
+drawn over a photograph, where no shade is the paper; and it masks some things that are not text, such
+as dense icons or a sharp picture on a flat background, where no word was read. A frame whose picture
+cannot be checked is deleted and counted, like one the engine could not read. How much this masks on
+real screens, and what it costs, is measured on the Windows laptop. Pictures are not
+read as text, with one exception: a QR code, such as one an authenticator app is set up from, is found
+by the three squares in its corners (each a dark ring, a light ring and a dark centre, checked across,
+down and at the ring's corners, dark on light and light on dark) and its square is masked on the
+screenshot with a margin round it, before the screenshot is stored. A code turned at an angle other
+than a right angle, drawn so small that a module is under a pixel, or with a corner square covered or
+cut off by the window's edge, is not found and stays readable. How much is read through a remote viewer
+is measured below.
 
 The OCR engine is given each frame at twice its captured size (2026-11-11), because it reads small
 text badly and long random strings worst: on the hosted runner's probe, of 1,200 secrets drawn at 9
@@ -349,8 +413,9 @@ verification beside it.
 
 ## What leaves the device
 
-**Only when the technician presses Publish** (INV-3). There is no automatic publishing path in v1: not
-a scheduled one, not a "publish when confident" one. One press is one request: a refused publish is not
+**Two things carrying a session's content leave it: the drafting request, sent by itself when the session
+ends, and what the technician publishes.** Publishing happens only when the technician presses Publish (INV-3). There is no automatic
+publishing path in v1: not a scheduled one, not a "publish when confident" one. One press is one request: a refused publish is not
 sent again to learn why it was refused, and once anything has landed Publish is refused, so Retry (which
 sends only what failed) is the one way on.
 
@@ -365,7 +430,11 @@ For drafting, the note can be produced two ways:
 - **On the device.** Local-only mode means **zero egress**, enforced by an allowlist that defaults closed
   and takes the destination's purpose from the calling code rather than guessing it from the URL (INV-8).
   A tenant can lock this on for every machine.
-- **By a hosted model.** A redacted bundle is sent for one request. **The backend never writes frames to
+- **By a hosted model.** A redacted bundle is sent for one request, when the session ends: the draft is
+  queued as the session finishes and sent within about 30 seconds, before the technician opens Review. It
+  carries up to 25 of the session's screenshots. So a screenshot the technician excludes or blurs in
+  Review may already have gone to the drafting model in its redacted form; Review governs what is published to the ticket, not what the model saw. Holding the
+  draft until Review is not built yet (below). **The backend never writes frames to
   storage** (INV-7): they are held in memory for the duration of the request and are not persisted, and
   the backend's tests assert that its storage does not grow. The model is the one the deployment's
   `Summarization:Provider` names, and no other: Anthropic's Claude (`api.anthropic.com`, under the
@@ -403,10 +472,18 @@ Another fails if a second log sink is added beside the scrubbing one in either e
 is `SCREENTRAIL_LOG_LEVEL` on the client (`Logging:LogLevel:Default` on the backend) and Information
 unless said otherwise.
 
-**A crash leaves a stack trace and nothing else.** With `SCREENTRAIL_CRASH_REPORTS=1` a crash writes the
-exception types and frames (never the message, which is where a path or a title ends up) to
-`%LOCALAPPDATA%\ScreenTrail\crashes\`. Nothing reads that folder yet; sending is ST-098's. Without the
-opt-in nothing is written.
+**ScreenTrail's own crash report is a stack trace and nothing else.** With `SCREENTRAIL_CRASH_REPORTS=1` a
+crash writes the exception types and frames (never the message, which is where a path or a title ends up)
+to `%LOCALAPPDATA%\ScreenTrail\crashes\`. Nothing reads that folder yet; sending is ST-098's. Without the
+opt-in ScreenTrail writes nothing of its own. Left to itself, the .NET runtime would go on to write an entry
+to the Application event log with the error's message and stack (other users of the machine can read that
+log by default, and an MSP's log forwarder may collect it), and Windows Error Reporting would take the
+crash. So once the report is written, ScreenTrail ends its own process, before the runtime writes that
+entry; it tells Windows Error Reporting at start to take no copy of its memory and show nothing; and the
+installer lists both programs as Windows Error Reporting's excluded applications. None of that covers a
+stack overflow or a fault in native code, which end the process before any of ScreenTrail's code runs:
+those can still leave the runtime's entry, and where an administrator has turned crash dumps on for the
+machine, a copy of the process's memory, which can hold what ScreenTrail was working on at that moment.
 
 **A local-only session is drafted on the device** (ST-065 AC3). When the egress guard would refuse the
 drafting request (local-only mode, or no backend at all), nothing is queued and the note is written
@@ -452,15 +529,21 @@ holds no value of its own to show, so the panel cannot say one thing while the s
 
 ## What gets written down about what happened
 
-Every session keeps an audit log: frames captured, frames lost because they could not be redacted,
-suppressed intervals and why, redactions by kind, bytes sent and to which host, and every deletion. A
-frame turned away before it was captured, because redaction had fallen behind, is counted as lost and
-not as captured, so the lost count can be larger than the captured one.
+Every session keeps an audit log: when it started, paused, resumed and stopped, and who started and
+stopped it; frames captured, frames lost because they could not be redacted, suppressed intervals and
+why, redactions by kind, bytes sent and to which host, where a publish landed, and every deletion,
+including a screenshot blurred in Review. A change to a privacy or capture-scope setting saved in
+Settings, and each tenant policy that takes effect, is recorded too, by the setting's name and never its
+value. A frame turned away before it was captured, because redaction had fallen behind, is counted as
+lost and not as captured, so the lost count can be larger than the captured one. "Delete everything"
+removes the log along with the rest of the store.
 
-It is **hash-chained** (each row carries the hash of the one before it), so a row cannot be removed or
-altered without breaking every row after it. That matters most for the rows recording that data was
-*destroyed*, which are the ones somebody would want gone. The export says whether the chain verified, and
-contains no content.
+It is **hash-chained** (each row carries the hash of the one before it), so a row removed or altered
+breaks every row after it unless the chain is rewritten too. That matters most for the rows recording
+that data was *destroyed*, which are the ones somebody would want gone. The export says whether the chain
+verified, and contains no content. The chain is checked on the device, against the device's own file: it
+shows a careless edit, not a rewrite by the technician's own Windows account, which holds the store's key,
+nor an earlier copy of the store put back. Nothing off the device keeps the chain's head yet.
 
 ---
 
@@ -476,8 +559,10 @@ trust:
   the screen being captured. Worth saying aloud, since watching one is the product's entire premise.
 - **A technician who opens the wrong window.** Scope defaults and suppression reduce this; they do not
   eliminate it. The review step exists partly for this reason: the technician sees every screenshot
-  before it goes anywhere, and can exclude or blur any of them. A blur deletes the text read from that
-  screenshot as well as the pixels.
+  before anything is published to the ticket, and can exclude or blur any of them. A blur deletes the
+  text read from that screenshot as well as the pixels. Review comes after the drafting request,
+  though: the redacted screenshots have already been sent to the drafting model by then, unless the
+  device is in local-only mode.
 
 The full threat model, with mitigations mapped to tickets, is in [threat-model.md](threat-model.md).
 
@@ -545,6 +630,11 @@ This document describes what is enforced today. These are named here rather than
 - **The on-device model is not built** (ST-065). A local-only session is drafted on the device from
   its transcript and screenshots instead (a plainer note, marked local), so nothing leaves and
   nothing is lost.
+- **Drafting does not wait for Review.** A session's redacted screenshots, text and transcript go to the
+  drafting model when it ends, before the technician opens Review. A tenant setting to hold the draft
+  until the technician has reviewed the screenshots, and a note in Review on a screenshot excluded or
+  blurred after it was sent for drafting, are planned and not built. Local-only mode is the way to keep
+  a session's screenshots on the device today.
 - **Binaries are not signed** (ST-112). The peer check falls back to the same-directory rule on
   development builds, and the spare laptop's Application Control policy has blocked fresh service
   builds more than once.

@@ -64,9 +64,9 @@ public sealed class ManifestScriptTests : IDisposable
         // The pilot run holds the pilot key and identity only. The stable ones in its environment mean
         // the two environments are not separate, and nothing is read or signed.
         Directory.CreateDirectory(_dir);
-        var msi = Path.Combine(_dir, "ScreenTrail.msi");
-        File.WriteAllBytes(msi, new byte[1024]);
-        string[] release = ["-Channel", "pilot", "-Msi", msi, "-Version", "0.1.20", "-Out", Path.Combine(_dir, "out")];
+        var setup = Path.Combine(_dir, "ScreenTrail-Setup.exe");
+        File.WriteAllBytes(setup, new byte[1024]);
+        string[] release = ["-Channel", "pilot", "-Setup", setup, "-Version", "0.1.20", "-Out", Path.Combine(_dir, "out")];
 
         // Without the pilot key or the package base this run would otherwise pass as "not configured"
         // (the test below), so a failure here is the other channel's settings being refused.
@@ -81,10 +81,10 @@ public sealed class ManifestScriptTests : IDisposable
     {
         // Today's state: no key and no hosting. The build passes with a notice and writes no manifest.
         Directory.CreateDirectory(_dir);
-        var msi = Path.Combine(_dir, "ScreenTrail.msi");
-        File.WriteAllBytes(msi, new byte[1024]);
+        var setup = Path.Combine(_dir, "ScreenTrail-Setup.exe");
+        File.WriteAllBytes(setup, new byte[1024]);
 
-        var (exit, said) = Script(["-Channel", "pilot", "-Msi", msi, "-Version", "0.1.20", "-Out", Path.Combine(_dir, "out")]);
+        var (exit, said) = Script(["-Channel", "pilot", "-Setup", setup, "-Version", "0.1.20", "-Out", Path.Combine(_dir, "out")]);
 
         Assert.True(exit == 0, $"exit {exit}, and the script said: {said}");
         Assert.Contains("NOT SIGNED", said, StringComparison.Ordinal);
@@ -97,9 +97,9 @@ public sealed class ManifestScriptTests : IDisposable
         // ST-113 review: a build never signs stable, and nothing picks a channel for the caller. All three
         // are refused before the package is read or the vault is asked for anything.
         Directory.CreateDirectory(_dir);
-        var msi = Path.Combine(_dir, "ScreenTrail.msi");
-        File.WriteAllBytes(msi, new byte[1024]);
-        string[] release = ["-Msi", msi, "-Version", "0.1.20", "-Out", Path.Combine(_dir, "out")];
+        var setup = Path.Combine(_dir, "ScreenTrail-Setup.exe");
+        File.WriteAllBytes(setup, new byte[1024]);
+        string[] release = ["-Setup", setup, "-Version", "0.1.20", "-Out", Path.Combine(_dir, "out")];
 
         Assert.Contains("channel", Fails([.. release]), StringComparison.OrdinalIgnoreCase);
         Assert.Contains("channel", Fails(["-Channel", "all", .. release]), StringComparison.OrdinalIgnoreCase);

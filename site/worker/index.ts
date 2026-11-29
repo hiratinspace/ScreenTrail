@@ -2,12 +2,18 @@
  * The site's only server code. Cloudflare serves every page as a static file; this runs first only for
  * /api/* (wrangler.jsonc, run_worker_first). It handles one thing: POST /api/pilot, the pilot form.
  */
-import { check, compose, limits, sameOrigin } from './pilot';
+import { HSTS } from './hsts';
+import { check, compose, limits, sameOrigin, visitorKey } from './pilot';
 
 export interface Env {
   ASSETS: Fetcher;
   PILOT_MAIL: SendEmail;
+  /** Per visitor (visitorKey): five posts a minute, whatever they hold. */
   PILOT_LIMIT: RateLimit;
+  /** Per visitor: one enquiry sent a minute, far below PILOT_ALL, so one visitor cannot use it up. */
+  PILOT_SENT: RateLimit;
+  /** Every visitor together, one key: a ceiling on the enquiries the form sends (wrangler.jsonc). */
+  PILOT_ALL: RateLimit;
   PILOT_FROM: string;
   PILOT_TO: string;
 }
@@ -16,7 +22,7 @@ export interface Env {
 // pages; a redirect or an error carries them too. tests/headers.test.ts holds the two sets together.
 export const security: Record<string, string> = {
   'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
-  'Strict-Transport-Security': 'max-age=63072000; includeSubDomains; preload',
+  'Strict-Transport-Security': HSTS,
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   'Cross-Origin-Opener-Policy': 'same-origin',
@@ -67,8 +73,8 @@ export async function handlePilot(request: Request, env: Env): Promise<Response>
   const type = request.headers.get('Content-Type') ?? '';
   if (!type.toLowerCase().startsWith('application/x-www-form-urlencoded')) return plain(415, 'Send the form as a web form.');
 
-  const visitor = request.headers.get('CF-Connecting-IP') ?? 'unknown';
-  const { success } = await env.PILOT_LIMIT.limit({ key: `pilot:${visitor}` });
+  const visitor = visitorKey(request.headers.get('CF-Connecting-IP'));
+  const { success } = await env.PILOT_LIMIT.limit({ key: visitor });
   if (!success) return seeOther(request, '/pilot/busy/');
 
   const body = await readCapped(request, limits.bodyBytes);
@@ -77,6 +83,13 @@ export async function handlePilot(request: Request, env: Env): Promise<Response>
   const result = check(new URLSearchParams(body));
   if (result.kind === 'bot') return seeOther(request, '/pilot/thanks/');
   if (result.kind === 'invalid') return seeOther(request, '/pilot/problem/');
+
+  // Counted only for an enquiry that would be sent, so a typo or a bot does not use up an allowance. The
+  // visitor's own limit comes first: a visitor it refuses never spends the count shared by everyone.
+  const own = await env.PILOT_SENT.limit({ key: visitor });
+  if (!own.success) return seeOther(request, '/pilot/busy/');
+  const everyone = await env.PILOT_ALL.limit({ key: 'pilot:all' });
+  if (!everyone.success) return seeOther(request, '/pilot/busy/');
 
   const { subject, text } = compose(result.pilot);
   try {

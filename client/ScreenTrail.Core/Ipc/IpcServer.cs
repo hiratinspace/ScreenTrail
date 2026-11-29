@@ -63,6 +63,49 @@ public sealed class IpcServer : IAsyncDisposable
     public long RefusedConnections { get; private set; }
 
     /// <summary>
+    /// How many refusals of the pipe's name in a row before <see cref="NameHeld"/> is raised (security
+    /// review B-06). A name held for a moment, by this service's previous run while a UI lets go of it,
+    /// clears in fewer.
+    /// </summary>
+    public const int NameHeldNoticeAfter = 5;
+
+    /// <summary>
+    /// The pipe's name has been refused <see cref="NameHeldNoticeAfter"/> times in a row: another pipe,
+    /// perhaps another account's, holds it, and no UI can reach this service. Raised once per such run; the
+    /// server goes on trying, and the count starts again once the name is claimed. Raised on the accept
+    /// loop, so a handler must not block.
+    /// </summary>
+    public event Action? NameHeld;
+
+    /// <summary>How long the accept loop waits after a pipe instance could not be made. Settable for tests.</summary>
+    internal TimeSpan FactoryRetry { get; init; } = TimeSpan.FromSeconds(1);
+
+    private int _heldInARow;
+
+    /// <summary>
+    /// Called once, with this server's token, as soon as its first pipe instance has claimed the name and
+    /// before any connection is accepted: where the host writes the token file (security review B-07). A
+    /// copy of the service that cannot claim the name (the same account's second Windows session, say)
+    /// used to write its token over the running one's first, and every UI after that offered the running
+    /// service a token it never issued. The token must not be kept. An I/O failure in it is retried with the
+    /// next instance, and nothing is accepted until it has succeeded.
+    /// </summary>
+    public Action<byte[]>? Claimed { get; init; }
+
+    private bool _claimed;
+
+    /// <summary>How long verifying a client may take once its token has matched (security review B-08).</summary>
+    public static readonly TimeSpan DefaultVerificationTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// The bound on verifying a client, and on admitting it, once its token has matched. Separate from
+    /// <see cref="HandshakeTimeout"/>, which is for saying hello: a signed UI's first verification after a
+    /// boot (full signature checks on cold files) can take longer than that, and used to be dropped with
+    /// nothing said or recorded. Settable for tests.
+    /// </summary>
+    internal TimeSpan VerificationTimeout { get; init; } = DefaultVerificationTimeout;
+
+    /// <summary>
     /// How long a peer has to complete the handshake. A real client writes <c>hello</c> in the same
     /// breath as connecting; two seconds is generous for a local pipe and short enough that holding one
     /// open costs an attacker something.
@@ -187,13 +230,33 @@ public sealed class IpcServer : IAsyncDisposable
                 // from the UI. Backing off and retrying is the only safe answer, because the cause is
                 // usually the handle pressure that this loop's own connections created.
                 pipe = _pipeFactory();
+                _heldInARow = 0;
+                if (!_claimed)
+                {
+                    try
+                    {
+                        Claimed?.Invoke(_token);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        pipe.Dispose();
+                        throw;
+                    }
+
+                    _claimed = true;
+                }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 RefusedConnections++;
+                if (ex is PipeNameHeldException && ++_heldInARow == NameHeldNoticeAfter)
+                {
+                    NameHeld?.Invoke();
+                }
+
                 try
                 {
-                    await Task.Delay(TimeSpan.FromSeconds(1), _stopping.Token).ConfigureAwait(false);
+                    await Task.Delay(FactoryRetry, _stopping.Token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
@@ -229,12 +292,15 @@ public sealed class IpcServer : IAsyncDisposable
             // dropped to make room, which is the one least likely to be a real client: a real client
             // writes hello in the same breath as connecting, and is never the one that has been sitting
             // there longest saying nothing.
+            // As soon as the connection is in hand: a process that started after this cannot be the one that
+            // connected (B-01).
+            var connectedAt = DateTime.UtcNow;
             var id = Interlocked.Increment(ref _nextHandshake);
             var handshake = new Handshake(_stopping.Token);
             _handshakes[id] = handshake;
             EvictOldestSilent();
 
-            _ = HandleConnectionAsync(pipe, id, handshake);
+            _ = HandleConnectionAsync(pipe, id, handshake, connectedAt);
         }
     }
 
@@ -276,10 +342,11 @@ public sealed class IpcServer : IAsyncDisposable
     /// </summary>
     internal TimeSpan BroadcastTimeout { get; init; } = DefaultBroadcastTimeout;
 
-    private async Task HandleConnectionAsync(NamedPipeServerStream pipe, long id, Handshake handshake)
+    private async Task HandleConnectionAsync(NamedPipeServerStream pipe, long id, Handshake handshake, DateTime connectedAt)
     {
         var connection = new Connection(pipe);
         var counted = true;
+        var opened = false;
         try
         {
             // A handshake has to arrive promptly. Without a deadline, a peer that connects and sends
@@ -295,7 +362,11 @@ public sealed class IpcServer : IAsyncDisposable
                     {
                         _ = _handshakes.TryRemove(id, out _);
                         counted = false;
+
+                        // From here the bound is verification's own (B-08).
+                        handshake.Deadline(VerificationTimeout);
                     },
+                    connectedAt,
                     handshake.Token).ConfigureAwait(false);
                 if (reason is null)
                 {
@@ -305,7 +376,24 @@ public sealed class IpcServer : IAsyncDisposable
             catch (OperationCanceledException) when (!_stopping.IsCancellationRequested)
             {
                 RefusedConnections++;
-                return;
+
+                // Evicted for being the oldest of too many silent peers: dropped, as it always was, and not
+                // recorded, or a flood of them would be a flood of rows.
+                if (handshake.Evicted)
+                {
+                    return;
+                }
+
+                // Out of time. A peer that never got as far as a matching token is not listening, so it is
+                // sent nothing; it is recorded, one row a minute (B-08). One whose verification ran out is
+                // told why, below, as any other refusal is.
+                if (counted)
+                {
+                    await AuditRejectionAsync(RejectReasons.Slow).ConfigureAwait(false);
+                    return;
+                }
+
+                reason = RejectReasons.Slow;
             }
 
             if (reason is not null)
@@ -328,6 +416,10 @@ public sealed class IpcServer : IAsyncDisposable
                 return;
             }
 
+            // Before the first command is read, so the handler knows which process every command of this
+            // connection comes from.
+            _handler.Opened(connection.Id, connection.Peer);
+            opened = true;
             await ServeAsync(connection, _stopping.Token).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or IpcProtocolException or OperationCanceledException or ObjectDisposedException)
@@ -343,7 +435,17 @@ public sealed class IpcServer : IAsyncDisposable
 
             handshake.Dispose();
             _clients.TryRemove(connection.Id, out _);
-            await connection.DisposeAsync().ConfigureAwait(false);
+            try
+            {
+                if (opened)
+                {
+                    _handler.Closed(connection.Id);
+                }
+            }
+            finally
+            {
+                await connection.DisposeAsync().ConfigureAwait(false);
+            }
         }
     }
 
@@ -382,15 +484,16 @@ public sealed class IpcServer : IAsyncDisposable
     }
 
     /// <param name="spoke">
-    /// Called the moment a hello has been read, so the eviction table stops counting this connection as
-    /// silent.
+    /// Called the moment a hello with this run's token has been read, so the eviction table stops counting
+    /// this connection as silent and the handshake's deadline gives way to verification's (B-08). A hello
+    /// that is refused at once (another contract version, a wrong token) needs neither.
     ///
     /// It used to be called after the whole handshake, which includes verifying the peer's Authenticode
     /// signature: two WinVerifyTrust calls that take real time on a cold file. So the genuine UI was
     /// "silent" during its own verification and could be evicted by a peer opening connections in a
     /// loop, which is the lockout this table exists to prevent (2026-09-19 review).
     /// </param>
-    private async Task<string?> HandshakeAsync(Connection connection, Action spoke, CancellationToken ct)
+    private async Task<string?> HandshakeAsync(Connection connection, Action spoke, DateTime connectedAt, CancellationToken ct)
     {
         IpcCommand? first;
         try
@@ -407,9 +510,6 @@ public sealed class IpcServer : IAsyncDisposable
             return RejectReasons.Protocol;
         }
 
-        // Said something, whatever it turns out to be worth. Everything below can take its time.
-        spoke();
-
         if (hello.ContractVersion != IpcContract.Version)
         {
             return RejectReasons.ContractMismatch;
@@ -420,11 +520,20 @@ public sealed class IpcServer : IAsyncDisposable
             return RejectReasons.BadToken;
         }
 
-        if (await _verifier.VerifyAsync(connection.Pipe, ct).ConfigureAwait(false) is not null)
+        // A hello with this run's token: the peer is no longer silent, and what is left (verifying it,
+        // which can take real time) has its own bound (B-08). Everything below can take its time.
+        spoke();
+
+        var check = await _verifier.CheckAsync(connection.Pipe, connectedAt, ct).ConfigureAwait(false);
+        if (check.Refusal is not null)
         {
+            check.Peer?.Dispose();
             return RejectReasons.UnverifiedClient;
         }
 
+        // Held for the life of the connection and disposed with it (B-01 (c)): later questions about this
+        // connection, such as where its pill is (B-03), are asked of the process that passed.
+        connection.Peer = check.Peer;
         return null;
     }
 
@@ -634,8 +743,12 @@ public sealed class IpcServer : IAsyncDisposable
 
         public void Deadline(TimeSpan within) => _cts.CancelAfter(within);
 
+        /// <summary>Whether it was cancelled for eviction rather than running out of time.</summary>
+        public bool Evicted { get; private set; }
+
         public void Cancel()
         {
+            Evicted = true;
             try
             {
                 _cts.Cancel();
@@ -656,6 +769,9 @@ public sealed class IpcServer : IAsyncDisposable
         public Guid Id { get; } = Guid.NewGuid();
 
         public NamedPipeServerStream Pipe => pipe;
+
+        /// <summary>The process the handshake's check passed, when the verifier holds one. Disposed with the connection.</summary>
+        public IVerifiedPeer? Peer { get; set; }
 
         public Task<IpcCommand?> ReadAsync(CancellationToken ct) => IpcFraming.ReadAsync<IpcCommand>(pipe, ct);
 
@@ -688,6 +804,8 @@ public sealed class IpcServer : IAsyncDisposable
         {
             await pipe.DisposeAsync().ConfigureAwait(false);
             _writeLock.Dispose();
+            Peer?.Dispose();
+            Peer = null;
         }
     }
 }

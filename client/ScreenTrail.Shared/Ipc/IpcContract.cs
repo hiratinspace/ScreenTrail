@@ -83,8 +83,29 @@ namespace ScreenTrail.Shared.Ipc;
 /// Version 16 (review finding E-10, spec v0.7.18): the <c>session</c> reply gains <c>draft_failure</c>,
 /// optional, the reason a failed draft recorded, so Review says why. A new member on a reply, which a v15
 /// UI would fail on, so the version moves.
+///
+/// Version 17 (security review A-03, DEC-06): <c>set_settings</c> and <c>set_capture_settings</c> gain
+/// <c>confirmation</c>, optional, a token from <c>request_confirmation</c> with the new actions
+/// <c>change_settings</c> and <c>change_capture_settings</c>; the service refuses a save that changes masking,
+/// takes a pattern, an excluded app or local-only away, or turns all windows on without one. The
+/// <c>settings</c> reply gains <c>built_in_rules_locked</c>. New members on a command and a reply both sides
+/// exchange, which a v16 peer would refuse or fail on, so the version moves.
+///
+/// Version 18 (security review B-03): <c>indicator_showing</c>'s rectangle is the pill window's as Windows
+/// has it, in device pixels on the virtual screen (it was WPF's device-independent units), and the service
+/// believes a pill only where the process the connection was verified as has a visible window at that
+/// rectangle, from one connection at a time; a report it does not believe is answered with <c>ok</c> false.
+/// The members are the same, but a v17 UI's rectangle would be read in the wrong unit and its pill not
+/// found on any display that is not at 100 percent, so the handshake turns such a pair away instead.
+/// The same version adds the <c>rejected</c> reason <c>slow</c>: the token matched and the client could not
+/// be verified in time (B-08).
+///
+/// Version 19 (security review F-10): a service whose store will not open no longer exits at every start.
+/// It serves the pipe in the new state <c>store_unavailable</c>, with a <c>reason</c>, captures nothing, and
+/// accepts only the new command <c>retry_store</c> and "Delete everything" with its typed confirmation. A
+/// v18 UI would show the new state as unknown and could not ask to retry, so the handshake turns it away.
 /// </summary>
 public static class IpcContract
 {
-    public const int Version = 16;
+    public const int Version = 19;
 }

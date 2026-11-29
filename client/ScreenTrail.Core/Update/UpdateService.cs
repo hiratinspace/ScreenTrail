@@ -36,7 +36,7 @@ public enum UpdateState
     /// <summary>Downloaded and verified; the technician can install it.</summary>
     Ready,
 
-    /// <summary>Windows Installer is running it.</summary>
+    /// <summary>The setup program is running it.</summary>
     Installing,
 
     /// <summary>The manifest or the package failed a check. Logged with the reason.</summary>
@@ -94,8 +94,10 @@ public sealed class PlainUpdateFolder(string path) : IUpdateFolder
 /// client (<see cref="UpdateManifestReader"/>), and only a package whose size and SHA-256 match that
 /// manifest. A refusal is logged with its reason and changes nothing else (ticket AC2).
 ///
-/// <b>When</b>: never before this run has fetched the tenant's policy once, because until then the
-/// policy in force is a cached file the technician can edit; then at the admin's interval. A download
+/// <b>When</b>: after this run has fetched the tenant's policy once, because until then the policy in
+/// force is a cached file the technician can edit; then at the admin's interval. A run that has not
+/// fetched it within <see cref="PolicyWait"/> checks under the host's policy for that case, the
+/// defaults with every stricter cached field kept (C-13, DEC-03). A download
 /// waits until no session is recording, and so does everything the technician is shown about it.
 /// </summary>
 public sealed partial class UpdateService : IDisposable
@@ -154,6 +156,16 @@ public sealed partial class UpdateService : IDisposable
     /// <summary>How long the loop waits after a check that could not finish, or while a download waits for a session to end.</summary>
     public static readonly TimeSpan RetryAfter = TimeSpan.FromMinutes(30);
 
+    /// <summary>A download that receives nothing for this long is given up (C-08), so a host cannot hold it, and Install, open.</summary>
+    public static readonly TimeSpan StallLimit = TimeSpan.FromSeconds(60);
+
+    /// <summary>How long the loop waits for this run's first policy fetch before it checks without it (C-13, DEC-03).</summary>
+    public static readonly TimeSpan PolicyWait = TimeSpan.FromHours(1);
+
+    public const string WaitingForPolicy = "ScreenTrail is waiting for your ScreenTrail admin's policy before it checks for updates.";
+
+    public const string LocalOnlyHolds = "Local-only mode is on, so ScreenTrail does not check for updates.";
+
     private readonly SemaphoreSlim _checking = new(1, 1);
     private readonly SemaphoreSlim _wake = new(0, 1);
 
@@ -194,7 +206,7 @@ public sealed partial class UpdateService : IDisposable
         }
     }
 
-    /// <summary>The loop the host runs. Starts checking only after <paramref name="policyFetched"/>.</summary>
+    /// <summary>The loop the host runs. Starts checking after <paramref name="policyFetched"/>, or after <see cref="PolicyWait"/> without it.</summary>
     public async Task RunAsync(Task policyFetched, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(policyFetched);
@@ -208,7 +220,21 @@ public sealed partial class UpdateService : IDisposable
 
         try
         {
-            await policyFetched.WaitAsync(ct).ConfigureAwait(false);
+            // The tenant's policy first (C-13, DEC-03), and Settings says that is what it waits for. Past
+            // the bound the loop checks anyway, under the policy the host gives a run without the
+            // tenant's: the built-in defaults with every stricter cached field kept.
+            if (!policyFetched.IsCompleted)
+            {
+                Set(new UpdateStatus(UpdateState.Waiting, null, WaitingForPolicy));
+                try
+                {
+                    await policyFetched.WaitAsync(PolicyWait, Time, ct).ConfigureAwait(false);
+                }
+                catch (TimeoutException)
+                {
+                }
+            }
+
             while (!ct.IsCancellationRequested)
             {
                 var status = await CheckAsync(ct).ConfigureAwait(false);
@@ -241,15 +267,16 @@ public sealed partial class UpdateService : IDisposable
             // Prepared first, as every other use of the folder is: a folder that is a link is refused
             // (Prepare throws, and nothing is deleted), so a planted link cannot aim this elsewhere.
             Folder.Prepare();
-            // ScreenTail- is the name a download had before the product was renamed (2026-11-17), still in
-            // the data folder the rename moved across.
-            foreach (var prefix in (string[])["ScreenTrail-", "ScreenTail-"])
+            // ScreenTrail-Setup- is a download's name since updates ship as the setup program (DEC-05);
+            // ScreenTrail- with .msi is what earlier builds downloaded, and ScreenTail- the name a download
+            // had before the product was renamed (2026-11-17), still in the data folder the rename moved across.
+            foreach (var (prefix, extension) in PackageNames)
             {
-                foreach (var file in Directory.EnumerateFiles(Folder.Path, prefix + "*.msi*"))
+                foreach (var file in Directory.EnumerateFiles(Folder.Path, prefix + "*" + extension + "*"))
                 {
                     var name = System.IO.Path.GetFileName(file);
-                    var bare = name.EndsWith(".msi.partial", StringComparison.Ordinal) ? name[..^".msi.partial".Length]
-                        : name.EndsWith(".msi", StringComparison.Ordinal) ? name[..^".msi".Length]
+                    var bare = name.EndsWith(extension + ".partial", StringComparison.Ordinal) ? name[..^(extension.Length + ".partial".Length)]
+                        : name.EndsWith(extension, StringComparison.Ordinal) ? name[..^extension.Length]
                         : null;
                     if (bare is not null && ReleaseVersion.TryParse(bare[prefix.Length..], out var version) && version <= Installed)
                     {
@@ -263,11 +290,36 @@ public sealed partial class UpdateService : IDisposable
         }
     }
 
-    /// <summary>Installing, for the installer: the ready package is in Windows Installer's hands.</summary>
+    /// <summary>The update policy as it stands now, for the installer (C-12): what Install obeys, not the last check's.</summary>
+    internal UpdatePolicy CurrentPolicy() => PolicyNow();
+
+    /// <summary>
+    /// For the installer, under the check's lock: prepares the update folder again, which refuses a folder
+    /// that has become a link (C-03). False when it could not be prepared; the reason is logged.
+    /// </summary>
+    internal bool PrepareFolder()
+    {
+        try
+        {
+            Folder.Prepare();
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            if (Logger is { } logger)
+            {
+                LogFolderRefused(logger, ex.GetType().Name);
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>Installing, for the installer: the ready package is in the setup program's hands.</summary>
     internal void Installing() =>
         Set(new UpdateStatus(UpdateState.Installing, Status.AvailableVersion, $"Installing ScreenTrail {Status.AvailableVersion}."));
 
-    /// <summary>Windows Installer exited without installing; the package is still the verified one.</summary>
+    /// <summary>The setup program exited without installing; the package is still the verified one.</summary>
     internal void StillReady(string sentence)
     {
         if (Ready is { } ready)
@@ -276,7 +328,7 @@ public sealed partial class UpdateService : IDisposable
         }
     }
 
-    /// <summary>Windows Installer reported success and this process is still here to hear it.</summary>
+    /// <summary>The setup program reported success and this process is still here to hear it.</summary>
     internal void InstalledNow(string sentence)
     {
         Ready = null;
@@ -355,6 +407,12 @@ public sealed partial class UpdateService : IDisposable
         if (policy.Channel is not { } channel)
         {
             return Settle(new UpdateStatus(UpdateState.ChannelUnknown, null, policy.Problem ?? UpdatePolicies.UnknownChannel));
+        }
+
+        // Local-only holds the check before anything is asked, whatever the egress guard's exception says.
+        if (policy.HeldByLocalOnly)
+        {
+            return Settle(new UpdateStatus(UpdateState.Blocked, null, LocalOnlyHolds));
         }
 
         Set(new UpdateStatus(UpdateState.Checking, Status.AvailableVersion, "Checking for updates…"));
@@ -460,7 +518,9 @@ public sealed partial class UpdateService : IDisposable
     private async Task<UpdateStatus> DownloadAsync(UpdateManifest manifest, CancellationToken ct)
     {
         var version = ReleaseVersion.Format(manifest.Version);
-        var final = System.IO.Path.Combine(Folder.Path, $"ScreenTrail-{version}.msi");
+        // The setup program (DEC-05): its engine caches the package where only administrators can write,
+        // so a later repair never reads this folder (review finding C-01).
+        var final = System.IO.Path.Combine(Folder.Path, $"{SetupPrefix}{version}.exe");
         var partial = final + ".partial";
         var size = manifest.Package.Size;
 
@@ -474,6 +534,10 @@ public sealed partial class UpdateService : IDisposable
             have = 0;
         }
 
+        // Armed before each read of the body (C-08): a host that sends headers and then nothing does not
+        // keep the check, and the lock Install waits on, for as long as it likes.
+        using var stall = new CancellationTokenSource(Timeout.InfiniteTimeSpan, Time);
+        using var reading = CancellationTokenSource.CreateLinkedTokenSource(ct, stall.Token);
         using var request = Net.EgressRequest.For(HttpMethod.Get, manifest.Package.Url, Net.EgressPurpose.UpdateCheck);
         if (have > 0)
         {
@@ -553,9 +617,15 @@ public sealed partial class UpdateService : IDisposable
                 }
 
                 var buffer = new byte[81920];
-                int n;
-                while ((n = await body.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+                while (true)
                 {
+                    stall.CancelAfter(StallLimit);
+                    var n = await body.ReadAsync(buffer, reading.Token).ConfigureAwait(false);
+                    if (n <= 0)
+                    {
+                        break;
+                    }
+
                     total += n;
                     if (total > size)
                     {
@@ -602,6 +672,11 @@ public sealed partial class UpdateService : IDisposable
             TryDelete(partial);
             return Settle(new UpdateStatus(UpdateState.Blocked, version, Sentence(blocked)));
         }
+        catch (OperationCanceledException) when (stall.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            TryDelete(partial);
+            return Settle(Failed("The update download stopped arriving. ScreenTrail tries again later."));
+        }
         catch (Exception ex) when (ex is HttpRequestException or IOException or UnauthorizedAccessException || (ex is TaskCanceledException && !ct.IsCancellationRequested))
         {
             TryDelete(partial);
@@ -636,13 +711,22 @@ public sealed partial class UpdateService : IDisposable
         return status;
     }
 
+    private const string SetupPrefix = "ScreenTrail-Setup-";
+
+    /// <summary>The names a downloaded package has had: the setup program now, an MSI before DEC-05.</summary>
+    private static readonly (string Prefix, string Extension)[] PackageNames =
+        [(SetupPrefix, ".exe"), ("ScreenTrail-", ".msi"), ("ScreenTail-", ".msi")];
+
     private void RemoveOthers(string keep)
     {
-        foreach (var file in Directory.EnumerateFiles(Folder.Path, "ScreenTrail-*.msi*"))
+        foreach (var (prefix, extension) in PackageNames)
         {
-            if (!string.Equals(file, keep, StringComparison.OrdinalIgnoreCase))
+            foreach (var file in Directory.EnumerateFiles(Folder.Path, prefix + "*" + extension + "*"))
             {
-                TryDelete(file);
+                if (!string.Equals(file, keep, StringComparison.OrdinalIgnoreCase))
+                {
+                    TryDelete(file);
+                }
             }
         }
     }
@@ -687,6 +771,9 @@ public sealed partial class UpdateService : IDisposable
     [LoggerMessage(Level = LogLevel.Warning, Message = "Update refused: {Reason}")]
     private static partial void LogRefused(ILogger logger, string reason);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Update not installed: the update folder could not be prepared ({Error})")]
+    private static partial void LogFolderRefused(ILogger logger, string error);
+
     /// <summary>
     /// The newest version each channel has shown this installation, so an older manifest replayed later is
     /// refused. In the update folder; a technician who deletes it loses only this protection.
@@ -694,6 +781,9 @@ public sealed partial class UpdateService : IDisposable
     private sealed class Seen
     {
         private const string FileName = "seen.json";
+
+        /// <summary>The record is a few dozen bytes; one larger than this is not ours and is not read (C-08).</summary>
+        private const long MaxBytes = 4096;
 
         private readonly Dictionary<string, string> _versions;
 
@@ -704,10 +794,12 @@ public sealed partial class UpdateService : IDisposable
             try
             {
                 var path = System.IO.Path.Combine(folder, FileName);
-                if (File.Exists(path)
+                var file = new FileInfo(path);
+                if (file.Exists
+                    && file.Length <= MaxBytes
                     && System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path)) is { } stored)
                 {
-                    return new Seen(stored);
+                    return new Seen(new Dictionary<string, string>(stored, StringComparer.Ordinal));
                 }
             }
             catch (Exception ex) when (ex is System.Text.Json.JsonException or IOException or UnauthorizedAccessException)
@@ -728,12 +820,22 @@ public sealed partial class UpdateService : IDisposable
             }
 
             _versions[channel.ToWire()] = ReleaseVersion.Format(version);
+
+            // The two channels only, written beside and then moved over the record, so a crash or a full
+            // disk mid-write leaves the old record and never half of one (C-08).
+            var channels = _versions
+                .Where(v => UpdateChannels.TryParse(v.Key, out _))
+                .ToDictionary(v => v.Key, v => v.Value, StringComparer.Ordinal);
+            var path = System.IO.Path.Combine(folder, FileName);
+            var temporary = path + ".tmp";
             try
             {
-                File.WriteAllText(System.IO.Path.Combine(folder, FileName), System.Text.Json.JsonSerializer.Serialize(_versions));
+                File.WriteAllText(temporary, System.Text.Json.JsonSerializer.Serialize(channels));
+                File.Move(temporary, path, overwrite: true);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
+                TryDelete(temporary);
             }
         }
     }

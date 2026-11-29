@@ -55,8 +55,12 @@ No. The indicator sets `WDA_EXCLUDEFROMCAPTURE`, verified on the hosted runner a
 (ADR-0001 AC3), so a screen-share viewer does not see it while the technician does.
 
 **1.9 What happens when a password field has focus?**
-Capture stops. No screenshot and no typing event is recorded for that interval: the data is dropped, not
-hidden. Detection is by UI Automation, verified on real hardware. *(INV-6)*
+On the technician's own machine, capture stops. No screenshot and no typing event is recorded for that
+interval: the data is dropped, not hidden. Detection is by UI Automation, verified on real hardware.
+*(INV-6)* It does not cover a password field on the customer's machine seen through the remote-support
+tool: the technician's machine sees only the tool's picture of it, so capture goes on, and what stands in
+for it there is the sign-in screen check (which reads the words on screen) and the masking of a value beside
+a password label (2.5). A local application that does not answer UI Automation in time can be missed too.
 
 **1.10 What other conditions stop capture?**
 An excluded application in front, a window running elevated, or a screen that matches sensitive-context
@@ -81,16 +85,43 @@ prove nothing unredacted is ever there. *(INV-1)*
 **2.4 What if redaction fails on a frame?**
 The frame is deleted and counted. The same happens to a frame captured while the redaction queue is full.
 The count reaches the drafted note, which then says it did not see everything rather than pretending it
-did. An unreadable frame retained is an unredacted frame.
+did. An unreadable frame retained is an unredacted frame. A frame the OCR engine read only in part is
+kept, and on its screenshot the areas that look like text where the engine read no word are masked
+(2.5 says what this can miss). A frame whose picture cannot be checked for that is deleted and counted like any other.
 
 **2.5 What is redacted?**
-Card numbers (Luhn-checked), national ID numbers, API keys and tokens, private key blocks, password
-fields, and tenant-defined patterns. Masking happens on the device before any frame becomes readable.
+The rules are written for the United States. Card numbers (Luhn-checked), United States social security
+numbers and ITINs, API keys and tokens, private key blocks, BitLocker recovery keys, an authenticator's
+setup key and `otpauth://` secret, password fields, passwords beside a password label (in English and in
+the other languages the sign-in check knows), every cell of a table's Password column, a password in a
+web address, a Wi-Fi key as Windows lists it, the password on a `net use`, `net user`, `psexec -p`,
+`cmdkey`, `-Password`, `--password` or `ConvertTo-SecureString` command line (after `net use`, `net
+user` and `psexec -p` only when it looks like a password), and any patterns the technician adds in
+Settings (the tenant's policy does not carry patterns yet). In an installed copy the four built-in
+switches (cards, social security numbers, API keys, passwords) cannot be switched off; until the
+tenant's policy can set which rules are required, that is the rule for every installed device. Built and
+not switched on until measured on real screens: Medicare, passport, driver's licence, bank routing and
+bank account numbers beside their label. Not recognised: names, addresses, dates of birth, phone numbers
+and other free-form personal data, other countries' national ID numbers (a UK National Insurance number,
+for one), IBANs, password hashes and hexadecimal keys with no label, MFA backup codes, Windows product
+keys, a card number said as words, and anything that is a picture rather than text. Such a value stays
+readable in the screenshot and in its text, including in what is sent for drafting (3.1). Masking
+happens on the device before any frame becomes readable.
 On a screenshot, a password masks its cue's row and every row it touches, the cue included; only the
 words wholly left of the cue stay, and only when the secret is right of it. Every other match takes the whole of each on-screen token it
 touches, however the OCR engine split it. A value wrapped onto the next row by its window's edge is
 joined to each line that may continue it (up to four, on the three rows below) and masked on both rows;
 this masks more than a page needs where unrelated rows happen to complete a pattern between them.
+Pattern masking covers only text the on-device OCR engine read. Small or scaled-down text, as in a
+remote viewer shrunk to fit, is read less well: on test pages shown through a resizing viewer, the
+secrets not masked whole were mostly at 0.6 and 0.7 of their size (the data-flow document gives the
+figures). So the screenshot is also checked for areas that look like text (many sharp edges on a flat
+background) where the engine read no word, and those areas are masked whole. Text the engine did not
+read can still be missed there when it is very faint, stands alone in a small patch, or is drawn over a
+photograph, and the masked text is not in the stored text either way. Pictures are
+not read as text. A QR code is found by the three squares in its corners and masked whole on the
+screenshot; one turned at an angle other than a right angle, drawn so small that a module is under a
+pixel, or with a corner square covered or cut off by the window's edge, is not found and stays readable.
 
 **2.6 Does redaction run locally or in the cloud?**
 Locally, always. OCR uses the Windows on-device engine.
@@ -110,10 +141,18 @@ device has to be activated again afterwards; its seat stays counted on the backe
 it. The same screen exports the audit log with its chain verification.
 
 **2.9 Is deleted data recoverable?**
-No. Deletion is a hard delete followed by a vacuum. A blurred region is flattened to solid colour and the
-original bytes are overwritten in the same transaction: nothing retains a pre-blur copy. The text read
-from that screenshot is deleted in the same statement, so it is not shown in Review or sent with a later
-draft either.
+Not through ScreenTrail, and not from the database file once SQLite has written the change into it.
+Deletion is a hard delete with SQLite's secure delete on, so freed pages are overwritten; the file is
+vacuumed after a retention pass that freed enough of it, not after each delete. A blurred region is
+flattened to solid colour and the original bytes are overwritten in the same transaction, and no copy is
+kept for undo. The text read from that screenshot is deleted in the same statement, so it is not shown in
+Review or sent with a later draft either. The store writes through a write-ahead log (`store.db-wal`);
+each delete, blur, discard and retention purge folds that log into the database file and empties it
+before it answers, so neither file keeps the deleted or pre-blur screenshot. A retention purge also
+removes the note as the model first wrote it; the published note stays. What is outside any
+application's reach is the disk itself: blocks a file once used can stay readable to recovery tools
+until the drive reuses them, which is why the store is encrypted, and reading anything in it needs the
+technician's Windows account.
 
 **2.10 Can a technician delete an individual screenshot?**
 Yes, with a five-second undo. After that it is permanent and an audit row records it.
@@ -123,7 +162,12 @@ Yes, with a five-second undo. After that it is permanent and an audit row record
 ## 3 · Data leaving the device
 
 **3.1 What leaves the device?**
-Only a redacted bundle sent to produce the draft note, and only what the technician publishes.
+Only a redacted bundle sent to produce the draft note, and only what the technician publishes. The bundle is
+sent by itself when the session ends, about 30 seconds after it and before the technician opens Review; in
+local-only mode (3.3) it is not sent. Review governs what is published to the ticket, not what the drafting
+model saw: a screenshot the technician excludes or blurs in Review may already have been sent for drafting, in
+its redacted form. ⚠ A tenant setting to hold the draft until the screenshots have been reviewed is planned and
+not built.
 
 **3.2 Can the product publish automatically?**
 No. There is no automatic publishing path. *(INV-3)*
@@ -151,7 +195,15 @@ can do that), drafts the session on its own instead. An installed client takes i
 from a machine-wide setting an administrator writes, which is defence in depth: it keeps the address out
 of the technician's reach, but it does not by itself stop the fetch being intercepted on the way.
 *(2026-11-15.)* The operator sets a policy with
-`--set-policy` until the web admin exists (ST-099).
+`--set-policy` until the web admin exists (ST-099). It changes only the fields it names, and lifting a
+locked local-only takes an explicit `--confirm-unlock` *(security review D-02, 2026-11-28)*.
+
+⚠ The policy has no redaction fields yet: it cannot require a rule on or add a pattern. In the meantime an
+installed copy keeps the four built-in rules on whatever its settings say; a change to any redaction
+switch, or one that takes a pattern, an excluded app or local-only away, is refused by the service
+unless it comes with a one-use confirmation from the same window; and a settings file that breaks the
+rules or cannot be read is applied at its strictest (local-only on, every rule on), never as the defaults.
+*(Security review A-03, DEC-06, 2026-11-28.)*
 
 **3.5 ⚠ Does the backend store screenshots?**
 No. There is no table that could hold a frame, a transcript or a note; a bundle is held in memory for one
@@ -232,15 +284,23 @@ builds fall back to requiring the peer executable to sit in the same directory.
 ## 5 · Auditing
 
 **5.1 Is there an audit log?**
-Yes, per session: frames captured, frames lost unredacted, suppressed intervals with reasons and
-durations, redactions by kind, bytes sent and to which host, and every deletion. A frame turned away
-before capture because redaction had fallen behind counts as lost and not as captured, so the lost count
-can exceed the captured one.
+Yes, per session: when it started, was paused, resumed and stopped, and whether the technician or
+ScreenTrail started and stopped it; frames captured, frames lost unredacted, suppressed intervals with
+reasons and durations, redactions by kind, bytes sent and to which host, each destination a publish
+landed in, and every deletion: a screenshot deleted or blurred in Review, a discarded session, a
+retention purge. For the device as a whole: each change to a privacy or capture-scope setting saved in
+Settings, or made to the settings files while the service was not running and found at its next start
+(which setting, and on or off, never its value), and each tenant policy version that took effect. A frame turned away before capture because redaction had fallen behind counts as lost and not as
+captured, so the lost count can exceed the captured one.
 
 **5.2 Can the audit log be tampered with?**
 Each row carries the hash of the previous row, so removing or editing one breaks every row after it.
 `VerifyAuditAsync` walks the chain and reports whether it is intact, how many rows were checked, and the
-id of the first row that does not follow from its predecessor.
+id of the first row that does not follow from its predecessor. That shows a careless edit, one that does
+not rewrite the chain. It is not proof against the technician's own Windows account: that account holds
+the store's key, so it can rewrite the log and its chain together, or put back an earlier copy of the
+store, and the check would still say intact. ⚠ Nothing off the device keeps the chain's length or last
+hash yet, which is what would catch that.
 
 **5.3 Does the audit log contain customer data?**
 No. Rows hold a kind, a count, a timestamp and an optional short detail from a fixed vocabulary. There is
@@ -248,12 +308,15 @@ no free-text field.
 
 **5.4 Does the audit log survive deletion of the session?**
 Yes, deliberately. Discarding a session or purging it on retention keeps the audit rows, so there is a
-record that data existed and was destroyed. *(INV-12)*
+record that data existed and was destroyed. *(INV-12)* "Delete everything" is the exception: it removes
+the store, and the audit log with it, so nothing on the device records that it happened.
 
 **5.5 Can the audit log be exported?**
-Yes, JSON or CSV, with the verification result included. The service writes the JSON export to a file in
-the same pass that verifies the chain, and the technician chooses where to keep it, anywhere outside
-ScreenTrail's own folder. A copy the UI did not collect is removed by the next export, and by "Delete
+Yes, JSON or CSV, with the verification result included. The JSON export's verification also states
+where the store recorded the log as ending (its row count, the last row's hash and when that row was
+written) and how many rows are missing from the end, so a reader can compare them with an earlier export.
+The service writes the JSON export to a file in the same pass that verifies the chain, and the
+technician chooses where to keep it, anywhere outside ScreenTrail's own folder. A copy the UI did not collect is removed by the next export, and by "Delete
 everything".
 
 ---
@@ -261,7 +324,8 @@ everything".
 ## 6 · Product behaviour a reviewer should know
 
 **6.1 What does the technician see before anything is published?**
-The drafted note, every screenshot with include/exclude control, the transcript, and the timeline. Steps
+The drafted note, every screenshot with include/exclude control, the transcript, and the timeline. The
+drafting request has already gone by then (3.1). Steps
 the model inferred rather than observed are marked, and the marker clears only when the technician edits
 or confirms them. A screenshot that looked like a sign-in screen, or was taken while capture was paused or
 suppressed, is shown marked "withheld": it stays on the device and is never attached or sent, whatever

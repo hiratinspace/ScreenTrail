@@ -45,8 +45,9 @@ environment variable.
 
 **The signing key has no default on purpose.** A development default becomes a production key the first
 time somebody forgets to set one, and nothing about the failure is visible: tokens sign and validate
-perfectly, and anyone who has read the source can mint one for any tenant. Keys shorter than 32 bytes are
-refused for the same reason.
+perfectly, and anyone who has read the source can mint one for any tenant. A key that is not random data
+written as base64 or hex, at least 32 bytes of it, is refused for the same reason (a memorable phrase is
+found from one token). Replacing it without signing anyone out is in `docs/security/key-rotation.md`.
 
 **Owner sign-in for the web admin is off** until `Admin__GoogleClientId` is set, and nobody can create a
 tenant until `Admin__SignupAllowlist__0` names an address. `docs/dev/web-admin.md` has the Google steps
@@ -141,6 +142,9 @@ leaves with exactly the configured `Authorization: Bearer` key, the pinned `anth
 betas that request asked for and a JSON content type, plus the SDK's own description headers matched by
 exact name with one plain value each; anything else, `ANTHROPIC_WORKSPACE_ID`'s header included, is
 removed. `ClaudeEnvironmentTests` and the `Scrub` tests in `ClaudeProviderTests` pin both layers.
+Nor can the model's host, or Google's key endpoint: the Gemini, Claude and Google signing-key clients
+follow no redirect (a 3xx comes back as the answer), use no proxy from the environment, keep no cookie
+and hold at most 8 MB of an answer (`FixedHostHttp`, pinned by `FixedHostClientsTests`).
 
 **The model name is a setting, and it expires.** The first build of this asked for `gemini-2.0-flash`;
 by the time a key was pointed at it Google had retired that name, and every draft was a 404. Retirements
@@ -188,7 +192,8 @@ where somebody downstream would find it and run it.
 
 A tenant's PSA and documentation keys are stored sealed (ST-009): each row's secret under its own data
 key, that key under the deployment's master key, AES-GCM at both layers. `GET /v1/integrations` shows
-the last four characters of each; nothing over HTTP ever returns a credential, and provider workers
+each provider, its site and when it was connected and last checked, and no part of any credential (a
+credential shorter than 16 characters is refused when stored); nothing over HTTP ever returns one, and provider workers
 read them in process through `IIntegrationVault`. A credential is stored only for an absolute https site
 with no user name or password in the address: the site is where the credential is sent, and the vault
 itself refuses anything else, not only the endpoint. Each secret is bound to its row (tenant, provider

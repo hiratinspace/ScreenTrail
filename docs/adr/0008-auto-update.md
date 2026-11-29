@@ -26,18 +26,18 @@ Settings. Five facts shape it:
 
 ## Options compared for applying an update
 
-| | **A. Technician-launched, Windows Installer elevates (chosen)** | B. MSP's own tool only | C. Scheduled task as SYSTEM | D. Update service as SYSTEM |
+| | **A. Technician-launched, the setup program elevates (chosen)** | B. MSP's own tool only | C. Scheduled task as SYSTEM | D. Update service as SYSTEM |
 |---|---|---|---|---|
 | New privileged code | None | None | An elevated updater, run on a trigger | A service running all day |
 | Needs an administrator at the moment | Yes, at the UAC prompt (or the MSP pushes instead) | No | No | No |
 | Unattended fleet update | No; that is B | Yes | Yes | Yes |
-| What an attacker with the technician's rights gains | Nothing new: they cannot write Program Files, and the package is re-verified through a write-locked handle immediately before it is started | Nothing | A path from user-writable state to SYSTEM if any check is wrong | The same, all day, plus whatever the service listens on |
+| What an attacker with the technician's rights gains | Nothing new: they cannot write Program Files, and the package is re-verified through a write-locked handle immediately before it is started, on the path Windows reports for that handle, with no link on the way (C-03) | Nothing | A path from user-writable state to SYSTEM if any check is wrong | The same, all day, plus whatever the service listens on |
 | Fits "never during a session" | Yes: the service holds starts and Install is refused while recording | Up to the MSP's schedule (ADR-0007: upgrades end running copies) | Needs a session check across processes | Needs a session check across processes |
 
 **Chosen: A, with B always available.** The service downloads and verifies in the background; Settings
 offers "Install update" only when an update is ready and no session is recording; pressing it re-verifies
-the package and starts Windows Installer, which asks for an administrator's approval for the
-per-machine package (UAC). Nothing new runs with rights the technician does not have. A technician who
+the package and starts it: the setup program (`ScreenTrail-Setup.exe`, DEC-05), which asks for an
+administrator's approval for the per-machine package (UAC). Nothing new runs with rights the technician does not have. A technician who
 cannot approve gets the update when their MSP pushes it, exactly as today (an admin can also turn update
 checks off, so the card says so instead of offering something the MSP does not want).
 
@@ -69,8 +69,10 @@ knows; the signature, with a public key compiled into the client; then the paylo
 its architecture, a SHA-256 of 64 lowercase hex characters, a size from 1 byte to 512 MB, a package URL
 that is HTTPS on the default port with no user information on one of the compiled-in package hosts, a
 version not older than the installed one (a downgrade), not older than the newest this installation has
-already verified on that channel (a replayed manifest), and an installed version not older than the
-minimum. The same version is "up to date". Ed25519 was considered; Key Vault does not offer it and .NET
+already verified on that channel (a replayed manifest; the record of those versions, `seen.json` in the
+update folder, is written whole beside itself and moved over, holds the two channels only, and one
+larger than 4 KB is not ours and is ignored, which costs what deleting it would, C-08), and an
+installed version not older than the minimum. The same version is "up to date". Ed25519 was considered; Key Vault does not offer it and .NET
 has no in-box implementation, so P-256 is the one curve both ends have without a new dependency.
 
 ### Trust, compiled in
@@ -101,9 +103,30 @@ local-only the admin locked on: with `localOnlyLocked` and `localOnly` both set 
 `updateChecksUnderLocalOnly` lets update checks (and nothing else) through. **A local-only the technician
 turned on themselves lets no update request out, whatever `updateChecksUnderLocalOnly` says**, because
 that local-only is the technician's promise that nothing leaves; the policy applier passes the exception
-only with the admin's lock, and the egress decision itself requires both (2026-10-29 review). No check
-runs before this run has fetched the tenant's policy once, because until then the policy in force is a
-cached file the technician can edit (the outbox's rule).
+only with the admin's lock, and the egress decision itself requires both (2026-10-29 review).
+
+**Before this run has the tenant's policy (review finding C-13, owner decision DEC-03, 2026-11-28).**
+Until the first fetch the policy in force is a cached file the technician can edit, so the loop first
+waits for that fetch, and Settings says "ScreenTrail is waiting for your ScreenTrail admin's policy
+before it checks for updates." The wait is bounded, at one hour: a machine that is not enrolled, whose
+device was revoked, or whose service started during a backend outage would otherwise never check, and
+would miss every later security fix. Past the bound the check runs under the built-in defaults with
+every stricter field of the cached policy kept, strictest wins field by field:
+
+- a cached "checks off" (`updateCheckHours` 0) stays off, and a cached interval longer than the default
+  24 hours holds (a shorter one does not);
+- a cached channel lock stays (an unknown locked channel checks nothing); an unlocked cache leaves the
+  technician's channel;
+- with no cache at all the channel is stable, whatever the technician's `updates.json` says;
+- local-only, in the cache or in the technician's own setting (or in the egress guard), holds every
+  check before anything is asked, and the cached `updateChecksUnderLocalOnly` exception is not used.
+
+Nothing in the cache can make a check more likely than the defaults. **A machine with no backend
+address** never fetches a policy, so its update loop is not gated and always runs under these rules:
+the cached file is never taken as the tenant's (review finding C-08). **Known cost, accepted by the
+owner:** someone who blocks the backend and deletes the cached policy gets past an admin's "checks off"
+or channel lock for that run; what they get is the signed stable release, nothing of their own. Once
+the fetch arrives the tenant's policy applies as usual.
 
 **Revocation is not checked**, deliberately: `WinVerifyTrust` is called with revocation checks off, as
 the peer checks are. Checking the whole chain's revocation makes Windows fetch CRLs and OCSP answers from
@@ -119,6 +142,12 @@ older backend still syncs; the backend stores and serves them, and a migration g
 the defaults rather than zeros. The technician's channel lives in `updates.json` beside the settings, not
 in the Privacy document, which is saved whole.
 
+**A change reaches a package already downloaded (review finding C-12).** Install obeys the policy as it
+is when it is pressed, not the one of the check that downloaded the package: with checks turned off, or
+a channel (the admin's lock or the technician's own choice) other than the package's, it installs
+nothing and the check runs again. A fetched policy that changes any update field, or local-only, wakes
+the check at once instead of at the end of the old interval.
+
 ### Download and install
 
 - **Background, and only when idle:** a verified offer downloads only while no session is recording
@@ -132,7 +161,9 @@ in the Privacy document, which is saved whole.
   size; any other answer (416, another offset or total, no range) throws the kept bytes away, writes
   nothing, and the next check starts from zero. The partial file is opened once, with no sharing, to
   hash what was kept and append after it. The bytes read are capped at the manifest's size whether or not
-  the feed sends a length. The file is kept only if its size and SHA-256 over every byte match the
+  the feed sends a length. A body that sends nothing for 60 seconds is given up, with the kept bytes
+  thrown away, so a host cannot hold the download, or the lock Install waits on, open (review finding
+  C-08). The file is kept only if its size and SHA-256 over every byte match the
   manifest; anything else is deleted and logged. Older packages are removed after a download, and at
   every start those no newer than the installed version, after the folder is prepared (so a folder that
   is a link is left alone). Install does not wait behind a check that is running: it waits two seconds
@@ -147,23 +178,39 @@ in the Privacy document, which is saved whole.
   (`SessionMachine.HoldStartsAsync`). It is granted only when no session is under way, under the same
   transition lock every start takes, and while it is held every start path (automatic, the hotkey, the
   pipe) is refused, with the pipe saying an update is being installed. It is released if any check fails
-  or when Windows Installer exits, and then the window in front is decided again, so a tool that took
+  or when the setup program exits, and then the window in front is decided again, so a tool that took
   focus meanwhile gets its session without the technician clicking away and back. It is the window in
   front at that moment, read afresh, and nothing happens if there is none or it has closed. There is no timeout
-  after which sessions may start while Windows Installer runs, and the pill has no "installing" state
+  after which sessions may start while the setup program runs, and the pill has no "installing" state
   (both are decisions for the owner, below). Install's checks take the update check's own lock, so a
   check that finds a new release cannot replace the package being verified, and a refusal deletes only
   the package that was checked.
-- **Re-verified immediately before it is launched:** the package is opened for reading with sharing that
+- **Re-verified immediately before it is launched:** the update folder is prepared again (a folder that
+  has become a link is refused), then the package is opened for reading with sharing that
   denies writing, renaming and deleting (the Windows suite shows the file, and its folder, cannot be
-  changed while the handle is open); its size and SHA-256 are read through that handle and compared with
-  the verified manifest; `WinVerifyTrust` checks its Authenticode signature through the same handle; and
+  changed while the handle is open). The handle does not stop a link above the folder from being
+  re-pointed, so the install is bound to the file, not the path (review finding C-03): the path Windows
+  reports for the open handle (`GetFinalPathNameByHandle`) must be the package's own path in long form,
+  on a local fixed disk, with no reparse point on the file or any folder from the volume's root down,
+  or the package is refused and deleted; it is that path the signature is read for and the setup program
+  is started on; its size and SHA-256 are read through that handle and compared with
+  the verified manifest; `WinVerifyTrust` checks its Authenticode signature, given the same handle (whether its signature
+  provider reads through the handle or opens the path again is a manual check, MC-b3); and
   its publisher must be the running service's, **by identity, not by leaf thumbprint**: the signing
   certificate's subject, plus Artifact Signing's identity-validation EKU (`1.3.6.1.4.1.311.97.*`) when
   the running build carries one, or the same public key when it carries none (a certificate from the
-  Windows store), never the subject alone; with a timestamp required. Only then is `C:\Windows\System32\msiexec.exe`
-  started by full path, without a shell, as `/i <package> /passive /norestart`; Windows Installer raises
-  the UAC prompt for the per-machine package. The handle is held until it exits.
+  Windows store), never the subject alone; with a timestamp required. Only then is the verified setup
+  program started by its full path, with an argument list and no shell, as `/passive /norestart`; it
+  raises the UAC prompt for the per-machine package. The handle is held until it exits.
+- **The update is the setup program, not the MSI (review finding C-01, DEC-05, 2026-11-28).** Windows
+  Installer remembers the folder an MSI was installed from and reads it again for a later elevated
+  repair, so the folder a package is started from must be one only administrators can write. The setup
+  program's engine first copies itself and the package into `C:\ProgramData\Package Cache`, which only
+  administrators can write, and Windows Installer installs, and later repairs, from that copy, never from
+  the technician's update folder. The MSI stays for RMM tools and Intune, which install it from their own
+  folders. The manifest names, hashes and sizes `ScreenTrail-Setup.exe`; a download is kept as
+  `ScreenTrail-Setup-<version>.exe`. A setup program's update over an MSI an RMM tool installed adds the
+  setup program's entry to Programs and Features (see "Uninstall it" in `docs/dev/installer.md`).
 - **A build nobody signed never updates itself:** there is no publisher to compare with.
 - **After an update** the MSI ends running copies (ADR-0007) and the service starts again at the next
   sign-in; the card says so before Install is pressed.
@@ -179,7 +226,7 @@ later; it would then serve the signed file and nothing else.
 
 **Builds are signed for pilot only.** One step in the existing signing job (`installer-sign`), after
 every Authenticode signature has been checked: `installer/update-manifest.ps1 -Channel pilot` builds the
-pilot manifest for the signed MSI, asks Azure Key Vault to sign its digest with the pilot key (ES256)
+pilot manifest for the signed setup program, asks Azure Key Vault to sign its digest with the pilot key (ES256)
 through the job's own OIDC token and the pilot app registration, verifies the signature against the
 trust file's pilot keys on Windows PowerShell 5.1, and writes it. The channel is a required parameter
 with no default and no "all", and a build may not name stable. A run refuses to sign while it can see
@@ -232,8 +279,8 @@ trigger, permission, filter, gate or skip budget of an existing job moved.
    schedule; the owner decides whether that is worth it.
 9. **The `release-stable` environment** (an owner setting this branch cannot create): its required
    reviewers (the owner by default), its main-only branch rule, and Azure trusting it for the vault key.
-10. **No timeout on the install's hold.** While Windows Installer runs no session starts, however long
-    the technician leaves the UAC prompt open. A timeout would let a session start that Windows Installer
+10. **No timeout on the install's hold.** While the setup program runs no session starts, however long
+    the technician leaves the UAC prompt open. A timeout would let a session start that the installer
     then ends; the alternative is the owner's to choose.
 11. **No "installing" state on the pill.** Between Install and the service ending, nothing on screen says
     an update is being installed except Windows' own prompt and progress. A pill state needs an IPC change
@@ -255,7 +302,7 @@ The full list, with the exact variable names, is in `docs/dev/installer.md` ("Sw
    --encoding DER` then base64) and add both to `shared/release/update-trust.json`, each with an id and
    its channel (`"channel": "pilot"` or `"stable"`), in a reviewed pull request.
 4. **Hosting (ST-007):** an HTTPS location for `<feed>pilot/win-x64.json`, `<feed>stable/win-x64.json` and
-   `<base><version>/ScreenTrail.msi`. Put the feed URL and the package host names in the trust file in the
+   `<base><version>/ScreenTrail-Setup.exe`. Put the feed URL and the package host names in the trust file in the
    same pull request.
 5. **GitHub, `signing` environment variables:** `SCREENTRAIL_UPDATE_PILOT_KEY` (the pilot key's versioned
    identifier), `SCREENTRAIL_UPDATE_PILOT_CLIENT_ID` (the pilot app registration) and
@@ -267,7 +314,7 @@ The full list, with the exact variable names, is in `docs/dev/installer.md` ("Sw
    of this exists the promotion fails closed. **Never set any of these at repository or organisation
    level**: a job that finds no such variable on its environment falls back to those, so a value there
    would put one channel's settings in the other's job, or open the gate wherever the job ran.
-7. **Each pilot release:** from the signing run's artifacts, upload `ScreenTrail.msi` to `<base><version>/`
+7. **Each pilot release:** from the signing run's artifacts, upload `ScreenTrail-Setup.exe` to `<base><version>/`
    and `pilot/win-x64.json` to the feed; check it first with `installer/update-manifest.ps1 -Verify`.
 8. **Each promotion to stable:** *Actions → promote-stable → Run workflow* on main, with that ci run's id
    and the version; approve it as the environment's reviewer; upload the `stable/win-x64.json` it produces
@@ -279,7 +326,7 @@ The full list, with the exact variable names, is in `docs/dev/installer.md` ("Sw
 - A technician without administrator credentials cannot apply an update; the card says so before they
   press Install, and the MSP's own push keeps working as before.
 - The four update messages bump nothing: they are new commands and a reply only ever sent to `get_update`, which the contract's own rule does not bump. The contract is at version 5 for ST-013's `draft_pending`, not for these.
-- The UAC prompt's wording, and that Windows Installer raises it under `/passive` when started without
+- The UAC prompt's wording, and that the setup program raises it under `/passive` when started without
   elevation, are checked on the laptop with the first signed build (`docs/dev/installer.md`).
 
 ## Alternatives considered

@@ -97,6 +97,9 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
 
     public bool Revoked { get; private set; }
 
+    /// <summary>Where an activation is recorded (<c>device_activated</c>, security review B-05); null records nothing.</summary>
+    public Audit.IAuditLog? Audit { get; init; }
+
     /// <summary>The bearer token for the next backend call, or null when there is none to send.</summary>
     public string? CurrentToken
     {
@@ -168,6 +171,15 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
             return GatewayAnswer.Refused<ActivatedDeviceRow>(ErasedRefusal);
         }
 
+        // An activated PC is not moved to another tenant by a code (security review B-05): that would put
+        // the next sessions, drafts and publishes in the new tenant with nothing said. Moving goes through
+        // Delete everything, which takes the old tenant's sessions with it. A revoked one may be activated
+        // again: the backend has already said its token is no good.
+        if (!Revoked && _credentials.Load() is { } held)
+        {
+            return GatewayAnswer.Refused<ActivatedDeviceRow>($"This PC is already activated with {held.TenantName}. Delete everything in Settings, Privacy to move it.");
+        }
+
         // The technician typed the code and pressed Activate: a sign-in they asked for, which local-only
         // lets out the way it lets out the publish it is for (INV-8).
         using var request = EgressRequest.For(HttpMethod.Post, new Uri("v1/devices/activate", UriKind.Relative), EgressPurpose.DeviceAuth)
@@ -216,6 +228,11 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
             }
 
             Revoked = false;
+            if (Audit is not null)
+            {
+                await Audit.RecordAsync(Store.AuditTypes.DeviceActivated, ct: ct).ConfigureAwait(false);
+            }
+
             return GatewayAnswer.Of(new ActivatedDeviceRow(answer.TenantName ?? string.Empty, answer.DeviceId));
         }
     }
@@ -389,7 +406,11 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
                 return "The backend answered something this version does not understand.";
             }
 
-            if (!Keep(credential with { LastContactAt = _time.GetUtcNow() }, answer.AccessToken, answer.ExpiresAt))
+            // A backend that replaces the refresh token at each exchange sends the new one here. It is
+            // saved before the access token is used: one that cannot be written is not acted on, and the
+            // device presents the token it still has next time (security review D-03).
+            var renewed = string.IsNullOrEmpty(answer.RefreshToken) ? credential : credential with { RefreshToken = answer.RefreshToken };
+            if (!Keep(renewed with { LastContactAt = _time.GetUtcNow() }, answer.AccessToken, answer.ExpiresAt, saveFirst: renewed != credential))
             {
                 return ErasedSignIn;
             }
@@ -444,8 +465,12 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
         }
     }
 
-    /// <summary>Holds the access token and saves the credential, unless everything was erased meanwhile.</summary>
-    private bool Keep(DeviceCredential credential, string access, DateTimeOffset expires)
+    /// <summary>
+    /// Holds the access token and saves the credential, unless everything was erased meanwhile. With
+    /// <paramref name="saveFirst"/> (a new refresh token) the save comes first, and the access token is
+    /// held only once the new refresh token is on disk.
+    /// </summary>
+    private bool Keep(DeviceCredential credential, string access, DateTimeOffset expires, bool saveFirst = false)
     {
         lock (_gate)
         {
@@ -454,11 +479,20 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
                 return false;
             }
 
-            // The token first, as a renewal always did: a save that throws (antivirus holding the file)
-            // still fails the call, but does not cost the token the backend has just issued.
+            if (saveFirst)
+            {
+                _credentials.Save(credential);
+            }
+
+            // Otherwise the token first, as a renewal always did: a save that throws (antivirus holding the
+            // file) still fails the call, but does not cost the token the backend has just issued.
             _access = access;
             _accessExpires = expires;
-            _credentials.Save(credential);
+            if (!saveFirst)
+            {
+                _credentials.Save(credential);
+            }
+
             return true;
         }
     }
@@ -506,7 +540,8 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
 
     private sealed record ActivatedAnswer(string? TenantName, Guid DeviceId, string? RefreshToken, string? AccessToken, DateTimeOffset ExpiresAt);
 
-    private sealed record TokenAnswer(string? AccessToken, DateTimeOffset ExpiresAt);
+    /// <param name="RefreshToken">Present only when the backend replaced the refresh token at this exchange.</param>
+    private sealed record TokenAnswer(string? AccessToken, DateTimeOffset ExpiresAt, string? RefreshToken = null);
 
     private sealed record Problem(string? Error, string? Message);
 }

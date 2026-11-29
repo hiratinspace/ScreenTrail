@@ -33,6 +33,15 @@ reach the signing token, before it merges:
     tool command, another script dot-sourced, a process started, a call on anything but dotnet and
     signtool, a WiX extension or the payload used another way, a change of folder), not a proof;
     the structural rules above are what hold the job's shape;
+  - (K-Q21) tools.json pins the .NET runtime packs the payload carries (Microsoft.NETCore.App and
+    Microsoft.WindowsDesktop.App for win-x64) to one exact version, the same for both, with the
+    SHA-256 of each package; build.ps1's payload stage checks both executables against that pin
+    before anything is signed or packaged, version and hash, and stops on any difference;
+  - (H-6) the one SDK command the signing job runs, the NuGet signature check, runs from a new empty
+    folder under the system temp folder, never from inside the checkout, where the repository's
+    global.json would choose the SDK; dotnet is otherwise started only to host WiX. global.json holds
+    exactly sdk.version, sdk.rollForward and test.runner (no sdk.paths, which would point the host
+    at an SDK of the repository's), and there is no nuget.config at the root;
   - installer/tools.json pins each package to one version and a SHA-256, and the Visual C++ runtime
     installer to one versioned Microsoft URL, its four-part version and the SHA-256 that URL names;
     package.ps1 takes the runtime only through the pinned download, which checks the hash and the
@@ -155,7 +164,9 @@ SEQUENCE = [
     ('run', './installer/package.ps1 -Step Reattach -Version ' + VERSION, None),
     ('run', './installer/sign.ps1 -Path ' + SETUP, SIGN_SETTINGS),
     ('run', './installer/sign.ps1 -Verify -Folder ' + PAYLOAD + ' -Path ' + ','.join([MSI, ENGINE, SETUP]), VERIFY_SETTINGS),
-    ('run', './installer/update-manifest.ps1 -Channel pilot -Msi ' + MSI + ' -Version ' + VERSION + ' -Out ' + MANIFESTS, UPDATE_SETTINGS),
+    # The manifest names the setup program (review finding C-01, DEC-05): its engine caches the package
+    # where only administrators can write, so a later repair never reads the technician's update folder.
+    ('run', './installer/update-manifest.ps1 -Channel pilot -Setup ' + SETUP + ' -Version ' + VERSION + ' -Out ' + MANIFESTS, UPDATE_SETTINGS),
     ('uses', UPLOAD, {'name': SIGNED_ARTIFACT, 'path': MSI + '\n' + SETUP + '\n', 'retention-days': 7, 'if-no-files-found': 'error'}, 'signed'),
     ('uses', UPLOAD, {'name': MANIFEST_ARTIFACT, 'path': MANIFESTS, 'retention-days': 90, 'if-no-files-found': 'ignore'}),
 ]
@@ -192,6 +203,8 @@ MANIFEST_WRITE = './installer/manifest.ps1 -Write -Folder ' + PAYLOAD
 RUN_STEP_KEYS = {'name', 'env', 'run'}
 USES_STEP_KEYS = {'name', 'uses', 'with'}
 UNSAFE = (';', '|', '&', '`', '$(', '\n', '\r')
+# H-6: dotnet is started only to host WiX, and for the one SDK command, the signature check.
+DOTNET_CALLS = {'installer/package.ps1': {'$wix'}, 'installer/tools.ps1': {'nuget'}}
 
 # What the scripts the signing job runs must do, and must never do.
 SCRIPTS = ('installer/package.ps1', 'installer/sign.ps1', 'installer/tools.ps1', 'installer/manifest.ps1', 'installer/update-manifest.ps1', 'installer/check-pilot-run.ps1')
@@ -201,6 +214,9 @@ MUST_CONTAIN = {
         "if ($hash -ne $pin.sha256) {",
         "nuget verify $package --all",
         "Join-Path $env:ProgramFiles 'dotnet\\dotnet.exe'",
+        # H-6: the SDK command runs outside the checkout, from a folder of its own under the temp folder.
+        "$outside = Join-Path ([IO.Path]::GetTempPath()) ('screentrail-verify-' + [guid]::NewGuid().ToString('N'))",
+        "Push-Location $outside",
         # The runtime installer: the pinned URL only, refused unless its hash and version are the pin's.
         "Invoke-WebRequest -UseBasicParsing -Uri $pin.url -OutFile $file",
         "$hash = (Get-FileHash -Algorithm SHA256 -Path $file).Hash.ToLowerInvariant()",
@@ -244,6 +260,8 @@ MUST_CONTAIN = {
         "throw 'Stable is signed only by promotion",
         "if ($env:SCREENTRAIL_STABLE_RELEASE -cne 'true') {",
         "if ($pilot.channel -cne 'pilot'",
+        # Updates ship as the setup program (review finding C-01, DEC-05), never the MSI on its own.
+        '$packageUrl = "$base$Version/ScreenTrail-Setup.exe"',
     ],
     # The promotion's first check: the run is this repository's ci.yml, run by a push to main, and green.
     'installer/check-pilot-run.ps1': [
@@ -289,6 +307,20 @@ WIX_FAMILY = ('wix', 'WixToolset.Util.wixext', 'WixToolset.Bal.wixext')
 # URL carries the file's SHA-256, so the pin's hash must be that one. aka.ms links are never a pin:
 # they move to each new release.
 DOWNLOADS = {'vc_redist.x64'}
+# K-Q21: the .NET runtime packs inside the single-file executables, pinned by version and package hash.
+RUNTIME = {'Microsoft.NETCore.App.Runtime.win-x64', 'Microsoft.WindowsDesktop.App.Runtime.win-x64'}
+BUILD_SCRIPT = 'installer/build.ps1'
+BUILD_MUST_CONTAIN = [
+    "$PinnedToolsFile = Join-Path $PSScriptRoot 'tools.json'",
+    "function Test-BundledRuntime([string]$Folder) {",
+    "$pins = @((Get-Content -Raw -Path $PinnedToolsFile | ConvertFrom-Json).runtime)",
+    "$text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $Folder $exe)))",
+    "[regex]::Matches($text, 'runtimepack\\.([A-Za-z.]+\\.Runtime\\.win-x64)/(\\d+\\.\\d+\\.\\d+)')",
+    "if ($version -ne $pin[0].version) {",
+    "$hash = (Get-FileHash -Algorithm SHA256 -Path $nupkg).Hash.ToLowerInvariant()",
+    "if ($hash -ne $pin.sha256) {",
+]
+BUILD_CALL = '$runtime = Test-BundledRuntime $payload'
 DOWNLOAD_URL = re.compile(r'https://download\.visualstudio\.microsoft\.com/download/pr/[0-9a-f-]{36}/([0-9A-F]{64})/VC_redist\.x64\.exe')
 
 AUTHORING = ('installer/Package.wxs', 'installer/Bundle.wxs')
@@ -569,9 +601,50 @@ def script_shape(path, code):
         if match.group(1) not in CALL_TARGETS:
             bad.append(f'{path} calls something other than $dotnet or $signtool: {match.group(1)!r}')
     for match in re.finditer(r'Push-Location\s+(\S+)', code, re.IGNORECASE):
-        if match.group(1) != '$Into':
-            bad.append(f'{path} changes to a folder other than $Into: {match.group(1)!r}')
+        if match.group(1) != '$outside':
+            bad.append(f'{path} changes to a folder other than its own under the temp folder ($outside): {match.group(1)!r}')
+    # H-6: what dotnet is started for. An SDK command reads global.json from the folder it runs in, so
+    # the only one is the signature check, inside the folder change above; WiX is an app dotnet hosts.
+    for match in re.finditer(r'&\s*\$dotnet\s+(\S+)', code, re.IGNORECASE):
+        if match.group(1) not in DOTNET_CALLS.get(path, set()):
+            allowed = ', '.join(sorted(DOTNET_CALLS.get(path, set()))) or 'none'
+            bad.append(f'{path} starts dotnet for {match.group(1)!r}; allowed in this script: {allowed}')
+    if path == 'installer/tools.ps1':
+        verify = [m.start() for m in re.finditer(r'nuget verify', code)]
+        push, pop = code.find('Push-Location $outside'), code.find('Pop-Location')
+        if len(verify) != 1 or not (0 <= push < verify[0] < pop):
+            bad.append(f'{path} must run nuget verify once, between Push-Location $outside and Pop-Location')
     return bad
+
+
+# The SDK picks itself from the nearest global.json: these keys and no others (H-6). sdk.paths would
+# send the host to an SDK folder of the repository's choosing.
+GLOBAL_JSON = {'sdk': {'version', 'rollForward'}, 'test': {'runner'}}
+ROOT_NUGET = re.compile(r'nuget\.config', re.IGNORECASE)
+
+
+def check_global_json(text):
+    if text is None:
+        return ['global.json is missing; it pins the SDK every job builds with']
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return ['global.json is not plain JSON, so this check cannot read what it says']
+    if not isinstance(data, dict) or set(data) != set(GLOBAL_JSON):
+        return [f'global.json must hold exactly {sorted(GLOBAL_JSON)}, nothing else']
+    bad = []
+    for section, keys in GLOBAL_JSON.items():
+        value = data[section]
+        if not isinstance(value, dict) or set(value) != keys:
+            bad.append(f'global.json {section} must hold exactly {sorted(keys)}; anything else (sdk.paths above all) can choose another SDK')
+        elif not all(isinstance(v, str) for v in value.values()):
+            bad.append(f'global.json {section} values must be plain strings')
+    return bad
+
+
+def check_root(names):
+    return [f'{name} at the root of the repository would configure NuGet for every restore and verify; keep NuGet settings out of the tree'
+            for name in (names or []) if ROOT_NUGET.fullmatch(str(name))]
 
 
 def check_tools(text):
@@ -605,6 +678,28 @@ def check_tools(text):
             bad.append(f'{d.get("id")} is not pinned to one versioned download.visualstudio.microsoft.com URL')
         elif url.group(1).lower() != sha:
             bad.append(f'{d.get("id")} pins a SHA-256 other than the one in its URL')
+    runtime = json.loads(text).get('runtime')
+    if not isinstance(runtime, list) or len(runtime) != len(RUNTIME) or sorted(str(r.get('id')) for r in runtime if isinstance(r, dict)) != sorted(RUNTIME):
+        return bad + [f'installer/tools.json must pin exactly the .NET runtime packs {sorted(RUNTIME)}, once each']
+    for r in runtime:
+        if not re.fullmatch(r'\d+\.\d+\.\d+', str(r.get('version'))):
+            bad.append(f'{r.get("id")} is not pinned to one exact version')
+        if not re.fullmatch(r'[0-9a-f]{64}', str(r.get('sha256'))):
+            bad.append(f'{r.get("id")} has no lowercase SHA-256 pinned')
+    if len({r.get('version') for r in runtime}) != 1:
+        bad.append('the .NET runtime packs must be pinned to the same version, as one SDK ships them')
+    return bad
+
+
+def check_build(text):
+    # K-Q21: the payload stage checks the .NET runtime both executables carry against the pin.
+    if text is None:
+        return [f'{BUILD_SCRIPT} is missing']
+    code = code_of(text)
+    bad = [f'{BUILD_SCRIPT} no longer contains: {needed}' for needed in BUILD_MUST_CONTAIN if needed not in code]
+    start, end, call = code.find("if ($Stage -in 'All', 'Payload') {"), code.find("if ($Stage -eq 'Payload') {"), code.find(BUILD_CALL)
+    if code.count(BUILD_CALL) != 1 or not (0 <= start < call < end):
+        bad.append(f'{BUILD_SCRIPT} must run {BUILD_CALL!r} once, in its payload stage, before the payload is signed or packaged')
     return bad
 
 
@@ -733,6 +828,9 @@ def check(workflow, files):
     bad += check_others(files.get(OTHERS))
     bad += check_scripts(files)
     bad += check_tools(files.get('installer/tools.json', ''))
+    bad += check_global_json(files.get('global.json'))
+    bad += check_build(files.get(BUILD_SCRIPT))
+    bad += check_root(files.get('_root'))
     for path in AUTHORING:
         bad += check_authoring(path, files.get(path, ''))
     return bad
@@ -800,8 +898,14 @@ SAMPLE_FILES = {
         "function Get-Dotnet { Join-Path $env:ProgramFiles 'dotnet\\dotnet.exe' }",
         "$hash = (Get-FileHash -Algorithm SHA256 -Path $package).Hash",
         "if ($hash -ne $pin.sha256) {",
-        "Push-Location $Into",
-        "& $dotnet nuget verify $package --all | Out-Host",
+        "$outside = Join-Path ([IO.Path]::GetTempPath()) ('screentrail-verify-' + [guid]::NewGuid().ToString('N'))",
+        "New-Item -ItemType Directory -Path $outside | Out-Null",
+        "Push-Location $outside",
+        "try {",
+        "    & $dotnet nuget verify $package --all | Out-Host",
+        "} finally {",
+        "    Pop-Location",
+        "}",
         "Invoke-WebRequest -UseBasicParsing -Uri $pin.url -OutFile $file",
         "$hash = (Get-FileHash -Algorithm SHA256 -Path $file).Hash.ToLowerInvariant()",
         "if ([version]$actual -ne [version]$version) {",
@@ -871,6 +975,7 @@ SAMPLE_FILES = {
         "    throw 'Stable is signed only by promotion (promote-stable.yml), never by a build.'",
         "    if ($env:SCREENTRAIL_STABLE_RELEASE -cne 'true') {",
         "    if ($pilot.channel -cne 'pilot' -or $pilot.version -cne $env:PROMOTE_VERSION) {",
+        '    $packageUrl = "$base$Version/ScreenTrail-Setup.exe"',
     ]),
     'installer/tools.json': json.dumps({'packages': [
         {'id': 'wix', 'version': '5.0.2', 'sha256': 'a' * 64},
@@ -880,7 +985,32 @@ SAMPLE_FILES = {
     ], 'downloads': [
         {'id': 'vc_redist.x64', 'version': '14.52.37029.0', 'sha256': 'f' * 64,
          'url': 'https://download.visualstudio.microsoft.com/download/pr/78d061c5-9ef3-42ab-98ed-3309d1095dc4/' + 'F' * 64 + '/VC_redist.x64.exe'},
+    ], 'runtime': [
+        {'id': 'Microsoft.NETCore.App.Runtime.win-x64', 'version': '10.0.15', 'sha256': '1' * 64},
+        {'id': 'Microsoft.WindowsDesktop.App.Runtime.win-x64', 'version': '10.0.15', 'sha256': '2' * 64},
     ]}),
+    'installer/build.ps1': "\n".join([
+        "$PinnedToolsFile = Join-Path $PSScriptRoot 'tools.json'",
+        "function Test-BundledRuntime([string]$Folder) {",
+        "    $pins = @((Get-Content -Raw -Path $PinnedToolsFile | ConvertFrom-Json).runtime)",
+        "        $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $Folder $exe)))",
+        "        $found = @([regex]::Matches($text, 'runtimepack\\.([A-Za-z.]+\\.Runtime\\.win-x64)/(\\d+\\.\\d+\\.\\d+)') | ForEach-Object { \"$($_.Groups[1].Value) $($_.Groups[2].Value)\" } | Sort-Object -Unique)",
+        "            if ($version -ne $pin[0].version) {",
+        "        $hash = (Get-FileHash -Algorithm SHA256 -Path $nupkg).Hash.ToLowerInvariant()",
+        "        if ($hash -ne $pin.sha256) {",
+        "}",
+        "if ($Stage -in 'All', 'Payload') {",
+        "    dotnet publish $csproj -c Release -p:ScreenTrailInstaller=true",
+        "    Write-Step 'Checking the payload'",
+        "    Write-Step 'Checking the bundled .NET runtime'",
+        "    $runtime = Test-BundledRuntime $payload",
+        "}",
+        "if ($Stage -eq 'Payload') {",
+        "    return",
+        "}",
+    ]),
+    'global.json': json.dumps({'sdk': {'version': '10.0.100', 'rollForward': 'latestFeature'}, 'test': {'runner': 'Microsoft.Testing.Platform'}}),
+    '_root': ['Directory.Build.props', 'README.md', 'global.json'],
     'installer/Package.wxs': """<?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
   <Package Name="ScreenTrail" Version="$(var.Version)">
@@ -1048,8 +1178,10 @@ MUST_FAIL = {
     # ST-113 review: stable is never signed by an ordinary CI run.
     'the signing job signing stable': on_workflow(lambda w: sign_steps(w)[12].update(run=sign_steps(w)[12]['run'].replace('-Channel pilot', '-Channel stable'))),
     'the signing job with no channel': on_workflow(lambda w: sign_steps(w)[12].update(run=sign_steps(w)[12]['run'].replace('-Channel pilot ', ''))),
-    'the build job signing stable': on_workflow(lambda w: build_steps(w).append({'run': './installer/update-manifest.ps1 -Channel stable -Msi x -Version 1 -Out y'})),
-    'the build job with no channel': on_workflow(lambda w: build_steps(w).append({'run': './installer/update-manifest.ps1 -Msi x -Version 1 -Out y'})),
+    'the build job signing stable': on_workflow(lambda w: build_steps(w).append({'run': './installer/update-manifest.ps1 -Channel stable -Setup x -Version 1 -Out y'})),
+    'the manifest naming the MSI as the update': edit_file('installer/update-manifest.ps1', lambda t: t.replace('/ScreenTrail-Setup.exe"', '/ScreenTrail.msi"')),
+    'the signing job signing a manifest for the MSI': on_workflow(lambda w: [s.update(run=s['run'].replace('-Setup ' + SETUP, '-Msi ' + MSI)) for s in sign_steps(w) if 'update-manifest.ps1' in s.get('run', '')]),
+    'the build job with no channel': on_workflow(lambda w: build_steps(w).append({'run': './installer/update-manifest.ps1 -Setup x -Version 1 -Out y'})),
     'a stable manifest uploaded by ci': on_workflow(lambda w: w['jobs']['other']['steps'].append({'uses': UPLOAD, 'with': {'name': STABLE_ARTIFACT, 'path': 'x'}})),
     'the script without its channel check': edit_file('installer/update-manifest.ps1', lambda t: t.replace("if ($Channel -notin @('pilot', 'stable')) {", 'if ($false) {')),
     'the script signing stable without promotion': edit_file('installer/update-manifest.ps1', lambda t: t.replace("throw 'Stable is signed only by promotion", "Write-Host 'Stable")),
@@ -1177,7 +1309,7 @@ MUST_FAIL = {
     'a process started through .NET': edit_file('installer/tools.ps1', lambda t: t + '\n[System.Diagnostics.Process]::Start("x")'),
     'a call on WiX directly': edit_file('installer/package.ps1', lambda t: t + '\n& $wix build'),
     'a call on a path': edit_file('installer/sign.ps1', lambda t: t + "\n& 'C:\\tools\\x.exe'"),
-    'a folder change': edit_file('installer/tools.ps1', lambda t: t.replace('Push-Location $Into', 'Push-Location $PSScriptRoot')),
+    'a folder change': edit_file('installer/tools.ps1', lambda t: t.replace('Push-Location $outside', 'Push-Location $PSScriptRoot')),
     'Set-Location': edit_file('installer/package.ps1', lambda t: t + '\nSet-Location C:\\'),
     'a module imported': edit_file('installer/sign.ps1', lambda t: t + '\nImport-Module x'),
     'a tool restore in package.ps1': edit_file('installer/package.ps1', lambda t: t + '\ndotnet tool restore'),
@@ -1191,6 +1323,32 @@ MUST_FAIL = {
     'the token variables kept by sign.ps1': edit_file('installer/sign.ps1', lambda t: t.replace('Remove-Item Env:ACTIONS_ID_TOKEN_REQUEST_URL', 'Write-Host')),
     'the token variables kept for WiX': edit_file('installer/package.ps1', lambda t: t.replace('Remove-Item Env:ACTIONS_ID_TOKEN_REQUEST_URL', 'Write-Host')),
     'a missing script': lambda w, f: f.pop('installer/tools.ps1'),
+    # H-6: an SDK command picks its SDK from the global.json nearest the folder it runs in.
+    'tools.ps1 runs dotnet without leaving the checkout': edit_file('installer/tools.ps1', lambda t: t.replace('Push-Location $outside', 'Push-Location $Into')),
+    'the verify folder inside the checkout': edit_file('installer/tools.ps1', lambda t: t.replace('Join-Path ([IO.Path]::GetTempPath())', 'Join-Path $Into')),
+    'the verify before the folder change': edit_file('installer/tools.ps1', lambda t: t.replace('    & $dotnet nuget verify $package --all | Out-Host\n', '').replace('Push-Location $outside', '& $dotnet nuget verify $package --all | Out-Host\nPush-Location $outside')),
+    'another SDK command in a signing script': edit_file('installer/sign.ps1', lambda t: t + '\n& $dotnet --version'),
+    'a NuGet command in package.ps1': edit_file('installer/package.ps1', lambda t: t + '\n& $dotnet nuget locals all --list'),
+    'global.json with sdk.paths': edit_file('global.json', lambda t: json.dumps(dict(json.loads(t), sdk=dict(json.loads(t)['sdk'], paths=['build/sdk', '$host$'])))),
+    'global.json with another sdk key': edit_file('global.json', lambda t: json.dumps(dict(json.loads(t), sdk=dict(json.loads(t)['sdk'], errorMessage='x')))),
+    'global.json with another section': edit_file('global.json', lambda t: json.dumps(dict(json.loads(t), msbuild_sdks={'X': '1.0.0'}))),
+    'global.json missing': lambda w, f: f.pop('global.json'),
+    'global.json that is not JSON': edit_file('global.json', lambda t: t + ' //'),
+    'a nuget.config at the root': edit_file('_root', lambda names: names + ['nuget.config']),
+    'a NuGet.Config at the root': edit_file('_root', lambda names: names + ['NuGet.Config']),
+    # K-Q21: the .NET runtime inside the payload is pinned and checked.
+    'no .NET runtime pin': edit_file('installer/tools.json', lambda t: json.dumps({k: v for k, v in json.loads(t).items() if k != 'runtime'})),
+    'a .NET runtime pin by range': edit_file('installer/tools.json', lambda t: t.replace('"10.0.15", "sha256": "' + '1' * 64, '"10.0.*", "sha256": "' + '1' * 64)),
+    '.NET runtime pins of two versions': edit_file('installer/tools.json', lambda t: t.replace('"10.0.15", "sha256": "' + '2' * 64, '"10.0.16", "sha256": "' + '2' * 64)),
+    'a .NET runtime pin without a hash': edit_file('installer/tools.json', lambda t: t.replace('1' * 64, 'x')),
+    'a .NET runtime pin in capitals': edit_file('installer/tools.json', lambda t: t.replace('2' * 64, 'A' * 64)),
+    'no WindowsDesktop pin': edit_file('installer/tools.json', lambda t: json.dumps(dict(json.loads(t), runtime=json.loads(t)['runtime'][:1]))),
+    'another .NET runtime pack': edit_file('installer/tools.json', lambda t: json.dumps(dict(json.loads(t), runtime=json.loads(t)['runtime'] + [{'id': 'Microsoft.AspNetCore.App.Runtime.win-x64', 'version': '10.0.15', 'sha256': '3' * 64}]))),
+    'build.ps1 without the .NET runtime check': edit_file('installer/build.ps1', lambda t: t.replace('    $runtime = Test-BundledRuntime $payload\n', '')),
+    'the .NET runtime check after the payload stage': edit_file('installer/build.ps1', lambda t: t.replace('    $runtime = Test-BundledRuntime $payload\n', '') + '\n$runtime = Test-BundledRuntime $payload'),
+    'the .NET runtime check that skips the hash': edit_file('installer/build.ps1', lambda t: t.replace('        if ($hash -ne $pin.sha256) {', '        if ($false) {')),
+    'the .NET runtime check that skips the version': edit_file('installer/build.ps1', lambda t: t.replace('            if ($version -ne $pin[0].version) {', '            if ($false) {')),
+    'build.ps1 missing': lambda w, f: f.pop('installer/build.ps1'),
     # The pins.
     'a package without a hash': edit_file('installer/tools.json', lambda t: t.replace('"' + 'a' * 64 + '"', '""')),
     'a short hash': edit_file('installer/tools.json', lambda t: t.replace('a' * 64, 'a' * 40)),
@@ -1254,10 +1412,11 @@ def load(root):
     # parsed: GitHub runs .yaml as readily as .yml, so both are read.
     workflow = yaml.safe_load((root / '.github/workflows/ci.yml').read_text())
     files = {}
-    for path in SCRIPTS + AUTHORING + ('installer/tools.json',):
+    for path in SCRIPTS + AUTHORING + ('installer/tools.json', 'global.json', BUILD_SCRIPT):
         file = root / path
         if file.exists():
             files[path] = file.read_text()
+    files['_root'] = sorted(entry.name for entry in root.iterdir())
     promote = root / PROMOTE_FILE
     if promote.exists():
         files[PROMOTE_FILE] = yaml.safe_load(promote.read_text())

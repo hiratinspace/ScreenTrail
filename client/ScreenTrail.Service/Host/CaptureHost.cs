@@ -84,6 +84,60 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
         }
     }
 
+    /// <summary>The service's pipe, as both the running service and the unavailable state serve it.</summary>
+    private IpcServer Pipe(byte[] token, IClientVerifier verifier, IIpcCommandHandler handler, Core.Audit.IAuditLog audit, string version) => new(
+        // A pipe name another pipe already holds is logged, a warning at first (it may be this
+        // service's previous run, still open in a UI) and an error if it stays held. The UI, which
+        // cannot reach this service meanwhile, says the capture service is not running (2026-11-15 review).
+        WindowsPipeFactory.ForCurrentUser(paths.PipeName, refusals =>
+        {
+            if (refusals == 1)
+            {
+                LogPipeNameHeld(logger);
+            }
+            else if (refusals == WindowsPipeFactory.HeldIsAnErrorAfter)
+            {
+                LogPipeNameStillHeld(logger, refusals);
+            }
+        }),
+        token,
+        verifier,
+        handler,
+        audit,
+        version)
+    {
+        // The token file, written only once this service's pipe holds the name and before any
+        // connection is accepted (security review B-07): a copy of the service that cannot claim it
+        // (this account's second Windows session, say) leaves the running one's token alone.
+        Claimed = claimedToken => IpcTokenFile.Write(paths.IpcTokenFile, claimedToken),
+    };
+
+    /// <summary>
+    /// The pipe while the store will not open (F-10): the same name, token file and client check as the
+    /// running service, with <see cref="StoreUnavailable"/> behind it. Nothing is captured and nothing is read.
+    /// </summary>
+    private async Task<StoreUnavailableOutcome> ServeUnavailableAsync(string reason, string version, string serviceExecutable, CancellationToken ct)
+    {
+        LogStoreUnavailable(logger, reason);
+        var handler = new StoreUnavailable(
+            reason,
+            () => new WindowsCapabilityProbe().Probe().ToWire(),
+            () => LocalDataEraser.MarkPending(paths.DataDirectory));
+        var token = IpcToken.Generate();
+        StoreUnavailableOutcome outcome;
+        await using (var server = Pipe(token, new WindowsClientVerifier(serviceExecutable), handler, StoreUnavailable.NoAudit, version))
+        {
+            Array.Clear(token);
+            server.Start();
+            outcome = await handler.Outcome.WaitAsync(ct).ConfigureAwait(false);
+
+            // The answer to the command that ended it is on its way to the UI; let it arrive before the pipe closes.
+            await Task.Delay(TimeSpan.FromMilliseconds(500), ct).ConfigureAwait(false);
+        }
+
+        return outcome;
+    }
+
     private async Task RunAsync(CancellationToken stoppingToken)
     {
         var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.0.0";
@@ -108,10 +162,25 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
             return;
         }
 
-        await using var store = await SqliteSessionStore.OpenAsync(
-            Path.Combine(paths.DataDirectory, "store.db"),
-            new DpapiKeyProvider(paths.KeyFile),
-            ct: stoppingToken).ConfigureAwait(false);
+        // A store whose key will not open (an account password reset, a profile from another PC) used to
+        // end the service at every start, out of reach of Settings and "Delete everything". Now the pipe is
+        // served with nothing captured until the technician retries or erases (F-10, contract v19).
+        var opened = await StoreUnavailable.OpenOrServeAsync(
+            ct => SqliteSessionStore.OpenAsync(
+                Path.Combine(paths.DataDirectory, "store.db"),
+                new DpapiKeyProvider(paths.KeyFile),
+                ct: ct),
+            (reason, ct) => ServeUnavailableAsync(reason, version, serviceExecutable, ct),
+            stoppingToken).ConfigureAwait(false);
+        if (opened is null)
+        {
+            // Written down as owed already; the erasure runs once this has returned (ExecuteAsync).
+            _eraseOnShutdown = true;
+            lifetime.StopApplication();
+            return;
+        }
+
+        await using var store = opened;
 
         // Recover before serving, so the first UI to connect sees the outcome, not the orphan.
         // The sources need the capturer and the scope coordinator, which are built further down; the
@@ -120,20 +189,25 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
 
         // Where this deployment's backend is (2026-11-15 review). The address decides where the egress
         // allowlist points and where the tenant's policy comes from, so a locked local-only is only as
-        // strong as the place it is read from. An installed build (running from ScreenTrail's folder under
-        // Program Files, or the signed service executable started from anywhere) reads it only from the
-        // machine-wide setting the installer writes, which only an administrator can change, and ignores
-        // SCREENTRAIL_BACKEND and SCREENTRAIL_DEVICE_TOKEN. A development build (unsigned) keeps the
-        // variables, which the test loop, the demo and the end-to-end run set for the service's process
-        // alone. DeploymentAddressesTests pins it.
+        // strong as the place it is read from. An installed build (the installer's build wherever it runs,
+        // anything running from ScreenTrail's folder under Program Files, or the signed service executable
+        // started from anywhere) reads it only from the machine-wide setting the installer writes, which
+        // only an administrator can change, and ignores SCREENTRAIL_BACKEND and SCREENTRAIL_DEVICE_TOKEN. A
+        // development build keeps the variables, which the test loop, the demo and the end-to-end run set
+        // for the service's process alone, on a machine with no machine-wide address or whose administrator
+        // allowed development overrides; elsewhere it reads the machine's address too.
+        // DeploymentAddressesTests pins it.
         //
         // Unset is the ordinary case and not an error. The queue keeps the work, Review says the session
         // could not be drafted, and the screenshots and transcript are still there (Spec §5 S3).
         var installed = DeploymentAddresses.Installed(
             serviceExecutable,
             Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-            _ => PackageSignature.Running() is not null);
-        var address = DeploymentAddresses.Resolve(installed, MachineBackend.Read(), Environment.GetEnvironmentVariable);
+            _ => PackageSignature.Running() is not null,
+            installerBuild: BuildKind.Installer);
+        var machineBackend = MachineBackend.Read();
+        var overridesAllowed = MachineBackend.DevelopmentOverridesAllowed();
+        var address = DeploymentAddresses.Resolve(installed, machineBackend, Environment.GetEnvironmentVariable, overridesAllowed);
         var backend = address.Backend;
         LogAddress(logger, installed, address.Origin, address.EnvironmentIgnored);
 
@@ -155,13 +229,16 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
         var retentionOptions = new RetentionOptions();
 
         // ST-081: the technician's own settings, on disk beside the store; the admin's policy sits on top.
+        // A file that breaks the pipe's rules or cannot be read is taken at its strictest (DEC-06). In an
+        // installed build the four built-in redaction rules stay on until the tenant's policy can set a
+        // floor (DEC-06), whatever the file or a save says.
         var settingsStore = new ClientSettingsStore(Path.Combine(paths.DataDirectory, "settings.json"));
         Action<ClientSettings> applySettings = _ => { };
 
         // ST-080: the capture settings, the same way. The scene sampler and the session trigger are built
         // here so the settings can change them in place; the hotkeys are re-registered when they change.
         var captureStore = new CaptureSettingsStore(Path.Combine(paths.DataDirectory, "capture.json"));
-        var captureSettings = captureStore.Load();
+        var (captureSettings, captureRefused) = captureStore.Read();
         var sampler = new SceneSampler(options: captureSettings.ToSceneOptions());
         Func<CaptureSettings, Task> applyCapture = _ => Task.CompletedTask;
 
@@ -171,21 +248,26 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
         //
         // With no backend configured the queue behaves exactly as it did: the work is kept, and the
         // reason a technician sees names the thing that is missing.
-        var draftHttp = new HttpClient(egress) { BaseAddress = backend };
+        // No answer is read whole past 8 MiB (I-01); the egress guard still decides every request.
+        var draftHttp = BackendHttp.Create(egress, backend);
 
         // ST-010: the device's standing with the backend. Activated once with an invite's code (the
         // refresh token under DPAPI), then an access token an hour at a time. A development build falls
-        // back to the environment's token, as the M1 runbook and the demo do; an installed one never.
+        // back to the environment's token, as the M1 runbook and the demo do, where it reads the variables
+        // at all (as the address above); an installed one never.
         var device = new DeviceSession(
             draftHttp,
             new DpapiDeviceCredentials(paths.DeviceCredentials),
-            DeploymentAddresses.FallbackToken(installed, Environment.GetEnvironmentVariable),
+            DeploymentAddresses.FallbackToken(installed, Environment.GetEnvironmentVariable, machineBackend, overridesAllowed),
             TimeProvider.System)
         {
             // An installed copy with no machine-wide address says an administrator sets it, on the device
             // card and when an activation is refused, rather than a bare "no backend".
             NoBackendNote = address.AdministratorNote,
             Stopping = stoppingToken,
+
+            // B-05: each activation is a row of its own, with no code, name or tenant in it.
+            Audit = store,
         };
         // The policy fetch waits for a token to fetch with, and the outbox waits for the policy: see
         // StartupOrder. Both are set once and never reset. Under local-only the renewal does not run on
@@ -207,7 +289,7 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
         // row it could not write by the fault's type alone (ST-045, INV-10).
         var sender = new DraftSender(draftHttp, store, () => device.CurrentToken, styleHints: style.Hints, logger: logger);
         var psa = SigningInPsaGateway.For(new PsaGateway(draftHttp, () => device.CurrentToken, audit: store, logger: logger), device);
-        var policySync = new PolicySync(draftHttp, () => device.CurrentToken, new FilePolicyCache(Path.Combine(paths.DataDirectory, "policy.json")), TimeProvider.System);
+        var policySync = new PolicySync(draftHttp, () => device.CurrentToken, new FilePolicyCache(Path.Combine(paths.DataDirectory, "policy.json")), TimeProvider.System, audit: store);
         _policySync = policySync;
 
         // ST-098: metrics ride the same queue, so an offline afternoon queues them rather than losing
@@ -291,11 +373,10 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
             LogDiscardUnfinished(logger, finishFault.FirstFault, finishFault.Sessions);
         }
 
+        // Written by the server once its pipe has claimed the name (B-07), below.
         var token = IpcToken.Generate();
-        IpcTokenFile.Write(paths.IpcTokenFile, token);
 
         var verifier = new WindowsClientVerifier(serviceExecutable);
-        var pipeName = paths.PipeName;
 
         // ST-031: the panel's processor figure. The throttle reads through it while a session is under
         // way, so the panel shows the share the throttle acts on; between sessions the panel's own request
@@ -326,11 +407,20 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
 
         // ST-113: the update channel. The feed, the package hosts and the manifest keys are compiled in
         // (UpdateTrust.Shipped), and a build without them, or one nobody signed, makes no update request
-        // at all. The check runs under its own egress purpose, after this run's first policy fetch, at the
-        // admin's interval; a package downloads when no session is recording and is installed only when
-        // the technician presses Install, by Windows Installer, which asks for an administrator's approval.
+        // at all. The check runs under its own egress purpose, after this run's first policy fetch (or an
+        // hour without one, C-13), at the admin's interval; a package downloads when no session is recording and is installed only when
+        // the technician presses Install, by the setup program, which asks for an administrator's approval.
         var updatePreferences = new UpdatePreferences(Path.Combine(paths.DataDirectory, "updates.json"));
-        UpdatePolicy UpdatePolicyNow() => UpdatePolicies.Resolve(policySync.Current, updatePreferences.Load());
+        // C-13, DEC-03: before this run's first fetch, the built-in defaults with every stricter field of
+        // the cached policy kept, and local-only (the technician's own or the guard's) holding every check.
+        // With no backend there is no fetch, so always (C-08): the cached file is never the tenant's.
+        // The technician's setting is read from the applier, built further down; held until then.
+        Func<bool> technicianLocalOnly = () => true;
+        UpdatePolicy UpdatePolicyNow() => UpdatePolicies.Now(
+            policySync.Current,
+            backend is not null && policyFetched.Task.IsCompletedSuccessfully,
+            updatePreferences.Load(),
+            technicianLocalOnly() || egressPolicy.Settings.LocalOnly);
         // One definition of a session in progress: the same states that keep Settings' meter off the microphone.
         bool SessionBusy() => MicrophoneMeter.HeldBy(machine.State);
         var runningPublisher = PackageSignature.Running();
@@ -351,10 +441,21 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
                 LogUpdate(logger, status.State);
             }
         };
+        // C-12: an admin's change to anything about updates is acted on now, not when the interval the
+        // old policy set runs out.
+        var updatePolicySeen = policySync.Current;
+        policySync.Changed += fetched =>
+        {
+            var before = Interlocked.Exchange(ref updatePolicySeen, fetched);
+            if (!UpdatePolicies.SameForUpdates(before, fetched))
+            {
+                updates.CheckSoon();
+            }
+        };
         // A tool refused its session while the hold was in force is decided again when it goes; the
         // coordinator is built further down.
         Action retryForeground = () => { };
-        var installer = new UpdateInstaller(updates, new PackageSignature(), new MsiLauncher(), runningPublisher, machine.HoldStartsAsync, () => retryForeground());
+        var installer = new UpdateInstaller(updates, new PackageSignature(), new SetupLauncher(), new WindowsPackagePlace(), runningPublisher, machine.HoldStartsAsync, () => retryForeground());
         var updateCommands = new UpdateCommands(updates, installer, UpdatePolicyNow, updatePreferences, SessionBusy, updates.CheckSoon);
 
         // ST-027, ST-080 AC3: the technician's microphone, built here rather than with the recorder below
@@ -397,7 +498,9 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
                 settingsStore,
                 () => policySync.Current,
                 settings => applySettings(settings),
-                new Core.Audit.AuditExporter(store.ReadAuditAsync, Path.Combine(paths.DataDirectory, Core.Audit.AuditExporter.DirectoryName)).ExportAsync),
+                new Core.Audit.AuditExporter(store.ReadAuditAsync, Path.Combine(paths.DataDirectory, Core.Audit.AuditExporter.DirectoryName)).ExportAsync,
+                audit: store,
+                builtInRulesLocked: installed),
             new CaptureSettingsCommands(
                 captureStore,
                 () => [.. registry.Tools.Select(t => new ToolRow(t.Id, t.DisplayName)), .. registry.BrowserPatterns.Select(b => new ToolRow(b.Id, b.DisplayName))],
@@ -410,7 +513,8 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
                     microphone.Recheck();
                     _ = applyCapture(capture);
                 },
-                meter),
+                meter,
+                audit: store),
             () => diagnostics() with { BackendNote = address.AdministratorNote },
             _ =>
             {
@@ -430,27 +534,12 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
             updateCommands,
             trayStart: (start, ct) => startFromTray(start, ct),
             // ST-079: the coverage banner's counts, the misses kept as long as raw data (INV-12).
-            coverage: new Core.History.CoverageCommands(store, () => retentionOptions.Retention));
-        await using var server = new IpcServer(
-            // A pipe name another pipe already holds is logged, a warning at first (it may be this
-            // service's previous run, still open in a UI) and an error if it stays held. The UI, which
-            // cannot reach this service meanwhile, says the capture service is not running (2026-11-15 review).
-            WindowsPipeFactory.ForCurrentUser(pipeName, refusals =>
-            {
-                if (refusals == 1)
-                {
-                    LogPipeNameHeld(logger);
-                }
-                else if (refusals == WindowsPipeFactory.HeldIsAnErrorAfter)
-                {
-                    LogPipeNameStillHeld(logger, refusals);
-                }
-            }),
-            token,
-            verifier,
-            controller,
-            store,
-            version);
+            coverage: new Core.History.CoverageCommands(store, () => retentionOptions.Retention),
+            // B-03: a pill is believed only where the process its connection was verified as has that
+            // window, and only from the connection reporting the indicator; a change of connection is audited.
+            indicatorWindowRequired: true,
+            audit: store);
+        await using var server = Pipe(token, verifier, controller, store, version);
         Array.Clear(token);
 
         // Every transition, and every count that moved without one, to every connected UI (ST-072).
@@ -500,7 +589,8 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
         indicator.Failed += failure => LogGuardFailed(logger, "indicator", failure.GetType().Name);
 
         // ST-077: the clipboard is read once, as a session starts, by the coordinator and nowhere else;
-        // TicketHint keeps digits or nothing of it.
+        // TicketHint keeps digits or nothing of it. K3: on a thread of its own, given up after a moment, so
+        // an owner that renders on request cannot hold the start.
         var trigger = new SessionTrigger(policy, grace: captureSettings.GraceSeconds is { } graceSeconds ? TimeSpan.FromSeconds(graceSeconds) : null);
         var coordinator = new AutoSessionCoordinator(
             machine,
@@ -509,7 +599,7 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
             () => indicator.Indicated,
             logger,
             sessionPolicy,
-            Platform.Clipboard.ClipboardText.ReadOnce,
+            Core.Intel.ClipboardBlock.Bounded(Platform.Clipboard.ClipboardText.ReadOnce, Core.Intel.ClipboardBlock.LongestWait),
             () => captureStore.Load().AutoStart,
             latest: () => foreground.Latest,
             exists: WindowsForegroundWatcher.Exists,
@@ -523,7 +613,13 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
         // brings a new policy (ST-047) or the technician saves (ST-081, ST-080). The policy decides
         // local-only and retention where it is set; the settings decide the rest. Core, so the Mac suite
         // runs it (PolicyApplierTests).
-        var applier = new PolicyApplier(policySync, settingsStore.Load(), captureSettings, egressPolicy, retentionOptions, policy, trigger, sampler, redactionEngine);
+        var settingsRead = settingsStore.Read();
+        if (settingsRead.Refused || captureRefused)
+        {
+            LogSettingsRefused(logger, settingsRead.Refused, captureRefused);
+        }
+
+        var applier = new PolicyApplier(policySync, settingsRead.Settings, captureSettings, egressPolicy, retentionOptions, policy, trigger, sampler, redactionEngine, builtInRulesLocked: installed);
         applier.Applied += applied => LogPolicy(logger, applied.Version, (int)applied.Retention.TotalDays, applied.LocalOnly, applied.Enforced, applied.CaptureAllWindows);
         applySettings = settings => applier.Apply(settings);
         appliedPolicy = () => applier.ForNewSession();
@@ -533,10 +629,24 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
             return Task.CompletedTask;
         };
         _ = applier.Apply();
+        technicianLocalOnly = () => applier.TechnicianLocalOnly;
+
+        // A-03 (c): a change made to either file while the service was not running is in the audit log
+        // before anything is captured under it. A row that cannot be written does not stop the start.
+        if (!await SettingsAtStart.RecordAsync(store, settingsStore, settingsRead.Settings, captureStore, captureSettings, stoppingToken).ConfigureAwait(false))
+        {
+            LogLoopFailed(logger, "settings audit at start", "AuditWriteFailed");
+        }
+
+        // F-06: the policy kept between runs decided the apply above; the audit log says which one.
+        await policySync.RecordInForceAtStartAsync(stoppingToken).ConfigureAwait(false);
 
         // The pipe opens only now. The applier keeps saved settings in memory, so a save that reached a
         // no-op apply before this point would be on disk but never in force, local-only and scope included,
         // until the next save. From here every save is applied; the hotkeys follow below, once they exist.
+        // B-06: a name that stays held means no UI can reach this service and nothing is captured, which
+        // the log alone does not tell anybody. Once per run of refusals, in the Application log.
+        server.NameHeld += () => _ = Platform.Lifecycle.RefusalEventLog.WritePipeNameHeld();
         server.Start();
 
         var mode = verifier.ServiceIsSigned ? "signed-publisher" : "dev-same-directory";
@@ -917,6 +1027,9 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
     [LoggerMessage(Level = LogLevel.Information, Message = "Retention removed raw data from {Count} session(s)")]
     private static partial void LogRetention(ILogger logger, int count);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A settings file broke the rules or could not be read and is applied at its strictest: settings {Settings}, capture {Capture}")]
+    private static partial void LogSettingsRefused(ILogger logger, bool settings, bool capture);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Backend address: installed build {Installed}, from {Origin}, environment variables ignored {Ignored}")]
     private static partial void LogAddress(ILogger logger, bool installed, AddressOrigin origin, bool ignored);
 
@@ -988,6 +1101,9 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
     [LoggerMessage(Level = LogLevel.Information, Message = "Capture throttle {From} -> {To} at {Percent:F1}% of the machine")]
     private static partial void LogThrottle(ILogger logger, CaptureLevel from, CaptureLevel to, double percent);
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "The store would not open ({Reason}); serving the pipe with nothing captured until a retry or Delete everything")]
+    private static partial void LogStoreUnavailable(ILogger logger, string reason);
+
     [LoggerMessage(Level = LogLevel.Error, Message = "An erasure of local data still owes the store, its key or a credential; the service will not start until it finishes")]
     private static partial void LogErasureBlocksStart(ILogger logger);
 
@@ -1008,15 +1124,14 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
         try
         {
             await policyFetched.WaitAsync(ct).ConfigureAwait(false);
-            while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
-            {
-                _ = await outbox.DrainAsync(ct).ConfigureAwait(false);
-                var waiting = await outbox.WaitingAsync(ct).ConfigureAwait(false);
-                if (waiting.Total > 0)
-                {
-                    LogOutbox(logger, waiting.Drafts, waiting.Publishes, waiting.Uncertain);
-                }
-            }
+
+            // F-07: a store error in one tick is logged by type and the next tick drains again, as the
+            // retention loop beside it does.
+            await outbox.RunAsync(
+                token => timer.WaitForNextTickAsync(token).AsTask(),
+                waiting => LogOutbox(logger, waiting.Drafts, waiting.Publishes, waiting.Uncertain),
+                failure => LogLoopFailed(logger, "outbox", failure.GetType().Name),
+                ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

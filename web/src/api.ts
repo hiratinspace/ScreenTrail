@@ -144,8 +144,8 @@ export interface Integrations {
   integrations: Integration[];
   /** At most 100, newest first. */
   changes: IntegrationChange[];
-  /** Every PSA company's current mapping, by name, with who chose it. */
-  mappings?: CompanyMappingNow[];
+  /** Every PSA company's current mapping, by name, with who chose it. Required, so dropping it does not compile (G-01). */
+  mappings: CompanyMappingNow[];
 }
 
 /** A PSA company's mapping as it stands. */
@@ -197,6 +197,10 @@ export interface AdminApi {
   technicians(): Promise<Technicians>;
   invite(email: string, displayName: string): Promise<CreatedInvite>;
   revokeDevice(id: string): Promise<void>;
+  /** Withdraws an invite nobody has used: its code stops working. */
+  withdrawInvite(id: string): Promise<void>;
+  /** Switches a technician off: their devices are revoked and their unused invites withdrawn. */
+  disableTechnician(id: string): Promise<void>;
   policy(): Promise<Policy>;
   setPolicy(change: PolicyChange): Promise<Policy>;
   integrations(): Promise<Integrations>;
@@ -297,11 +301,13 @@ export function httpApi(base = ''): AdminApi {
     technicians: () => call<Technicians>('GET', '/v1/admin/technicians'),
     invite: (email, displayName) => call<CreatedInvite>('POST', '/v1/admin/invites', { email, displayName }),
     revokeDevice: (id) => call<void>('POST', `/v1/admin/devices/${encodeURIComponent(id)}/revoke`),
+    withdrawInvite: (id) => call<void>('DELETE', `/v1/admin/invites/${encodeURIComponent(id)}`),
+    disableTechnician: (id) => call<void>('POST', `/v1/admin/technicians/${encodeURIComponent(id)}/disable`),
     policy: () => call<Policy>('GET', '/v1/admin/policy'),
     setPolicy: (change) => call<Policy>('PUT', '/v1/admin/policy', change),
     integrations: async () => {
       const answer = await call<Partial<Integrations>>('GET', '/v1/admin/integrations');
-      return { integrations: answer.integrations ?? [], changes: answer.changes ?? [] };
+      return { integrations: answer.integrations ?? [], changes: answer.changes ?? [], mappings: answer.mappings ?? [] };
     },
     connectIntegration: (provider, siteUrl, secret) =>
       call<void>('PUT', `/v1/admin/integrations/${encodeURIComponent(provider)}`, { siteUrl, secret }),

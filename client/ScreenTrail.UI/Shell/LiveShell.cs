@@ -103,6 +103,9 @@ public sealed class LiveShell : IAsyncDisposable
     /// </summary>
     private readonly Notifier _notifier = new();
 
+    /// <summary>The state and session the "Draft ready" toasts were last checked against (F-09).</summary>
+    private (string? State, string? Session) _toastsLookedAt;
+
     /// <summary>Quit's wait for the Review panes of every shell window closed so far (T-169).</summary>
     private readonly ShellQuit _quit = new();
     private HudWindowHolder? _hud;
@@ -131,7 +134,7 @@ public sealed class LiveShell : IAsyncDisposable
         _connection = new CaptureConnection(_state, ct => open(version, ct));
         _discards = new SessionDiscard(_state, _connection);
         _marks = new MarkAsPublished(_state, _connection);
-        _erase = new DeleteEverything(_state, _connection);
+        _erase = new DeleteEverything(_state, _connection, WindowsToasts.ClearHistory);
 
         // Before the shell's own listener below, so a new snapshot is the clock's base by the time anything
         // draws it.
@@ -172,6 +175,7 @@ public sealed class LiveShell : IAsyncDisposable
         _tray.Setup += ShowOnboarding;
         _tray.ShowDiagnostics += ShowDiagnostics;
         _tray.StartService += StartCaptureService;
+        _tray.RetryStore += () => Send(id => new RetryStoreCommand { RequestId = id });
         _tray.HidePill += HidePillForThisSession;
         _tray.ShowPill += ShowPillAgain;
         NetworkChange.NetworkAvailabilityChanged += OnNetworkChanged;
@@ -320,6 +324,15 @@ public sealed class LiveShell : IAsyncDisposable
     /// </summary>
     private void Announce(ShellSnapshot snapshot)
     {
+        // F-09, DEC-02: a "Draft ready" toast goes once its session is no longer the draft waiting. Looked
+        // at when what the service says changes state or session, not on every count.
+        var look = (snapshot.KnownCapture?.State, snapshot.KnownCapture?.SessionId);
+        if (snapshot.KnownCapture is not null && look != _toastsLookedAt)
+        {
+            _toastsLookedAt = look;
+            WindowsToasts.RemoveStale(snapshot.KnownCapture);
+        }
+
         if (_notifier.Observe(snapshot.Capture) is { } notice)
         {
             _tray.Notify(notice);
@@ -486,6 +499,12 @@ public sealed class LiveShell : IAsyncDisposable
     /// reason: null means "give the session token to whoever answered", which is right for a test and
     /// wrong in a shipped application.
     /// </summary>
+    /// <summary>
+    /// One for the process (security review B-08): making one checks this executable's own signature, a
+    /// full WinVerifyTrust on a cold file the first time, and every attempt used to make a new one.
+    /// </summary>
+    private static readonly Lazy<WindowsServerVerifier> ServerVerifier = new(() => new WindowsServerVerifier(Environment.ProcessPath!));
+
     private static async Task<ICaptureChannel> OpenAsync(string version, CancellationToken ct)
     {
         var token = IpcTokenFile.Read(IpcTokenFile.DefaultPath)
@@ -497,7 +516,7 @@ public sealed class LiveShell : IAsyncDisposable
                 IpcPipeNames.ForUser(sid),
                 token,
                 clientName: "ScreenTrail.UI",
-                serverVerifier: new WindowsServerVerifier(Environment.ProcessPath!),
+                serverVerifier: ServerVerifier.Value,
                 clientVersion: version,
                 ct: ct).ConfigureAwait(false);
         }
@@ -538,7 +557,7 @@ public sealed class LiveShell : IAsyncDisposable
         var problem = CaptureServiceStart.Run(
             AppContext.BaseDirectory,
             File.Exists,
-            path => Process.Start(new ProcessStartInfo(path) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(path) })?.Dispose());
+            path => Process.Start(CaptureServiceStart.StartInfo(path, BuildKind.Installer))?.Dispose());
         if (problem is not null && !_disposed)
         {
             _tray.Notify(new Notification(problem, NotificationAction.None, "start-service-failed", "Capture service not started", NotificationLevel.Warning));

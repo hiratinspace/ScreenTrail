@@ -18,7 +18,9 @@
 
     The runtime's diagnostics (debugger, profiler and EventPipe attach) cannot be turned off from inside
     the build: .NET 10 reads that switch only from the environment (ADR-0007 records the check). The
-    startup-hook switch is the one that can be, and is, in each project file.
+    startup-hook switch is the one that can be, and is, in each project file. The window passes
+    DOTNET_EnableDiagnostics=0, and no other runtime setting, to the capture service it starts in this
+    build (CaptureServiceStart.StartInfo).
   -->
   <PropertyGroup>
     <!-- On in every build, so a call that only works when the assemblies are files on disk (Assembly.Location,
@@ -27,6 +29,11 @@
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(ScreenTrailInstaller)' == 'true'">
+    <!-- The code knows it is the installer's build (each project's BuildKind): a copy of the release taken
+         out of Program Files, renamed or stripped of its signature is still the installer's build, so it
+         still reads its backend address only from the machine (K1), refuses foreign code whatever its
+         signature (B-02) and has no screenshot harness (K6). -->
+    <DefineConstants>$(DefineConstants);SCREENTRAIL_INSTALLER</DefineConstants>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>

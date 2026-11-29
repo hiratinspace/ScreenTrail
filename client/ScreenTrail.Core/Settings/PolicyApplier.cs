@@ -38,6 +38,7 @@ public sealed class PolicyApplier
     private readonly SceneSampler _sampler;
     private readonly RedactionEngine _redaction;
     private readonly ExclusionList? _exclusions;
+    private readonly bool _builtInRulesLocked;
     private ClientSettings _settings;
     private CaptureSettings _capture;
     private AppliedPolicy? _last;
@@ -49,6 +50,10 @@ public sealed class PolicyApplier
     /// Built with the shipped exclusions. They are kept through every apply: a list that a settings save
     /// could drop would stop excluding password managers until the next restart (INV-6).
     /// </param>
+    /// <param name="builtInRulesLocked">
+    /// An installed build (DEC-06): the four built-in rules reach the engine on, whatever the settings say,
+    /// until the tenant's policy carries a floor that only a tenant admin can lower.
+    /// </param>
     public PolicyApplier(
         PolicySync policy,
         ClientSettings settings,
@@ -58,10 +63,12 @@ public sealed class PolicyApplier
         ScopePolicy scope,
         SessionTrigger trigger,
         SceneSampler sampler,
-        RedactionEngine redaction)
+        RedactionEngine redaction,
+        bool builtInRulesLocked = false)
     {
         _policy = policy ?? throw new ArgumentNullException(nameof(policy));
-        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        // A list read as null (a file or a peer) is applied as empty, not as an exception at start (F-06).
+        _settings = settings?.WithDefaultsForNulls() ?? throw new ArgumentNullException(nameof(settings));
         _capture = capture ?? throw new ArgumentNullException(nameof(capture));
         _egress = egress ?? throw new ArgumentNullException(nameof(egress));
         _retention = retention ?? throw new ArgumentNullException(nameof(retention));
@@ -70,6 +77,7 @@ public sealed class PolicyApplier
         _sampler = sampler ?? throw new ArgumentNullException(nameof(sampler));
         _redaction = redaction ?? throw new ArgumentNullException(nameof(redaction));
         _exclusions = scope.Options.Exclusions;
+        _builtInRulesLocked = builtInRulesLocked;
 
         // The argument is ignored on purpose: Current is already the new policy when this is raised, and
         // reading it under the lock is what keeps two applies in order.
@@ -81,6 +89,12 @@ public sealed class PolicyApplier
     /// content (INV-10). A handler must be quick and must not wait on another thread's apply.
     /// </summary>
     public event Action<AppliedPolicy>? Applied;
+
+    /// <summary>
+    /// The technician's own local-only setting, whatever the policy locks. Before this run has fetched the
+    /// tenant's policy, either this or the cached policy's local-only holds update checks (C-13, DEC-03).
+    /// </summary>
+    public bool TechnicianLocalOnly => Volatile.Read(ref _settings).LocalOnly;
 
     /// <summary>
     /// The local-only flag and policy version a session starting now records (ST-047), both from the last
@@ -115,7 +129,7 @@ public sealed class PolicyApplier
         AppliedPolicy applied;
         lock (_gate)
         {
-            _settings = settings ?? _settings;
+            _settings = settings?.WithDefaultsForNulls() ?? _settings;
             _capture = capture ?? _capture;
             var current = _policy.Current;
             applied = PolicyApplication.Resolve(current, _settings);
@@ -137,7 +151,7 @@ public sealed class PolicyApplier
             });
             _trigger.Apply(_capture.GraceSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : _scope.Registry.Grace);
             _sampler.Apply(_capture.ToSceneOptions());
-            _redaction.Apply(_settings.ToRedactionPolicy());
+            _redaction.Apply((_builtInRulesLocked ? _settings.WithBuiltInRulesOn() : _settings).ToRedactionPolicy());
 
             // Inside the lock, so reports come out in the order the applies took effect and the last line
             // the host logs is what the guard enforces. The one subscriber writes a log line.

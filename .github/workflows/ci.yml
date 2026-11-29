@@ -46,7 +46,7 @@ jobs:
       hardware: ${{ steps.areas.outputs.hardware }}
       scripts: ${{ steps.areas.outputs.scripts }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
       - id: areas
@@ -78,7 +78,26 @@ jobs:
           else
             files=$(git diff --name-only "$base" HEAD)
           fi
-          printf 'Changed files:\n%s\n' "$files"
+          # The names go to the log between stop-commands markers whose token nobody can guess, so the
+          # runner reads none of them as a workflow command, whatever a file is called. A path that
+          # starts with '::' or holds a line break is refused outright; neither can be checked out on
+          # Windows anyway (scripts/ci/check_change_flags.py runs this step on such names).
+          token=$(openssl rand -hex 16)
+          if ! printf '%s' "$token" | grep -Eq '^[0-9a-f]{32}$'; then
+            echo "::error::Could not make a token to print the changed files with."
+            exit 1
+          fi
+          echo 'Changed files:'
+          echo "::stop-commands::$token"
+          printf '%s\n' "$files"
+          echo "::$token::"
+          if [ "$files" != "__all__" ]; then
+            breaks=$(git diff --name-only -z "$base" HEAD | tr -dc '\n\r' | wc -c)
+            if [ $((breaks)) -ne 0 ] || git diff --name-only -z "$base" HEAD | tr '\0' '\n' | grep -q '^::'; then
+              echo "::error::A changed path starts with '::' or holds a line break. Rename it: this job does not read such a name as a change."
+              exit 1
+            fi
+          fi
           common='^(Directory\.Build\.props|global\.json|\.editorconfig|\.gitattributes|\.github/workflows/ci\.yml|shared/)'
           flag() {
             if [ "$files" = "__all__" ] || printf '%s\n' "$files" | grep -Eq "$1|$common"; then echo "$2=true"; else echo "$2=false"; fi
@@ -208,7 +227,7 @@ jobs:
       run:
         working-directory: client
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       # Both hosted images already ship a .NET 10 SDK, and global.json rolls forward to it, so
       # setup-dotnet was downloading and extracting 300 MB to arrive where the runner already was: 35 s
       # on every Windows job and about 10 s on this one, on the critical path of every pull request
@@ -352,7 +371,7 @@ jobs:
 
       - name: Upload gallery screenshots
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: gallery-screenshots
           path: ${{ runner.temp }}/gallery
@@ -419,15 +438,18 @@ jobs:
       - name: Check every signature (an unsigned build passes with a notice)
         run: ./installer/sign.ps1 -Verify -Folder artifacts/installer/payload -Path artifacts/installer/packages/ScreenTrail.msi,artifacts/installer/work/engine.exe,artifacts/installer/packages/ScreenTrail-Setup.exe
       - name: Write the pilot update manifest (signs nothing here)
-        run: ./installer/update-manifest.ps1 -Channel pilot -Msi artifacts/installer/packages/ScreenTrail.msi -Version "0.1.${{ github.run_number }}" -Out artifacts/installer/manifests
+        run: ./installer/update-manifest.ps1 -Channel pilot -Setup artifacts/installer/packages/ScreenTrail-Setup.exe -Version "0.1.${{ github.run_number }}" -Out artifacts/installer/manifests
       - name: Build an older package from the same payload, for the upgrade check
         run: ./installer/package.ps1 -Step Msi -Version "0.0.${{ github.run_number }}" -MsiName ScreenTrail-older.msi
+      - name: Build a second package of the same version from the same payload, for the same-version check
+        run: ./installer/package.ps1 -Step Msi -Version "0.1.${{ github.run_number }}" -MsiName ScreenTrail-rebuilt.msi
       - name: Smoke test (silent install, upgrade, uninstall, setup program)
         run: >-
           ./installer/smoke-test.ps1
           -Msi artifacts/installer/packages/ScreenTrail.msi
           -Version "0.1.${{ github.run_number }}"
           -OlderMsi artifacts/installer/packages/ScreenTrail-older.msi
+          -RebuiltMsi artifacts/installer/packages/ScreenTrail-rebuilt.msi
           -Bundle artifacts/installer/packages/ScreenTrail-Setup.exe
           -Logs "${{ runner.temp }}/installer-logs"
       - name: Upload the unsigned installer
@@ -457,7 +479,9 @@ jobs:
   # It runs nothing compiled from this repository and nothing from the build job: a fresh checkout of the
   # same commit, the payload to sign (downloaded by the id the build job reported, its digest and every
   # file checked against the build's own record first), sign.ps1, and package.ps1, which runs only WiX
-  # at the versions and SHA-256 hashes pinned in installer/tools.json, fetched and verified here. Each
+  # at the versions and SHA-256 hashes pinned in installer/tools.json, fetched and verified here (the
+  # NuGet signature check, its one SDK command, runs from an empty folder under the system temp folder,
+  # so the repository's global.json cannot choose the SDK it runs with). Each
   # layer is signed before the next one wraps it: the payload, then the MSI built from it, then the
   # setup program built from that, its engine on its own, and the whole. Every step is one exact
   # command, and the check in the workflows job holds the list.
@@ -561,7 +585,7 @@ jobs:
           SCREENTRAIL_UPDATE_PILOT_CLIENT_ID: ${{ vars.SCREENTRAIL_UPDATE_PILOT_CLIENT_ID }}
           SCREENTRAIL_UPDATE_BASE: ${{ vars.SCREENTRAIL_UPDATE_BASE }}
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
-        run: ./installer/update-manifest.ps1 -Channel pilot -Msi artifacts/installer/packages/ScreenTrail.msi -Version "0.1.${{ github.run_number }}" -Out artifacts/installer/manifests
+        run: ./installer/update-manifest.ps1 -Channel pilot -Setup artifacts/installer/packages/ScreenTrail-Setup.exe -Version "0.1.${{ github.run_number }}" -Out artifacts/installer/manifests
       - name: Upload the signed installer
         id: signed
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -648,7 +672,7 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       # Both hosted images already ship a .NET 10 SDK, and global.json rolls forward to it, so
       # setup-dotnet was downloading and extracting 300 MB to arrive where the runner already was: 35 s
       # on every Windows job and about 10 s on this one, on the critical path of every pull request
@@ -776,8 +800,8 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -828,8 +852,8 @@ jobs:
       ASTRO_TELEMETRY_DISABLED: '1'
       WRANGLER_SEND_METRICS: 'false'
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -865,8 +889,8 @@ jobs:
       run:
         working-directory: research
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.11'
           cache: pip
@@ -886,8 +910,8 @@ jobs:
       run:
         working-directory: shared/schema
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -908,8 +932,8 @@ jobs:
       run:
         working-directory: shared/design
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version-file: .nvmrc
       - name: Generated WPF dictionaries and CSS match tokens.json
@@ -928,7 +952,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       # Windows PowerShell 5.1, which is what the laptop's setup script runs under, and which is not the
       # same parser as pwsh 7. It lived in spike-windows.yml until that became a manual workflow; a
@@ -1032,7 +1056,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       # A duplicate key is valid YAML — the last one silently wins — but GitHub rejects the file, and a
       # bad merge resolution produces exactly that. This says which key and which line, before the push.
       # The gate in this file and the triggers in hardware-checks.yml have to describe the same set of
@@ -1205,15 +1229,37 @@ jobs:
       # ST-018. The hardware gate below is a script, and what it answers decides whether a capture change
       # merges. This runs that exact script against made-up laptop results: a skipped laptop job is no
       # evidence and never a pass, a laptop that is off or a fork's pull request is labelled and not
-      # blocked, and a failed job fails (scripts/ci/check_hardware_gate.py, 2026-11-15 review).
+      # blocked, the gate fails rather than pass with no label on the pull request, and a failed job
+      # fails (scripts/ci/check_hardware_gate.py, 2026-11-15 review).
       - name: The hardware gate counts a skipped laptop job as no evidence
         run: python3 scripts/ci/check_hardware_gate.py .
+
+      # Every area job runs on a flag from the changes job, and ci-ok is what branch protection reads,
+      # so both are held here: the area step, run on made-up changes in a scratch repository, prints no
+      # file name where the runner would read it as a command and sets every flag to true or false; and
+      # ci-ok fails when any flag is anything else (scripts/ci/check_change_flags.py).
+      - name: The changed files cannot change the flags, and ci-ok checks every flag
+        run: python3 scripts/ci/check_change_flags.py .
 
       # The laptop runner signs in as the demo's account. Every job that can land on it pins each action
       # to a commit, so a moved tag cannot run there, and runs every step in Windows PowerShell without
       # that account's profile (scripts/ci/check_laptop_jobs.py, 2026-11-15 review).
       - name: Laptop jobs pin their actions and skip the account profile
         run: python3 scripts/ci/check_laptop_jobs.py .
+
+      # G-04: a job that names an environment runs no package's code (no install scripts, tests or
+      # builds), and the site deploy runs Wrangler alone from a lockfile the site's lockfile already holds.
+      - name: Jobs with an environment run no package's code
+        run: python3 scripts/ci/check_site_deploy.py .
+
+      # H-9: every image a production Dockerfile starts from, and any build front end it names, is
+      # pinned by digest, so a moved tag cannot change what a rebuild runs.
+      - name: Production images are pinned by digest
+        run: python3 scripts/ci/check_images.py .
+
+      # H-2: Dependabot watches every manifest the product is built from, and never the workflows.
+      - name: Dependabot watches every manifest and no workflow
+        run: python3 scripts/ci/check_dependabot.py .
 
       - name: No duplicate keys, every job has steps
         run: |
@@ -1252,7 +1298,7 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
       - env:
@@ -1267,8 +1313,22 @@ jobs:
           # is still checked; only the footer is waived, and only for pull requests Dependabot opened.
           needs_ref=1
           if [ "$PR_AUTHOR" = 'dependabot[bot]' ]; then needs_ref=0; fi
+          # The security fix run of 2026-11-27 and 28 wrote its subjects as "WP-NN: <ID> test" or "fix",
+          # with no footer, and those commits are pushed and not to be rewritten. They alone are exempt, by
+          # commit range: after main's commit the run started from (so the run's own first commit, tagged
+          # security-fix-base, is inside) and at or before the tip of security-fixes when this was written.
+          # Nothing is exempt by subject, author or branch, and every commit outside the range (the ones
+          # that added this, and every later one) is checked as before. If either end is missing from the
+          # clone, the range is empty and nothing is exempt.
+          fix_run_base=df927d536f6fb5ef8ce42eada9ca8f1407851cc3
+          fix_run_tip=33210e4071fe1b3824b491e41859e965ac55d69c
+          fix_run=$(git rev-list "$fix_run_base..$fix_run_tip" 2>/dev/null || true)
           bad=0
           for sha in $(git rev-list --no-merges "$BASE..$HEAD"); do
+            if [ -n "$fix_run" ] && printf '%s\n' "$fix_run" | grep -qx "$sha"; then
+              echo "Commit $sha is one of the security fix run's ($fix_run_base..$fix_run_tip): not checked."
+              continue
+            fi
             subject=$(git log -1 --format=%s "$sha")
             if ! printf '%s\n' "$subject" | grep -Eq "$pattern"; then
               echo "::error::Commit $sha is not a conventional commit (Guide §5)."
@@ -1321,7 +1381,10 @@ jobs:
 
           # No evidence, said on the pull request: this is the state in which every capture claim on the
           # branch is unverified, and it should be visible rather than inferred from a workflow that
-          # quietly did not run. The first argument is the summary's heading, the rest its lines.
+          # quietly did not run. The first argument is the summary's heading, the rest its lines. It
+          # succeeds only when the label is on the pull request: a fork's pull request gets a read-only
+          # token whatever this job asks for, and a branch with no evidence and no label would show
+          # nothing at all, so then the summary says why and the caller fails instead.
           say_no_evidence() {
             {
               echo "## Hardware evidence: $1"
@@ -1332,37 +1395,52 @@ jobs:
             if [ -n "${PR:-}" ]; then
               gh label create needs-hardware-evidence --repo "$REPO" --color 'B60205' \
                 --description 'Touches the capture path; the spare laptop has not verified it' 2>/dev/null || true
-              gh pr edit "$PR" --repo "$REPO" --add-label needs-hardware-evidence || true
+              if gh pr edit "$PR" --repo "$REPO" --add-label needs-hardware-evidence; then
+                return 0
+              fi
             fi
+            {
+              echo
+              echo "The \`needs-hardware-evidence\` label could not be added, so nothing on the pull request would say"
+              echo "that this branch is unverified. This job fails instead."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::No hardware evidence, and the needs-hardware-evidence label could not be added to the pull request."
+            return 1
           }
 
           if [ "${HW_RUNNER:-false}" != "true" ]; then
-            # The laptop is off on purpose. Not a blocker: the label and the summary say plainly that
-            # nothing was checked.
-            say_no_evidence "none" \
+            # The laptop is off on purpose. Not a blocker once the label is on: the label and the summary
+            # say plainly that nothing was checked.
+            if say_no_evidence "none" \
               "\`HW_RUNNER\` is not \`true\`, so the spare laptop did not run. Nothing on this branch that needs" \
               "a real desktop, a real screen or real input has been checked." \
               "" \
               "To get evidence: sign in on SCREENTRAIL, start the runner interactively and set the \`HW_RUNNER\`" \
               "repository variable to \`true\`. Then re-run the hardware-checks jobs for this commit, whose" \
-              "first run was skipped, and after them this job, which waits for their answer."
-            echo "::warning::No hardware evidence for this branch; labelled needs-hardware-evidence."
-            exit 0
+              "first run was skipped, and after them this job, which waits for their answer."; then
+              echo "::warning::No hardware evidence for this branch; labelled needs-hardware-evidence."
+              exit 0
+            fi
+            exit 1
           fi
 
           # A fork's code never reaches the laptop (hardware-checks.yml skips it), so its jobs will only
           # ever be skipped. Waiting for them, or calling that skip a pass, would both be wrong. The same
-          # answer as a laptop that is off: no evidence, labelled, not a blocker by itself. A pull request
-          # whose head repository no longer exists (a deleted fork) has no name here, and is one too.
+          # answer as a laptop that is off: no evidence, and not a blocker by itself once the label is on.
+          # A fork's token cannot add it, so in practice a fork's pull request fails here, and the remedy
+          # below is the way through. A pull request whose head repository no longer exists (a deleted
+          # fork) has no name here, and is one too.
           if [ -n "${PR:-}" ] && [ "${HEAD_REPO:-}" != "$REPO" ]; then
-            say_no_evidence "none" \
+            if say_no_evidence "none" \
               "This pull request comes from a fork, and the spare laptop never runs a fork's code. Nothing on" \
               "this branch that needs a real desktop, a real screen or real input has been checked." \
               "" \
               "To get evidence: push the reviewed commits to a branch of this repository and open the pull" \
-              "request from there."
-            echo "::warning::No hardware evidence for a pull request from a fork; labelled needs-hardware-evidence."
-            exit 0
+              "request from there."; then
+              echo "::warning::No hardware evidence for a pull request from a fork; labelled needs-hardware-evidence."
+              exit 0
+            fi
+            exit 1
           fi
 
           if [ -n "${PR:-}" ]; then
@@ -1423,17 +1501,20 @@ jobs:
               # HW_RUNNER is true now, so the laptop was meant to run, and this is not a fork's pull
               # request. A skip here comes from a hardware-checks run made while HW_RUNNER was off (the
               # usual one: the variable was turned on afterwards and only this job was re-run), from
-              # HW_RUNNER turned off after this job read it, or from a job condition that no longer holds
-              # (an edit to hardware-checks.yml). Not counted as a pass, and not quietly let through.
+              # HW_RUNNER turned off after this job read it, from a pull request without the owner's
+              # run-on-laptop label (H-1), or from a job condition that no longer holds (an edit to
+              # hardware-checks.yml). Not counted as a pass, and not quietly let through.
               say_no_evidence "not run" \
                 "$skipped of the spare laptop's jobs were skipped on $SHA, so they checked nothing. A skipped" \
                 "job is not a pass." \
                 "" \
                 "If the hardware-checks run for this commit was made while \`HW_RUNNER\` was off, re-run its jobs" \
                 "now that it is on: when they pass, this job is asked again by itself (hardware-evidence-rerun.yml)." \
+                "If this pull request has no \`run-on-laptop\` label, the laptop skipped it on purpose: once you have" \
+                "read the change, add the label, then close and reopen the pull request (or push to it)." \
                 "If the laptop is meant to be off, set \`HW_RUNNER\` to anything but \`true\` and re-run this job:" \
                 "it then reports no evidence and labels the pull request. Otherwise the jobs' \`if:\` in" \
-                "hardware-checks.yml no longer matches this pull request; fix it there."
+                "hardware-checks.yml no longer matches this pull request; fix it there." || true
               echo "::error::$skipped of the spare laptop's jobs were skipped on $SHA, which is no evidence. HW_RUNNER is true and this is not a fork's pull request, so they should have run."
               exit 1
             fi
@@ -1473,3 +1554,15 @@ jobs:
             echo "::error::A required job failed or was cancelled."
             exit 1
           fi
+          # A job skipped for want of a flag looks the same as one skipped because its area did not
+          # change, so every flag the changes job declares has to be exactly true or false
+          # (scripts/ci/check_change_flags.py keeps this list and the changes job's outputs together).
+          bad=0
+          for flag in client installer backend deploy web site research schema design hardware scripts; do
+            value=$(printf '%s\n' "$RESULTS" | jq -r --arg f "$flag" '.changes.outputs[$f] | tostring')
+            if [ "$value" != 'true' ] && [ "$value" != 'false' ]; then
+              echo "::error::The changes job's '$flag' flag is not true or false, so the jobs it decides may have been skipped for no reason."
+              bad=1
+            fi
+          done
+          exit $bad

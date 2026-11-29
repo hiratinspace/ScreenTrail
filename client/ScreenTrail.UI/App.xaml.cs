@@ -28,22 +28,13 @@ public partial class App : Application, IDisposable
         Tray.WindowsToasts.Identify();
         ToolTipTiming.Apply();
 
-        // The product was ScreenTail until 2026-11-17: %LOCALAPPDATA%\ScreenTail comes across before
-        // anything here reads shell.json or the pipe token. The service does the same at its start.
-        _ = ScreenTrail.Shared.Settings.LegacyDataFolder.Migrate();
         Shell.StartAtLogin.MigrateLegacyValue();
 
-        // ST-011: a crash leaves a stack-only report in the local queue when the technician opted in,
-        // and otherwise nothing. Neither handler marks the exception handled: the process still dies,
-        // as it should, but it says where.
-        DispatcherUnhandledException += (_, args) => Report(args.Exception);
-        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
-        {
-            if (args.ExceptionObject is Exception crash)
-            {
-                Report(crash);
-            }
-        };
+        // ST-011: a crash leaves a stack-only report in the local queue when the technician opted in.
+        // Then the process ends itself (A-08), before the runtime would write the exception's message to
+        // the Application event log; Windows Error Reporting is told to take no heap and show nothing.
+        Platform.Lifecycle.ProcessEnd.Install(Report);
+        DispatcherUnhandledException += (_, args) => Platform.Lifecycle.ProcessEnd.End(args.Exception, Report);
 
         // Before a window, a tray icon or a pipe. The service verifies the file this process started
         // from, and .NET will load somebody else's code into a genuine signed process if the environment
@@ -54,17 +45,26 @@ public partial class App : Application, IDisposable
         // with StartupHookSupport off and the runtime loads none. This still refuses the variables being
         // set, and the profiler ones, which only packaging can fully close (ADR-0003, ST-112).
         //
-        // A development build says so and carries on: this is how a profiler is attached.
-        if (Core.Ipc.RunningHonestly.WhyNotToStart(Platform.Ipc.Signing.IsDevelopmentBuild) is { } refusal)
+        // The installer's build refuses, signed or not (B-02), and so does any signed build. A development
+        // build carries on: this is how a profiler is attached.
+        if (Core.Ipc.RunningHonestly.WhyNotToStart(Core.Ipc.RunningHonestly.IsDevelopment(BuildKind.Installer, Platform.Ipc.Signing.IsDevelopmentBuild)) is { } refusal)
         {
             _ = MessageBox.Show(refusal, "ScreenTrail", MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown(4);
             return;
         }
 
+        // The screenshot harness (CI's renders of the shell, the gallery, the note pane and the pill) is
+        // compiled out of the installer's build (K6): an installed UI started with one of its switches is
+        // the application, never a sample window drawn from fixture files.
+#if SCREENTRAIL_INSTALLER
+        var harness = false;
+#else
         var args = e.Args;
         var screenshotIndex = Array.IndexOf(args, "--screenshot");
         var directory = screenshotIndex >= 0 && screenshotIndex + 1 < args.Length ? args[screenshotIndex + 1] : null;
+        var harness = Array.IndexOf(args, "--gallery") >= 0 || Array.IndexOf(args, "--note") >= 0 || directory is not null;
+#endif
 
         // Dark for the screenshot harnesses below, which set each theme they draw. The application takes
         // the technician's Settings, Appearance choice (ST-070), Windows' app mode until they choose, read
@@ -72,7 +72,6 @@ public partial class App : Application, IDisposable
         // dictionary first and then its own (review finding D-28). High contrast always wins: Apply
         // substitutes it, so every caller gets that rather than only this one, and FollowSystem keeps it
         // true if Windows switches while the app is running, as it keeps a System choice on Windows' app mode.
-        var harness = Array.IndexOf(args, "--gallery") >= 0 || Array.IndexOf(args, "--note") >= 0 || directory is not null;
         if (harness)
         {
             ThemeManager.Apply(AppTheme.Dark, Resources);
@@ -85,6 +84,7 @@ public partial class App : Application, IDisposable
 
         ThemeManager.FollowSystem(Resources);
 
+#if !SCREENTRAIL_INSTALLER
         Window window;
         if (Array.IndexOf(args, "--gallery") >= 0)
         {
@@ -135,6 +135,7 @@ public partial class App : Application, IDisposable
             window = new ShellWindow(directory);
         }
         else
+#endif
         {
             // The application (ST-085). Everything above this line is a screenshot harness; this is the
             // only path that connects to the capture service, and until it existed the UI process was a
@@ -187,11 +188,15 @@ public partial class App : Application, IDisposable
             _live = new Shell.LiveShell();
             _instance.OnShowAsked(_live.ShowWindow);
             _ = _live.StartAsync(opensWindow);
+#if !SCREENTRAIL_INSTALLER
             return;
+#endif
         }
 
+#if !SCREENTRAIL_INSTALLER
         MainWindow = window;
         window.Show();
+#endif
     }
 
     private static void Report(Exception crash) =>

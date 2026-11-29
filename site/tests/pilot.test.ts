@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
-import { check, clean, compose, sameOrigin } from '../worker/pilot';
+import { check, clean, compose, sameOrigin, visitorKey } from '../worker/pilot';
 import worker, { handlePilot, type Env } from '../worker/index';
 
 const good = {
@@ -13,15 +15,36 @@ const good = {
 };
 const form = (over: Record<string, string> = {}) => new URLSearchParams({ ...good, ...over });
 
-function env(send = vi.fn(async () => ({ messageId: 'x' })), allowed = true): Env {
+function env(send = vi.fn(async () => ({ messageId: 'x' })), allowed = true, everyone = true, sentAllowed = true): Env {
   return {
     ASSETS: {} as Fetcher,
     PILOT_MAIL: { send } as unknown as SendEmail,
     PILOT_LIMIT: { limit: vi.fn(async () => ({ success: allowed })) } as unknown as RateLimit,
+    PILOT_SENT: { limit: vi.fn(async () => ({ success: sentAllowed })) } as unknown as RateLimit,
+    PILOT_ALL: { limit: vi.fn(async () => ({ success: everyone })) } as unknown as RateLimit,
     PILOT_FROM: 'pilot-form@screentrail.example',
     PILOT_TO: 'pilot-inbox@screentrail.example',
   };
 }
+/** A limiter that counts per key, as the binding does within one period. */
+function counter(max: number) {
+  const counts = new Map<string, number>();
+  const limit = vi.fn(async ({ key }: RateLimitOptions) => {
+    const n = (counts.get(key) ?? 0) + 1;
+    counts.set(key, n);
+    return { success: n <= max };
+  });
+  return { counts, binding: { limit } as unknown as RateLimit };
+}
+
+/** The ratelimits bindings in wrangler.jsonc (whole-line comments only, as scripts/deploy-config.mjs reads it). */
+const limiters = (): Record<string, { limit: number; period: number }> => {
+  const text = readFileSync(fileURLToPath(new URL('../wrangler.jsonc', import.meta.url).href), 'utf8')
+    .split('\n').filter((line) => !/^\s*\/\//.test(line)).join('\n');
+  const config = JSON.parse(text) as { ratelimits: { name: string; simple: { limit: number; period: number } }[] };
+  return Object.fromEntries(config.ratelimits.map((r) => [r.name, r.simple]));
+};
+
 function post(body: string, headers: Record<string, string> = {}) {
   return new Request('https://screentrail.example/api/pilot', {
     method: 'POST',
@@ -140,6 +163,67 @@ describe('handlePilot', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it('counts an IPv6 visitor by their /64, so a new address in the same network is the same visitor', async () => {
+    const e = env();
+    await handlePilot(post(form().toString(), { 'CF-Connecting-IP': '2001:db8::1' }), e);
+    await handlePilot(post(form().toString(), { 'CF-Connecting-IP': '2001:db8::2' }), e);
+    await handlePilot(post(form().toString(), { 'CF-Connecting-IP': '2001:db8:0:1::1' }), e);
+    const keys = vi.mocked(e.PILOT_LIMIT.limit).mock.calls.map(([options]) => options.key);
+    expect(keys[0]).toBe(keys[1]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it('sends nothing when the limit for every visitor together says no', async () => {
+    const send = vi.fn();
+    const e = env(send, true, false);
+    const res = await handlePilot(post(form().toString()), e);
+    expect(res.headers.get('Location')).toContain('/pilot/busy/');
+    expect(send).not.toHaveBeenCalled();
+    expect(e.PILOT_ALL.limit).toHaveBeenCalledWith({ key: 'pilot:all' });
+  });
+
+  it('stops one visitor posting again and again on their own limits, leaving the shared ceiling to others', async () => {
+    const send = vi.fn(async () => ({ messageId: 'x' }));
+    const visitor = counter(5);
+    const sent = counter(1);
+    const all = counter(5);
+    const e = { ...env(send), PILOT_LIMIT: visitor.binding, PILOT_SENT: sent.binding, PILOT_ALL: all.binding };
+    // Ten valid enquiries in one minute from one /64, each from a new address inside it.
+    for (let n = 1; n <= 10; n++) {
+      await handlePilot(post(form().toString(), { 'CF-Connecting-IP': `2001:db8::${n.toString(16)}` }), e);
+    }
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(all.counts.get('pilot:all')).toBe(1);
+    // Another visitor in the same minute still gets through.
+    const res = await handlePilot(post(form().toString(), { 'CF-Connecting-IP': '203.0.113.20' }), e);
+    expect(res.headers.get('Location')).toContain('/pilot/thanks/');
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks the shared ceiling only once the visitor\'s own limits have said yes', async () => {
+    const e = env(vi.fn(), true, true, false);
+    const res = await handlePilot(post(form().toString()), e);
+    expect(res.headers.get('Location')).toContain('/pilot/busy/');
+    expect(e.PILOT_ALL.limit).not.toHaveBeenCalled();
+  });
+
+  it('keeps one visitor\'s sent enquiries far below the ceiling for everyone (wrangler.jsonc)', () => {
+    const { PILOT_LIMIT, PILOT_SENT, PILOT_ALL } = limiters();
+    expect(PILOT_LIMIT).toEqual({ limit: 5, period: 60 });
+    expect(PILOT_SENT).toEqual({ limit: 1, period: 60 });
+    expect(PILOT_ALL).toEqual({ limit: 5, period: 60 });
+  });
+
+  it('spends the limit for every visitor only on an enquiry that would be sent', async () => {
+    const e = env();
+    await handlePilot(post(form({ hp_trap: 'x' }).toString()), e);
+    await handlePilot(post(form({ email: 'nope' }).toString()), e);
+    expect(e.PILOT_ALL.limit).not.toHaveBeenCalled();
+    const busy = env(vi.fn(), false);
+    await handlePilot(post(form().toString()), busy);
+    expect(busy.PILOT_ALL.limit).not.toHaveBeenCalled();
+  });
+
   it('refuses another site, another method, another body type and an oversized body', async () => {
     const e = env();
     expect((await handlePilot(post(form().toString(), { Origin: 'https://evil.example' }), e)).status).toBe(403);
@@ -167,7 +251,42 @@ describe('handlePilot', () => {
   });
 });
 
+describe('visitorKey', () => {
+  it('keys an IPv6 address by its /64, however it is written', () => {
+    const key = visitorKey('2001:db8::1');
+    expect(key).toBe('pilot:2001:db8:0:0::/64');
+    for (const same of ['2001:db8::2', '2001:DB8:0:0:ffff:ffff:ffff:ffff', '2001:0db8:0000:0000:0000:0000:0000:0001', '2001:db8::192.0.2.1']) {
+      expect(visitorKey(same), same).toBe(key);
+    }
+    expect(visitorKey('2001:db8:0:1::1')).toBe('pilot:2001:db8:0:1::/64');
+    expect(visitorKey('::1')).toBe('pilot:0:0:0:0::/64');
+  });
+
+  it('keys an IPv4 address by the whole address, written or mapped into IPv6', () => {
+    expect(visitorKey('203.0.113.9')).toBe('pilot:203.0.113.9');
+    expect(visitorKey('203.0.113.10')).toBe('pilot:203.0.113.10');
+    expect(visitorKey('::ffff:203.0.113.9')).toBe('pilot:203.0.113.9');
+    expect(visitorKey('::FFFF:cb00:7109')).toBe('pilot:203.0.113.9');
+    expect(visitorKey('0:0:0:0:0:ffff:203.0.113.9')).toBe('pilot:203.0.113.9');
+  });
+
+  it.each([
+    null, '', 'unknown', 'not-an-ip', ' 203.0.113.9', '203.0.113', '203.0.113.9.1', '203.0.113.256', '203.0.113.09',
+    '2001:db8::1::2', '2001:db8:::1', '2001:db8::12345', '1:2:3:4:5:6:7:8:9', '1:2:3:4:5:6:7', '2001:db8::g',
+    'fe80::1%eth0', '::ffff:203.0.113.256', '2001:db8::1/64', '[2001:db8::1]',
+  ])('puts a missing or malformed address (%j) in one shared key', (address) => {
+    expect(visitorKey(address)).toBe('pilot:unknown');
+  });
+});
+
 describe('the Worker', () => {
+  it('exports from its main module only what the runtime accepts there (handlers and objects)', async () => {
+    const main: Record<string, unknown> = await import('../worker/index');
+    for (const [name, value] of Object.entries(main)) {
+      expect(['function', 'object'], name).toContain(typeof value);
+    }
+  });
+
   it('handles only /api/pilot', async () => {
     const res = await worker.fetch(new Request('https://screentrail.example/api/other'), env());
     expect(res.status).toBe(404);

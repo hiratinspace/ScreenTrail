@@ -61,8 +61,10 @@ later version. Moving up is a decision for the owner once there is revenue.
 
 - **`ScreenTrail.msi`**: per machine, x64, into `C:\Program Files\ScreenTrail`, both executables side by
   side with the native libraries and the registry files the service reads. A fixed UpgradeCode, so a
-  newer version replaces the old one; a downgrade is refused. **The folder cannot be changed**: the
-  package works out the machine's own Program Files from the environment and refuses any
+  newer version replaces the old one, and so does another package of the same version (each build has a
+  product code of its own; `AllowSameVersionUpgrades`); a downgrade is refused. **The folder cannot be changed**: the
+  package takes the machine's own Program Files from Windows Installer (`ProgramFiles64Folder`, which
+  no command line or environment variable sets) and refuses any
   `INSTALLFOLDER` that differs, on an install, a repair and an uninstall alike, because the uninstall
   runs the installed service as the system account and that file must sit where only administrators
   can change it.
@@ -268,7 +270,9 @@ install or upgrade; the service starts at the next sign-in, which is what the ti
   verified and extracted fresh in that job, never taken from the build (the Visual C++ runtime
   installer it wraps is downloaded there too, and checked to be Microsoft-signed). It runs no restore, build,
   tool restore or `build.ps1`, nothing compiled from the repository, and no tool from the build's
-  artifact. A third job with no token smoke-tests the signed build. The unsigned job runs the same
+  artifact. Its one SDK command, the NuGet signature check of each pinned package, runs from a new
+  empty folder under the system temp folder, where the repository's `global.json` cannot choose the
+  SDK (2026-11-28 amendment, H-6). A third job with no token smoke-tests the signed build. The unsigned job runs the same
   sequence with signing switched off, so every pull request exercises it.
 - **The WiX authoring runs nothing while it builds.** WiX executes no custom action at build time.
   Its extensions are code, which is why only the two pinned ones are allowed. The authoring has no
@@ -288,6 +292,10 @@ install or upgrade; the service starts at the next sign-in, which is what the ti
   `signtool` call, and `sign.ps1` fails unless every file in a call has the same signer, so the peer
   checks' leaf-thumbprint comparison holds for an installed pair. Anything that compares builds made
   at different times must compare the publisher's identity instead (next section).
+  *(Amended 2026-11-28, security fix run, B-11: the peer checks now compare the publisher's identity as
+  the update check does (`PublisherIdentity.SamePublisher`), not the leaf, so a service and a UI from
+  builds signed on different days accept each other; `sign.ps1`'s check of the finished build holds the
+  two executables to one publisher by the same rule, no longer to one leaf.)*
 
 ### The seam for ST-113 (auto-update)
 
@@ -322,6 +330,11 @@ install or upgrade; the service starts at the next sign-in, which is what the ti
   writes, and ignores `SCREENTRAIL_BACKEND` and `SCREENTRAIL_DEVICE_TOKEN`. The address decides where the
   egress allowlist points and where policy comes from, so a per-user setting could have pointed a
   locked local-only device elsewhere. The variables remain for development builds.)*
+  *(Amended 2026-11-28, security fix run, K1: "installed" also means the installer's build wherever it
+  runs, a fact compiled in by `ScreenTrailInstaller=true` that a copy cannot shed by moving, renaming or
+  losing its signature. A development build on a machine with a `BackendUrl` value reads that value and
+  ignores the variables unless the machine's `AllowDevelopmentOverrides` value (same key, DWORD 1) is set;
+  `docs/dev/installer.md` has the line.)*
   *(Amended 2026-11-16, follow-up: `ScreenTrail-Setup.exe` passes `BACKENDURL` on to the package, so
   either installer sets it: `ScreenTrail-Setup.exe BACKENDURL=https://... /quiet /norestart` or
   `msiexec /i ScreenTrail.msi BACKENDURL=https://... /qn /norestart`. The setup program's variable is
@@ -329,6 +342,15 @@ install or upgrade; the service starts at the next sign-in, which is what the ti
   holds: read on install or upgrade, kept when not given. Both installers hide the value in their logs,
   except Windows Installer's verbose record of the registry write, which `MsiHiddenProperties` does not
   cover; the address is not a secret, and the deploy guide says not to put credentials in it.)*
+  *(Amended 2026-11-28, security fix run, C-02: the address properties are not Secure, so only a command
+  line that is already elevated, or the system account's, sets the address; the setup program elevates
+  itself. A repair cannot change the address: `msiexec /f` hands none of its command line's properties to
+  Windows Installer's service (seen in CI's verbose log), and a repair whose command line does carry a
+  different address, such as an administrator's `msiexec /i` with `REINSTALL=ALL`, is refused by the
+  package's `RefuseBackendUrlChange`, which also stays as the second guard should a policy or a later
+  change ever let a standard user's `BACKENDURL` through. A new address that is not `https://` with a host
+  name, or that carries a user name, password or query, is refused. An address already on the machine is
+  never refused.)*
 
 ## Alternatives considered
 

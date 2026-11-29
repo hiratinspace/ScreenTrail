@@ -224,6 +224,23 @@ public sealed class AuditJsonWriter : IDisposable, IAsyncDisposable
             _json.WriteNull("first_broken_row");
         }
 
+        // What the store's head records, beside the verdict drawn from it (security review F-02). The
+        // verdict is the client's own; the head's count, last hash and time are what a reader compares
+        // with an earlier export or a record kept elsewhere. Null when the store has no head row yet.
+        if (verification.Head is { } head)
+        {
+            _json.WriteStartObject("head");
+            _json.WriteNumber("rows", head.Rows);
+            _json.WriteString("hash", head.Hash);
+            _json.WriteString("at", head.At);
+            _json.WriteEndObject();
+        }
+        else
+        {
+            _json.WriteNull("head");
+        }
+
+        _json.WriteNumber("rows_missing_from_the_end", verification.Missing);
         _json.WriteString("note", verification.Describe());
         _json.WriteEndObject();
         _json.WriteEndObject();

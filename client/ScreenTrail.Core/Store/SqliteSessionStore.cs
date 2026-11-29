@@ -70,7 +70,12 @@ public sealed class SqliteSessionStore : ISessionStore, IAuditLog, IOutboxStore,
             // so that a provider swap or a stray pragma cannot quietly take it away, because INV-12's
             // promise is that the data is gone, not that it is hard to read for whoever holds the key
             // later (P2-12). The retention pass pays for it, not the capture path.
-            await ExecuteAsync(connection, "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;", ct).ConfigureAwait(false);
+            //
+            // In WAL mode the overwrite is first a page appended to store.db-wal, and store.db changes only
+            // at a checkpoint, so each user-facing destructive write folds the log in and empties it
+            // (FoldLogHoldingGateAsync, F-08). journal_size_limit bounds what a log left by an automatic
+            // checkpoint keeps on disk between those, to 8 MiB.
+            await ExecuteAsync(connection, "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON; PRAGMA journal_size_limit = 8388608;", ct).ConfigureAwait(false);
             await MigrateAsync(connection, time, ct).ConfigureAwait(false);
         }
         catch
@@ -143,30 +148,10 @@ public sealed class SqliteSessionStore : ISessionStore, IAuditLog, IOutboxStore,
             ("@confidence", segment.Confidence)).ConfigureAwait(false) > 0;
     }
 
-    public async Task<bool> StageFrameAsync(string sessionId, StagedFrame frame, CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(frame);
-        return await RunAsync(
-            """
-            INSERT INTO frames (id, session_id, ts_ms, trigger, width, height, cursor_x, cursor_y, redaction_pending, image)
-            SELECT @id, @session, @ts, @trigger, @w, @h, @cx, @cy, 1, @image
-            """ + Writable,
-            ct,
-            ("@id", frame.Id),
-            ("@session", sessionId),
-            ("@ts", frame.TsMs),
-            ("@trigger", EnumName(frame.Trigger)),
-            ("@w", frame.Width),
-            ("@h", frame.Height),
-            ("@cx", frame.Cursor?.X),
-            ("@cy", frame.Cursor?.Y),
-            ("@image", frame.Image.ToArray())).ConfigureAwait(false) > 0;
-    }
-
     /// <summary>
     /// Writes a frame that has already been read and masked (ADR-0006).
     ///
-    /// The only insert the running service makes. A frame used to arrive unredacted and be updated in
+    /// The only frame insert the store has. A frame used to arrive unredacted and be updated in
     /// place once the worker had read it, which is why <c>redaction_pending</c> was ever a state on
     /// disk; it waits in memory now, so a row written here was never pending and no window could have
     /// been open on it.
@@ -210,60 +195,6 @@ public sealed class SqliteSessionStore : ISessionStore, IAuditLog, IOutboxStore,
             ("@at", Iso(outcome.RedactedAt)),
             ("@sw", StoredSize(outcome)?.Width),
             ("@sh", StoredSize(outcome)?.Height)).ConfigureAwait(false) > 0;
-    }
-
-    public Task<PendingFrame?> TakeNextPendingFrameAsync(CancellationToken ct = default) =>
-        TakeNextPendingFrameAsync(null, ct);
-
-    /// <param name="except">
-    /// Frames another worker is already redacting. Without this, two workers select the same row: the
-    /// query cannot claim it, because a frame stays <c>redaction_pending</c> until the redaction finishes,
-    /// and the slower one's MarkFrameRedactedAsync then finds nothing to update and throws.
-    /// </param>
-    public Task<PendingFrame?> TakeNextPendingFrameAsync(IReadOnlySet<string>? except, CancellationToken ct = default)
-    {
-        // Built rather than parameterised because the set is a handful of ids the caller owns, never user
-        // input; SQLite has no array parameter, and the ids are our own GUID-derived strings.
-        var skip = except is { Count: > 0 }
-            ? " AND id NOT IN (" + string.Join(",", except.Select((_, i) => "@skip" + i.ToString(System.Globalization.CultureInfo.InvariantCulture))) + ")"
-            : string.Empty;
-        var parameters = except is { Count: > 0 }
-            ? except.Select((id, i) => ("@skip" + i.ToString(System.Globalization.CultureInfo.InvariantCulture), (object?)id)).ToArray()
-            : [];
-
-        return QueryAsync(
-            "SELECT id, session_id, ts_ms, image FROM frames WHERE redaction_pending = 1" + skip + " ORDER BY ts_ms LIMIT 1",
-            async reader => await reader.ReadAsync(ct).ConfigureAwait(false)
-                ? new PendingFrame(reader.GetString(0), reader.GetString(1), reader.GetInt64(2), (byte[])reader[3])
-                : null,
-            ct,
-            parameters);
-    }
-
-    public async Task MarkFrameRedactedAsync(string frameId, RedactionOutcome outcome, CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(outcome);
-        var changed = await RunAsync(
-            """
-            UPDATE frames
-            SET image = @image, ocr_text = @ocr, masked_regions_json = @regions, sensitive_context = @sensitive,
-                redacted_at = @at, redaction_pending = 0, stored_width = @sw, stored_height = @sh
-            WHERE id = @id AND redaction_pending = 1
-            """,
-            ct,
-            ("@id", frameId),
-            ("@image", outcome.RedactedImage.ToArray()),
-            ("@ocr", outcome.OcrText),
-            ("@regions", JsonSerializer.Serialize(outcome.MaskedRegions, SessionJson.Options)),
-            ("@sensitive", outcome.SensitiveContext ? 1 : 0),
-            ("@at", Iso(outcome.RedactedAt)),
-            ("@sw", StoredSize(outcome)?.Width),
-            ("@sh", StoredSize(outcome)?.Height)).ConfigureAwait(false);
-
-        if (changed != 1)
-        {
-            throw new InvalidOperationException($"Frame '{frameId}' is not pending redaction (missing or already redacted).");
-        }
     }
 
     public Task<int> CountPendingFramesAsync(string sessionId, CancellationToken ct = default) =>
@@ -416,6 +347,7 @@ public sealed class SqliteSessionStore : ISessionStore, IAuditLog, IOutboxStore,
             await ExecuteAsync(_connection, "DELETE FROM frames WHERE id = @id", ct, ("@id", frameId)).ConfigureAwait(false);
             await AuditAsync(sessionId, AuditTypes.FrameDeletedByUser, 1, ct).ConfigureAwait(false);
             await transaction.CommitAsync(ct).ConfigureAwait(false);
+            await FoldLogHoldingGateAsync(ct).ConfigureAwait(false);
             return true;
         }
         finally
@@ -431,20 +363,20 @@ public sealed class SqliteSessionStore : ISessionStore, IAuditLog, IOutboxStore,
         try
         {
             await using var transaction = await _connection.BeginTransactionAsync(ct).ConfigureAwait(false);
-            var existing = await QueryInTransactionAsync(
-                "SELECT masked_regions_json FROM frames WHERE id = @id AND redaction_pending = 0",
-                async reader => await reader.ReadAsync(ct).ConfigureAwait(false) ? reader.GetString(0) : null,
+            var found = await QueryInTransactionAsync(
+                "SELECT masked_regions_json, session_id FROM frames WHERE id = @id AND redaction_pending = 0",
+                async reader => await reader.ReadAsync(ct).ConfigureAwait(false) ? (Regions: reader.GetString(0), SessionId: reader.GetString(1)) : ((string Regions, string SessionId)?)null,
                 ct,
                 ("@id", frameId)).ConfigureAwait(false);
 
-            if (existing is null)
+            if (found is not { } existing)
             {
                 // A frame still pending redaction has no readable image to blur, and one that is gone
                 // cannot be written to. Either way the caller is working from a stale strip.
                 throw new InvalidOperationException($"Frame {frameId} is not a redacted frame.");
             }
 
-            var regions = JsonSerializer.Deserialize<List<MaskedRegion>>(existing, SessionJson.Options) ?? [];
+            var regions = JsonSerializer.Deserialize<List<MaskedRegion>>(existing.Regions, SessionJson.Options) ?? [];
             regions.Add(region);
 
             // The blurred bytes replace the original in the same statement that records the region. There
@@ -459,7 +391,12 @@ public sealed class SqliteSessionStore : ISessionStore, IAuditLog, IOutboxStore,
                 ("@id", frameId),
                 ("@image", image.ToArray()),
                 ("@regions", JsonSerializer.Serialize(regions, SessionJson.Options))).ConfigureAwait(false);
+
+            // In the same transaction as the overwrite, as a delete's row is: pixels and the frame's OCR
+            // text were destroyed, and the log says so or the blur did not happen.
+            await AuditAsync(existing.SessionId, AuditTypes.FrameBlurred, 1, ct).ConfigureAwait(false);
             await transaction.CommitAsync(ct).ConfigureAwait(false);
+            await FoldLogHoldingGateAsync(ct).ConfigureAwait(false);
         }
         finally
         {
@@ -676,7 +613,7 @@ public sealed class SqliteSessionStore : ISessionStore, IAuditLog, IOutboxStore,
             var now = Iso(_time.GetUtcNow());
             await ExecuteAsync(
                 _connection,
-                "UPDATE sessions SET raw_purged_at = @now, updated_at = @now WHERE id = @id",
+                "UPDATE sessions SET raw_purged_at = @now, original_draft_json = NULL, updated_at = @now WHERE id = @id",
                 ct,
                 ("@now", now),
                 ("@id", sessionId)).ConfigureAwait(false);
@@ -694,6 +631,7 @@ public sealed class SqliteSessionStore : ISessionStore, IAuditLog, IOutboxStore,
                 ("@pending", Sessions.SessionStateNames.DraftPending)).ConfigureAwait(false);
             await AuditAsync(sessionId, AuditTypes.RetentionPurged, frames, ct).ConfigureAwait(false);
             await transaction.CommitAsync(ct).ConfigureAwait(false);
+            await FoldLogHoldingGateAsync(ct).ConfigureAwait(false);
             return frames;
         }
         finally
@@ -717,6 +655,7 @@ public sealed class SqliteSessionStore : ISessionStore, IAuditLog, IOutboxStore,
             }
 
             await transaction.CommitAsync(ct).ConfigureAwait(false);
+            await FoldLogHoldingGateAsync(ct).ConfigureAwait(false);
             return frames;
         }
         finally
@@ -749,6 +688,9 @@ public sealed class SqliteSessionStore : ISessionStore, IAuditLog, IOutboxStore,
             }
 
             await transaction.CommitAsync(ct).ConfigureAwait(false);
+
+            // The notes, first drafts and queued work went with the mark; the screenshots go in chunks.
+            await FoldLogHoldingGateAsync(ct).ConfigureAwait(false);
             return frames;
         }
         finally
@@ -809,6 +751,12 @@ public sealed class SqliteSessionStore : ISessionStore, IAuditLog, IOutboxStore,
             }
 
             await transaction.CommitAsync(ct).ConfigureAwait(false);
+            if (done)
+            {
+                // The last chunk: everything the discard deleted, folded in at once.
+                await FoldLogHoldingGateAsync(ct).ConfigureAwait(false);
+            }
+
             return done;
         }
         finally
@@ -965,6 +913,31 @@ public sealed class SqliteSessionStore : ISessionStore, IAuditLog, IOutboxStore,
     /// <summary>Whether this connection overwrites what it deletes (P2-12). For the test that checks it.</summary>
     internal async Task<bool> SecureDeleteIsOnAsync(CancellationToken ct = default) =>
         await ScalarAsync<long>("PRAGMA secure_delete", ct).ConfigureAwait(false) == 1;
+
+    /// <summary>This connection's limit on the log, for the test that checks it (F-08).</summary>
+    internal async Task<long> JournalSizeLimitAsync(CancellationToken ct = default) =>
+        await ScalarAsync<long>("PRAGMA journal_size_limit", ct).ConfigureAwait(false);
+
+    /// <summary>
+    /// Folds the write-ahead log into store.db and empties it, on the gate the caller holds, after a
+    /// user-facing destructive write has committed (F-08).
+    ///
+    /// secure_delete overwrites what a delete frees, but in WAL mode the overwrite is a page appended to
+    /// store.db-wal: store.db keeps the deleted screenshot until the next automatic checkpoint, which can
+    /// be days on a quiet machine, and the log keeps its earlier pages until something overwrites them.
+    /// With one connection the checkpoint always completes, and it costs the size of the log. If it
+    /// fails, the delete has still happened; the next destructive write or a clean close folds it in.
+    /// </summary>
+    private async Task FoldLogHoldingGateAsync(CancellationToken ct)
+    {
+        try
+        {
+            await ExecuteAsync(_connection, "PRAGMA wal_checkpoint(TRUNCATE)", ct).ConfigureAwait(false);
+        }
+        catch (SqliteException)
+        {
+        }
+    }
 
     public async Task VacuumAsync(CancellationToken ct = default)
     {
@@ -1356,11 +1329,11 @@ public sealed class SqliteSessionStore : ISessionStore, IAuditLog, IOutboxStore,
             _checked++;
         }
 
-        public AuditVerification Verdict((long Rows, string Hash)? head)
+        public AuditVerification Verdict(AuditHead? head)
         {
             if (_brokenAt is { } broken)
             {
-                return new AuditVerification(false, _checked, _unchained, broken);
+                return new AuditVerification(false, _checked, _unchained, broken, Head: head);
             }
 
             // The chain is intact as far as it goes. Whether it goes far enough is a separate question,
@@ -1371,7 +1344,7 @@ public sealed class SqliteSessionStore : ISessionStore, IAuditLog, IOutboxStore,
                 var have = _checked + _unchained;
                 if (have < end.Rows)
                 {
-                    return new AuditVerification(false, _checked, _unchained, null, end.Rows - have);
+                    return new AuditVerification(false, _checked, _unchained, null, end.Rows - have, head);
                 }
 
                 if (have > end.Rows)
@@ -1379,27 +1352,33 @@ public sealed class SqliteSessionStore : ISessionStore, IAuditLog, IOutboxStore,
                     // More rows than were ever appended. The head counts every row, unhashed ones too
                     // (schema 7 seeded it with all of them), so a row it does not count was not put there
                     // by this store.
-                    return new AuditVerification(false, _checked, _unchained, _last);
+                    return new AuditVerification(false, _checked, _unchained, _last, Head: head);
                 }
 
-                if (_previous is not null && end.Hash.Length > 0 && _previous != end.Hash)
+                if (end.Hash.Length > 0 && _previous != end.Hash)
                 {
                     // As many rows as there should be, ending somewhere else. A row replaced wholesale at
-                    // the end, or a chain rebuilt from a different point.
-                    return new AuditVerification(false, _checked, _unchained, _last);
+                    // the end, or a chain rebuilt from a different point. Also a log in which no row is
+                    // hashed under a head that names a last hash: a hashed row was written, so these rows
+                    // are not from before the chain. The head of a store whose rows all predate the chain
+                    // is empty (schema 7 seeds it from the last row's hash, which they do not have).
+                    return new AuditVerification(false, _checked, _unchained, _last, Head: head);
                 }
             }
 
-            return new AuditVerification(true, _checked, _unchained, null);
+            return new AuditVerification(true, _checked, _unchained, null, Head: head);
         }
     }
 
-    /// <summary>Where the log says it should end, or null on a store older than schema 7.</summary>
-    private Task<(long Rows, string Hash)?> ReadAuditHeadHoldingGateAsync(CancellationToken ct) =>
+    /// <summary>
+    /// Where the log says it should end, or null when there is no head row (a store with nothing appended
+    /// yet). The time is handed on as the store holds it: it is not part of the verdict, only reported.
+    /// </summary>
+    private Task<AuditHead?> ReadAuditHeadHoldingGateAsync(CancellationToken ct) =>
         QueryInTransactionAsync(
-            "SELECT rows, hash FROM audit_head WHERE id = 1",
+            "SELECT rows, hash, at FROM audit_head WHERE id = 1",
             async reader => await reader.ReadAsync(ct).ConfigureAwait(false)
-                ? ((long Rows, string Hash)?)(reader.GetInt64(0), reader.GetString(1))
+                ? new AuditHead(reader.GetInt64(0), reader.GetString(1), reader.GetString(2))
                 : null,
             ct);
 
@@ -1545,7 +1524,7 @@ public sealed class SqliteSessionStore : ISessionStore, IAuditLog, IOutboxStore,
     }
 
     public Task<OutboxItem?> TakeDueAsync(DateTimeOffset now, CancellationToken ct = default) =>
-        QueryAsync(
+        TakeReadableAsync(
             """
             SELECT id, session_id, kind, idempotency_key, payload, state, attempts, created_at, due_at,
                    last_attempt_at, last_error, remote_id
@@ -1554,12 +1533,11 @@ public sealed class SqliteSessionStore : ISessionStore, IAuditLog, IOutboxStore,
             ORDER BY created_at, id
             LIMIT 1
             """,
-            async reader => await reader.ReadAsync(ct).ConfigureAwait(false) ? ReadOutbox(reader) : null,
             ct,
             ("@now", Iso(now)));
 
     public Task<OutboxItem?> TakeUncertainAsync(CancellationToken ct = default) =>
-        QueryAsync(
+        TakeReadableAsync(
             """
             SELECT id, session_id, kind, idempotency_key, payload, state, attempts, created_at, due_at,
                    last_attempt_at, last_error, remote_id
@@ -1568,8 +1546,53 @@ public sealed class SqliteSessionStore : ISessionStore, IAuditLog, IOutboxStore,
             ORDER BY created_at, id
             LIMIT 1
             """,
-            async reader => await reader.ReadAsync(ct).ConfigureAwait(false) ? ReadOutbox(reader) : null,
             ct);
+
+    /// <summary>
+    /// The reason written for an outbox row this build cannot read. Fixed: nothing of the row is quoted.
+    /// </summary>
+    internal const string UnreadableOutboxItem = "This build of ScreenTrail cannot read this item.";
+
+    /// <summary>
+    /// The first row <paramref name="sql"/> finds that this build can read (F-07).
+    ///
+    /// A row whose kind or dates this build does not know (a newer build's kind after a downgrade, a
+    /// damaged date) used to throw out of the reader, and being the oldest it was found first at every
+    /// turn, so it stopped the queue after every restart. Its id is read first, and it is moved to
+    /// failed with a fixed reason, so it stops being found and the work behind it goes.
+    /// </summary>
+    private async Task<OutboxItem?> TakeReadableAsync(string sql, CancellationToken ct, params (string Name, object? Value)[] parameters)
+    {
+        while (true)
+        {
+            var row = await QueryAsync(
+                sql,
+                async reader => await reader.ReadAsync(ct).ConfigureAwait(false) ? ReadOutbox(reader) : default((string Id, OutboxItem? Item)?),
+                ct,
+                parameters).ConfigureAwait(false);
+            if (row is not { } found)
+            {
+                return null;
+            }
+
+            if (found.Item is { } item)
+            {
+                return item;
+            }
+
+            var moved = await RunAsync(
+                "UPDATE outbox SET state = @failed, last_error = @error WHERE id = @id",
+                ct,
+                ("@id", found.Id),
+                ("@failed", Wire(OutboxState.Failed)),
+                ("@error", UnreadableOutboxItem)).ConfigureAwait(false);
+            if (moved == 0)
+            {
+                // Gone meanwhile (its session was discarded or purged): nothing more to do this turn.
+                return null;
+            }
+        }
+    }
 
     public async Task<bool> UpdateAsync(OutboxItem item, CancellationToken ct = default)
     {
@@ -1605,25 +1628,59 @@ public sealed class SqliteSessionStore : ISessionStore, IAuditLog, IOutboxStore,
                 : default,
             ct);
 
-    private static OutboxItem ReadOutbox(SqliteDataReader reader) => new(
-        reader.GetString(0),
-        reader.GetString(1),
-        Enum.Parse<OutboxKind>(reader.GetString(2)),
-        reader.GetString(3),
-        reader.GetString(4),
-        reader.GetString(5) switch
+    /// <returns>The row's id, and the item, or null when this build cannot read the row (F-07).</returns>
+    private static (string Id, OutboxItem? Item) ReadOutbox(SqliteDataReader reader)
+    {
+        var id = reader.GetString(0);
+        if (!Enum.TryParse<OutboxKind>(reader.GetString(2), ignoreCase: false, out var kind)
+            || !Enum.IsDefined(kind)
+            || !TryOutboxDate(reader.GetString(7), out var created)
+            || !TryOutboxDate(reader.GetString(8), out var due))
         {
-            "pending" => OutboxState.Pending,
-            "uncertain" => OutboxState.Uncertain,
-            "done" => OutboxState.Done,
-            _ => OutboxState.Failed,
-        },
-        reader.GetInt32(6),
-        DateTimeOffset.Parse(reader.GetString(7), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
-        DateTimeOffset.Parse(reader.GetString(8), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
-        reader.IsDBNull(9) ? null : DateTimeOffset.Parse(reader.GetString(9), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
-        reader.IsDBNull(10) ? null : reader.GetString(10),
-        reader.IsDBNull(11) ? null : reader.GetString(11));
+            return (id, null);
+        }
+
+        DateTimeOffset? attempted = null;
+        if (!reader.IsDBNull(9))
+        {
+            if (!TryOutboxDate(reader.GetString(9), out var at))
+            {
+                return (id, null);
+            }
+
+            attempted = at;
+        }
+
+        try
+        {
+            return (id, new OutboxItem(
+                id,
+                reader.GetString(1),
+                kind,
+                reader.GetString(3),
+                reader.GetString(4),
+                reader.GetString(5) switch
+                {
+                    "pending" => OutboxState.Pending,
+                    "uncertain" => OutboxState.Uncertain,
+                    "done" => OutboxState.Done,
+                    _ => OutboxState.Failed,
+                },
+                reader.GetInt32(6),
+                created,
+                due,
+                attempted,
+                reader.IsDBNull(10) ? null : reader.GetString(10),
+                reader.IsDBNull(11) ? null : reader.GetString(11)));
+        }
+        catch (Exception ex) when (ex is InvalidCastException or OverflowException or FormatException)
+        {
+            return (id, null);
+        }
+    }
+
+    private static bool TryOutboxDate(string text, out DateTimeOffset at) =>
+        DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out at);
 
     private static string Wire(OutboxState state) => state.ToString().ToLowerInvariant();
 

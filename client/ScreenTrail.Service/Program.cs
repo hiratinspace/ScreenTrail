@@ -6,6 +6,7 @@ using ScreenTrail.Core.Ipc;
 using ScreenTrail.Core.Lifecycle;
 using ScreenTrail.Core.Speech;
 using ScreenTrail.Platform.Ipc;
+using ScreenTrail.Service;
 using ScreenTrail.Service.Capabilities;
 using ScreenTrail.Service.Capture;
 using ScreenTrail.Service.Host;
@@ -14,33 +15,17 @@ using ScreenTrail.Service.Speech;
 using ScreenTrail.Shared.Logging;
 using ScreenTrail.Shared.Settings;
 
-// Before anything else, because everything after it would already be running alongside whatever was
-// loaded. The peer check verifies the file a process started from, and .NET will happily load somebody
-// else's code into a genuine signed process if the environment asks, so an attacker needs no forged
-// binary, only our real one launched with a startup hook set (ST-012, 2026-09-19 review).
-//
-// This is the second line, not the first. A startup hook runs before Main, so by the time this check
-// runs one would already have run; the project builds with StartupHookSupport off so the runtime loads
-// none at all. What this still catches is the variables being set, which is worth refusing and saying,
-// and the profiler variables, which only packaging can fully close (ADR-0003, ST-112).
-//
-// Signed builds refuse. A development build says so and carries on, because these variables are how a
-// profiler is attached and a rule that makes debugging impossible is one somebody deletes.
-if (RunningHonestly.WhyNotToStart(Signing.IsDevelopmentBuild) is { } refusal)
-{
-    Console.Error.WriteLine(refusal);
-    return 4;
-}
-
-foreach (var requested in RunningHonestly.ForeignCodeRequested())
-{
-    Console.Error.WriteLine($"Warning: {requested} is set, so this process may be running code that is not ScreenTrail's.");
-}
-
 // ST-112: the uninstaller's own step (ADR-0007). Before anything else that could take the single-instance
 // name or wait on it: it runs while a technician's copy may still be running, stops that copy, and removes
-// what every user's ScreenTrail left outside the install folder. It refuses to run for anybody but an
-// administrator, which the installer is.
+// what every user's ScreenTrail left outside the install folder. It refuses to run for anybody but the
+// system account, which the installer is.
+//
+// Both installer steps come before the foreign-code refusal below (C-10). Windows Installer runs them with
+// the machine's environment and ignores their exit code, so a machine-wide profiler variable would have
+// ended the uninstall step before it removed anything, and the files would have gone with every key,
+// credential and Run value left behind. Neither step reads user data or takes input, and the refusal
+// cannot keep foreign code out in any case: it only stops a process started that way going on as
+// ScreenTrail.
 if (args.Contains(InstalledFootprint.UninstallFlag, StringComparer.Ordinal))
 {
     if (!OperatingSystem.IsWindows())
@@ -64,6 +49,31 @@ if (args.Contains(InstalledFootprint.UpgradeReleaseFlag, StringComparer.Ordinal)
     }
 
     return UpgradeRelease.Run(Console.Out);
+}
+
+// Before anything else but the installer's two steps above, because everything after it would already be
+// running alongside whatever was loaded. The peer check verifies the file a process started from, and
+// .NET will happily load somebody else's code into a genuine signed process if the environment asks, so an
+// attacker needs no forged binary, only our real one launched with a startup hook set (ST-012, 2026-09-19
+// review).
+//
+// This is the second line, not the first. A startup hook runs before Main, so by the time this check
+// runs one would already have run; the project builds with StartupHookSupport off so the runtime loads
+// none at all. What this still catches is the variables being set, which is worth refusing and saying,
+// and the profiler variables, which only packaging can fully close (ADR-0003, ST-112).
+//
+// The installer's build refuses, signed or not (B-02), and so does any signed build. A development build
+// says so and carries on, because these variables are how a profiler is attached and a rule that makes
+// debugging impossible is one somebody deletes.
+if (RunningHonestly.WhyNotToStart(RunningHonestly.IsDevelopment(BuildKind.Installer, Signing.IsDevelopmentBuild)) is { } refusal)
+{
+    Console.Error.WriteLine(refusal);
+    return 4;
+}
+
+foreach (var requested in RunningHonestly.ForeignCodeRequested())
+{
+    Console.Error.WriteLine($"Warning: {requested} is set, so this process may be running code that is not ScreenTrail's.");
 }
 
 // The two utility modes first, because neither is the service and neither should be stopped by one, or
@@ -127,14 +137,6 @@ if (OperatingSystem.IsWindows() && ServiceStart.RefuseIfUnfit(ServiceStart.Read(
     return refused;
 }
 
-// The product was ScreenTail until 2026-11-17: bring %LOCALAPPDATA%\ScreenTail across before anything
-// opens the store, the key, the credential or the pipe token. The window does the same at its start;
-// whichever runs first moves it. Content-free and never fatal: anything left stays under the old name.
-if (OperatingSystem.IsWindows())
-{
-    _ = LegacyDataFolder.Migrate();
-}
-
 // One capture service per user (ADR-0003). A second copy exits quietly instead of fighting over the pipe.
 var userIdentity = OperatingSystem.IsWindows()
     ? WindowsIdentity.GetCurrent().User?.Value ?? Environment.UserName
@@ -162,13 +164,19 @@ Dpi.MakePerMonitorAware();
 
 // ST-011: one log sink, scrubbed, at the level the environment asks for (Information by default); and a
 // crash leaves a stack-only report in the local queue when the technician opted in, otherwise nothing.
-AppDomain.CurrentDomain.UnhandledException += (sender, e) =>
+void WriteCrashReport(Exception crash) =>
+    _ = CrashReport.Write(CrashReport.DefaultDirectory, crash, "ScreenTrail.Service", ServiceVersion(), CrashReport.Enabled(name => Environment.GetEnvironmentVariable(name)));
+
+// A-08: the report, then the process ends itself, so the runtime writes no event-log entry with the
+// exception's message and Windows Error Reporting takes no heap (CrashEnd).
+if (OperatingSystem.IsWindows())
 {
-    if (e.ExceptionObject is Exception crash)
-    {
-        _ = CrashReport.Write(CrashReport.DefaultDirectory, crash, "ScreenTrail.Service", ServiceVersion(), CrashReport.Enabled(name => Environment.GetEnvironmentVariable(name)));
-    }
-};
+    ScreenTrail.Platform.Lifecycle.ProcessEnd.Install(WriteCrashReport);
+}
+else
+{
+    AppDomain.CurrentDomain.UnhandledException += (sender, e) => WriteCrashReport(CrashEnd.Of(e.ExceptionObject));
+}
 
 var builder = Host.CreateApplicationBuilder(args);
 var logLevel = LogLevels.Parse(Environment.GetEnvironmentVariable(LogLevels.Variable));

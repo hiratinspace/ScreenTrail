@@ -94,7 +94,7 @@ describe('httpApi', () => {
     const api = httpApi();
     await api.signIn('t');
 
-    expect(await api.integrations()).toEqual({ integrations: [], changes: [] });
+    expect(await api.integrations()).toEqual({ integrations: [], changes: [], mappings: [] });
     await api.connectIntegration('connectwise', 'https://na.myconnectwise.example', 'acme+pub:priv');
     expect(await api.checkIntegration('connectwise')).toEqual({ ok: false, message: 'ConnectWise refused the key.', checkedAt: 'x' });
     await api.disconnectIntegration('hudu');
@@ -108,6 +108,21 @@ describe('httpApi', () => {
     for (const change of sent.slice(2)) {
       expect(header(change, 'X-ScreenTrail-CSRF')).toBe('the-csrf');
     }
+  });
+
+  it('passes on the company mappings the backend lists, so the owner sees what a device mapped', async () => {
+    // G-01: the backend sends every PSA company's current mapping with the integrations; dropping the
+    // field left the owner's Company mappings table empty whatever the devices had mapped.
+    const mapping = {
+      psaCompany: 'Acme Dental',
+      docCompanyId: '7',
+      docCompanyName: 'Acme Dental Ltd',
+      setAt: '2026-11-28T12:00:00Z',
+      setBy: { kind: 'technician', name: 'Sam Rivera', device: 'TECH-LAPTOP' },
+    };
+    backend([{ status: 200, body: { integrations: [], changes: [], mappings: [mapping] } }]);
+
+    expect((await httpApi().integrations()).mappings).toEqual([mapping]);
   });
 
   it('turns a 401 on an integrations write into the signed-out sentence', async () => {
@@ -126,6 +141,26 @@ describe('httpApi', () => {
 
     expect((refused as ApiError).status).toBe(413);
     expect((refused as ApiError).message).toBe('What you entered is too long to save. Check it and try again.');
+  });
+
+  it('withdraws an invite and switches a technician off as changes, with the CSRF value', async () => {
+    const sent = backend([
+      { status: 200, body: { status: 'signed_in', csrf: 'the-csrf', expiresAt: 'x', owner: {}, tenant: {} } },
+      { status: 204 },
+      { status: 204 },
+    ]);
+    const api = httpApi();
+    await api.signIn('t');
+
+    await api.withdrawInvite('i/1');
+    await api.disableTechnician('u-1');
+
+    expect(sent[1]!.url).toBe('/v1/admin/invites/i%2F1');
+    expect(sent[1]!.init.method).toBe('DELETE');
+    expect(header(sent[1]!, 'X-ScreenTrail-CSRF')).toBe('the-csrf');
+    expect(sent[2]!.url).toBe('/v1/admin/technicians/u-1/disable');
+    expect(sent[2]!.init.method).toBe('POST');
+    expect(header(sent[2]!, 'X-ScreenTrail-CSRF')).toBe('the-csrf');
   });
 
   it('forgets the CSRF value on sign-out', async () => {

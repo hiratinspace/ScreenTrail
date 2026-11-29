@@ -77,7 +77,12 @@ public sealed record AuditRecord(
 /// How many rows the log says it should have and does not. Non-zero means it was cut short from the end,
 /// which the chain by itself cannot see: what is left is a shorter chain that verifies perfectly.
 /// </param>
-public sealed record AuditVerification(bool Intact, int Checked, int Unchained, long? BrokenAt, long Missing = 0)
+/// <param name="Head">
+/// Where the store's head says the log ends, read in the same hold of the gate as the rows, or null when
+/// the store has no head row (nothing appended yet). The export carries it beside the verdict so a reader
+/// can compare it with a count or hash kept elsewhere (security review F-02).
+/// </param>
+public sealed record AuditVerification(bool Intact, int Checked, int Unchained, long? BrokenAt, long Missing = 0, AuditHead? Head = null)
 {
     public string Describe()
     {
@@ -93,3 +98,9 @@ public sealed record AuditVerification(bool Intact, int Checked, int Unchained, 
             : $"{Checked} audit rows verify; {Unchained} earlier rows predate the hash chain and are not covered.";
     }
 }
+
+/// <summary>The store's own record of where the audit log ends (schema 7's <c>audit_head</c>).</summary>
+/// <param name="Rows">How many rows have been appended.</param>
+/// <param name="Hash">The last row's hash, empty when every row predates the chain.</param>
+/// <param name="At">When the last row was written, as the store holds it.</param>
+public sealed record AuditHead(long Rows, string Hash, string At);

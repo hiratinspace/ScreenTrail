@@ -177,8 +177,9 @@ fi
 pass "the proxy does not answer on IPv6"
 
 # The database as each role sees it. The API's role reads and writes rows and does nothing else: no
-# table, no temporary table, and no write to the record of which migrations ran.
-psql_as() { compose exec -T postgres psql --no-psqlrc --quiet --tuples-only --no-align -v ON_ERROR_STOP=1 --username "$1" --dbname screentail --command "$2" 2>&1; }
+# table, no temporary table, no large object, no write to the record of which migrations ran, and no
+# connection to the server's other databases.
+psql_as() { compose exec -T postgres psql --no-psqlrc --quiet --tuples-only --no-align -v ON_ERROR_STOP=1 --username "$1" --dbname "${3:-screentail}" --command "$2" 2>&1; }
 [ "$(psql_as screentail 'SHOW log_error_verbosity')" = terse ] || fail "postgres is not logging tersely"
 psql_as screentail_app 'SELECT count(*) FROM "__EFMigrationsHistory"' | grep -Eq '^[1-9][0-9]*$' \
     || fail "the API's role cannot read the migration history (the control for the refusals below)"
@@ -187,11 +188,18 @@ for statement in \
     "UPDATE \"__EFMigrationsHistory\" SET \"ProductVersion\" = '0'" \
     "DELETE FROM \"__EFMigrationsHistory\"" \
     "CREATE TABLE forged (id int)" \
-    "CREATE TEMPORARY TABLE forged (id int)"; do
+    "CREATE TEMPORARY TABLE forged (id int)" \
+    "SELECT lo_create(0)" \
+    "SELECT lo_creat(-1)" \
+    "SELECT lo_from_bytea(0, '\\x00')"; do
     answer=$(psql_as screentail_app "$statement") && fail "the API's role was allowed: $statement"
     echo "$answer" | grep -q "permission denied" || fail "the API's role was refused for another reason: $answer"
 done
-pass "postgres logs tersely; the API's role cannot write the migration history, create a table or a temporary one"
+for other_db in postgres template1; do
+    answer=$(psql_as screentail_app "SELECT 1" "$other_db") && fail "the API's role could connect to the $other_db database"
+    echo "$answer" | grep -q "permission denied for database" || fail "the API's role was kept out of $other_db for another reason: $answer"
+done
+pass "postgres logs tersely; the API's role cannot write the migration history, create a table, a temporary one or a large object, or connect to another database"
 
 # Caddy's own CA for `localhost`, made as it starts, so the checks below verify the chain rather than
 # skipping it.
@@ -303,14 +311,21 @@ pass "an invite issued with --invite activates a device through the proxy, and i
 # --- Whose address the API counts -------------------------------------------------------------------
 
 # From this machine, every call naming a different X-Forwarded-For: the proxy sets that header itself,
-# so they all count as this machine and the limit (10 a minute, the device's activation included) is hit.
+# so they all count as this machine and the nonce's own limit is hit. That limit is RateLimit__PermitLimit,
+# as the API is given it, times AnonymousRateLimit.NonceMultiple in the backend: both read here, not
+# written, and ten calls more are sent (DeploySmokeTests checks the script still reads them this way).
+permits=$(sed -nE 's/^RateLimit__PermitLimit=([0-9]+)$/\1/p' "$scratch/api.env")
+multiple=$(sed -nE 's/^ *public const int NonceMultiple = ([0-9]+);$/\1/p' "$repo/backend/src/ScreenTrail.Api/Auth/AnonymousRateLimit.cs")
+echo "$permits" | grep -Eqx '[0-9]+' && echo "$multiple" | grep -Eqx '[0-9]+' \
+    || fail "could not read the nonce's limit (RateLimit__PermitLimit '$permits', NonceMultiple '$multiple')"
+calls=$(( permits * multiple + 10 ))
 limited=""
-for i in $(seq 1 25); do
+for i in $(seq 1 "$calls"); do
     status=$(fetch --output /dev/null --write-out '%{http_code}' -X POST -H "X-Forwarded-For: 198.51.100.$i" "$origin/v1/admin/session/nonce")
     if [ "$status" = 429 ]; then limited=$i; break; fi
     [ "$status" = 200 ] || fail "the sign-in nonce answered $status"
 done
-[ -n "$limited" ] || fail "twenty-five calls naming twenty-five forwarded addresses were never limited: the client chose its partition"
+[ -n "$limited" ] || fail "$calls calls naming $calls forwarded addresses were never limited: the client chose its partition"
 pass "a client's own X-Forwarded-For is not believed (limited at call $limited)"
 
 # Another client, from another address on the edge network: counted apart, which it is only if the API

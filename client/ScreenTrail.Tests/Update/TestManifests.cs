@@ -46,12 +46,12 @@ internal static class TestManifests
 
     public static readonly Version Installed = new(0, 1, 10);
 
-    /// <summary>The bytes the test package is made of: not an MSI, which only Windows reads.</summary>
-    public static readonly byte[] Package = Encoding.ASCII.GetBytes("not really an msi, but exactly these bytes " + new string('x', 4000));
+    /// <summary>The bytes the test package is made of: not a setup program, which only Windows runs.</summary>
+    public static readonly byte[] Package = Encoding.ASCII.GetBytes("not really a setup program, but exactly these bytes " + new string('x', 4000));
 
     public static string PackageSha256 => Convert.ToHexStringLower(SHA256.HashData(Package));
 
-    public static Uri PackageUrl(string version = "0.1.20") => new($"https://{PackageHost}/screentrail/{version}/ScreenTrail.msi");
+    public static Uri PackageUrl(string version = "0.1.20") => new($"https://{PackageHost}/screentrail/{version}/ScreenTrail-Setup.exe");
 
     public static UpdateTrust Trust(params UpdateKey[] keys) =>
         new(Feed, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { PackageHost }, keys);
@@ -120,6 +120,13 @@ internal sealed class FakeFeed : HttpMessageHandler
         return this;
     }
 
+    public FakeFeed Answer(Uri url, Func<HttpResponseMessage> answer)
+    {
+        ArgumentNullException.ThrowIfNull(url);
+        _answers[url.AbsoluteUri] = answer ?? throw new ArgumentNullException(nameof(answer));
+        return this;
+    }
+
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         _ = request.Options.TryGetValue(Core.Net.EgressGuard.PurposeKey, out var purpose);
@@ -135,4 +142,49 @@ internal sealed class FakeFeed : HttpMessageHandler
     }
 
     internal sealed record Seen(HttpMethod Method, string Url, IReadOnlyList<string> Headers, bool HasBody, Core.Net.EgressPurpose Purpose);
+}
+
+/// <summary>A body that sends its first bytes and then nothing more, until the reader gives up.</summary>
+internal sealed class StallingStream(byte[] first) : Stream
+{
+    private int _sent;
+
+    public override bool CanRead => true;
+
+    public override bool CanSeek => false;
+
+    public override bool CanWrite => false;
+
+    public override long Length => throw new NotSupportedException();
+
+    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+    public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+    {
+        if (_sent < first.Length)
+        {
+            var n = Math.Min(buffer.Length, first.Length - _sent);
+            first.AsMemory(_sent, n).CopyTo(buffer);
+            _sent += n;
+            return n;
+        }
+
+        await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+        return 0;
+    }
+
+    public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+        ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+    public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+    public override void Flush()
+    {
+    }
+
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+    public override void SetLength(long value) => throw new NotSupportedException();
+
+    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 }

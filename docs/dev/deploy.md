@@ -21,7 +21,8 @@ Internet --443/80--> proxy (Caddy: TLS, the page, /v1 and /health forwarded) --e
 Every container has a read-only root filesystem, no capabilities and `no-new-privileges`. Images are
 pinned by version and digest. Secrets are files under `/run/secrets`, never environment variables or
 image layers, and each container sees only its own. The API connects to the database as
-`screentail_app`, which may read and write rows and nothing else; migrations and backups use the
+`screentail_app`, which may read and write rows and nothing else (no table, temporary table or large
+object, and no connection to the server's other databases); migrations and backups use the
 schema's owner, `screentail`. These names, the database's and the compose project's (which names the
 volumes) are from before the product was renamed ScreenTrail, and are kept so an existing deployment
 keeps its data.
@@ -64,9 +65,9 @@ is built. Without it the page says sign-in is not configured.
 ./make-secrets.sh             # writes ./secrets/*; never prints a secret, never replaces one
 ```
 
-It writes the database passwords, both connection strings, the JWT signing key (48 random bytes; the
-API refuses fewer than 32) and the vault's master key (32 random bytes), in a directory only you can
-enter. For drafting, put the provider's key in `secrets/summarization-api-key` without echoing it into
+It writes the database passwords, both connection strings, the JWT signing key (48 random bytes, base64;
+the API refuses anything but base64 or hex of at least 32) and the vault's master key (32 random bytes),
+in a directory only you can enter. For drafting, put the provider's key in `secrets/summarization-api-key` without echoing it into
 your shell history:
 
 ```bash
@@ -114,8 +115,19 @@ The operator's command line works through the same image:
 ```bash
 docker compose run --rm api --invite new:Acme:5 tech@acme.example   # prints the code once
 docker compose run --rm api --set-policy <tenant-id> retention=7
-docker compose run --rm api --offboard-tenant <tenant-id>
+docker compose run --rm api --offboard-tenant <tenant-id>                          # shows what it holds, deletes nothing
+docker compose run --rm api --offboard-tenant <tenant-id> --confirm "<tenant name>"  # deletes every row of it
 ```
+
+`--invite` stores the address lower-cased and refuses one the web admin would refuse, a tenant id that does
+not exist, and seats outside 1 to 1000. `--offboard-tenant` without `--confirm`, or with a name that is not
+the tenant's, prints the tenant's name and the rows each table holds and deletes nothing; an unknown tenant
+id is said to be unknown. Each exits non-zero when it refused or found no tenant.
+
+`--set-policy` changes only the fields it names and keeps the rest of the tenant's latest policy; it
+prints each field it changed, before and after, and writes nothing when nothing differs. An unknown key or
+a malformed value is refused. Turning `locked` or `local-only` off where it is on also needs
+`--confirm-unlock`, because the tenant's devices then leave local-only within the hour.
 
 ## 7. Updating
 
@@ -129,7 +141,19 @@ docker compose up -d
 ```
 
 A changed `ADMIN_GOOGLE_CLIENT_ID` or `SCREENTRAIL_DOMAIN` needs `docker compose build proxy` and
-`docker compose up -d`. To move an image to a newer patch, change its tag and digest together in the
+`docker compose up -d`.
+
+A database volume made before 2026-11-28 was set up by an older `deploy/postgres/initdb/10-app-role.sh`,
+which runs only when the volume is first made. Once, run the two statements the script has since gained,
+so the API's role can no longer connect to the server's other databases or make large objects:
+
+```bash
+docker compose exec -T postgres psql -U screentail -d screentail -v ON_ERROR_STOP=1 \
+    -c 'REVOKE CONNECT, TEMPORARY ON DATABASE postgres, template1 FROM PUBLIC' \
+    -c 'REVOKE EXECUTE ON FUNCTION lo_create(oid), lo_creat(integer), lo_from_bytea(oid, bytea) FROM PUBLIC'
+```
+
+Running them again changes nothing. `deploy/smoke.sh` checks both on a new volume. To move an image to a newer patch, change its tag and digest together in the
 Dockerfile or `compose.yaml`.
 
 ## 8. Backups and restore
@@ -179,7 +203,8 @@ secrets:
 2. and 3. With the override in place, `docker compose up -d api`: the API now has both keys, seals new
    credentials under the new one and still opens rows under the old one.
 4. Rewrap: `docker compose run --rm api --rotate-vault-keys`, then run it again; the second run must
-   print `rotated 0` (key-rotation.md says what to do if it does not).
+   print `rotated 0` and `rows not under the current key: 0` (key-rotation.md says what to do if it
+   does not).
 5. Remove the override and `secrets/vault-previous-master-key`, then `docker compose up -d api`.
 
 Changing `jwt-signing-key` ends every admin session and every access token at once (devices renew with

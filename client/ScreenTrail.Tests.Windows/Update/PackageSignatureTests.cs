@@ -16,7 +16,8 @@ namespace ScreenTrail.Tests.Windows.Update;
 
 /// <summary>
 /// ST-113 on Windows: the publisher read by WinVerifyTrust through an open handle, on files Windows
-/// really signs; the package write-locked while Windows Installer would run; msiexec by full path; and
+/// really signs; the package write-locked while the setup program would run; the setup program by its
+/// full path; an update reached through a junction refused; and
 /// the download folder's own permissions. No ScreenTrail build is signed yet, so the signed sample is the
 /// SDK's own dotnet.exe, which Microsoft signs with a timestamp the way ScreenTrail's release will be.
 /// </summary>
@@ -102,11 +103,13 @@ public sealed class PackageSignatureTests : IDisposable
     }
 
     [Fact(SkipUnless = nameof(OnWindows), Skip = "Needs Windows")]
-    public void WindowsInstallerIsStartedByItsFullPathWithTheReviewedSwitches()
+    public async Task TheVerifiedSetupProgramIsStartedByItsFullPathWithTheReviewedSwitches()
     {
-        Assert.Equal(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "msiexec.exe"), MsiLauncher.Msiexec, ignoreCase: true);
-        Assert.True(File.Exists(MsiLauncher.Msiexec));
-        Assert.Equal(["/i", @"C:\x\ScreenTrail-0.1.20.msi", "/passive", "/norestart"], MsiLauncher.Arguments(@"C:\x\ScreenTrail-0.1.20.msi"));
+        // DEC-05: the update is the setup program itself, started by its full path with an argument list
+        // and no shell; a path that is not fully qualified is never handed to Windows to resolve.
+        Assert.Equal(["/passive", "/norestart"], SetupLauncher.Arguments);
+        await Assert.ThrowsAsync<ArgumentException>(() => new SetupLauncher().RunAsync(@"ScreenTrail-Setup-0.1.20.exe", TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ArgumentException>(() => new SetupLauncher().RunAsync(@"x\ScreenTrail-Setup-0.1.20.exe", TestContext.Current.CancellationToken));
     }
 
     [Fact(SkipUnless = nameof(OnWindows), Skip = "Needs Windows")]
@@ -163,7 +166,7 @@ public sealed class PackageSignatureTests : IDisposable
         AssertOwnersOnly(updatesFolder);
         var dotnet = Authenticode.Publisher(Dotnet);
         var launcher = new Probing(updatesFolder);
-        var installer = new UpdateInstaller(updates, new SamePublisher(dotnet), launcher, dotnet, _ => Task.FromResult<IDisposable?>(new Nothing()));
+        var installer = new UpdateInstaller(updates, new SamePublisher(dotnet), launcher, new WindowsPackagePlace(), dotnet, _ => Task.FromResult<IDisposable?>(new Nothing()));
 
         var answer = await installer.InstallAsync(TestContext.Current.CancellationToken);
         await installer.Finished;
@@ -172,11 +175,66 @@ public sealed class PackageSignatureTests : IDisposable
         Assert.Equal(["write refused", "rename refused", "delete refused", "folder rename refused", "read allowed"], launcher.Seen);
     }
 
+    [Fact(SkipUnless = nameof(OnWindows), Skip = "Needs Windows")]
+    public async Task AnUpdateReachedThroughAJunctionIsNotStarted()
+    {
+        // Review finding C-03: the data folder replaced by a junction, so the package's path could be
+        // re-pointed between the check and the start. Install refuses and starts nothing.
+        using var signer = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var package = Encoding.ASCII.GetBytes(new string('m', 8192));
+        var trust = new UpdateTrust(new Uri("https://updates.screentrail.example/feed/"), new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "downloads.screentrail.example" }, [new UpdateKey("k", UpdateChannel.Stable, signer.ExportSubjectPublicKeyInfo())]);
+        var real = Path.Combine(_dir, "real");
+        Directory.CreateDirectory(real);
+        var data = Path.Combine(_dir, "data");
+        await JunctionAsync(data, real);
+        Assert.True(new DirectoryInfo(data).Attributes.HasFlag(FileAttributes.ReparsePoint), "the data folder is a junction");
+        using var updates = new UpdateService(
+            new HttpClient(new EgressGuard(new EgressPolicy(ClientEgress.Settings(null, trust)), new Feed(Manifest(signer, package), package))),
+            trust,
+            new Version(0, 1, 10),
+            new WindowsUpdateFolder(Path.Combine(data, "Updates")),
+            () => new UpdatePolicy(UpdateChannel.Stable, false, TimeSpan.FromHours(24), false),
+            () => false,
+            signedBuild: true);
+        Assert.Equal(UpdateState.Ready, (await updates.CheckAsync(TestContext.Current.CancellationToken)).State);
+        var dotnet = Authenticode.Publisher(Dotnet);
+        var launcher = new Counting();
+        var installer = new UpdateInstaller(updates, new SamePublisher(dotnet), launcher, new WindowsPackagePlace(), dotnet, _ => Task.FromResult<IDisposable?>(new Nothing()));
+
+        var answer = await installer.InstallAsync(TestContext.Current.CancellationToken);
+
+        Assert.False(answer.Ok);
+        Assert.Equal(0, launcher.Starts);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_dir))
         {
+            // A junction is removed on its own first, never through it. .NET's recursive delete unmounts a
+            // junction it meets with DeleteVolumeMountPoint, which a junction to a plain folder refuses
+            // ("The parameter is incorrect" as an administrator, "Access denied" as a standard user), so it
+            // threw here although the junction test had passed. What the product made is then deleted with
+            // the test user's own rights and nothing else: the update folder's owners-only permissions give
+            // the technician full control, and a folder they could not delete would fail here, not be hidden.
+            RemoveLinks(new DirectoryInfo(_dir));
             Directory.Delete(_dir, recursive: true);
+        }
+    }
+
+    /// <summary>Deletes every junction or link below the folder as the link itself (RemoveDirectory), without entering it.</summary>
+    private static void RemoveLinks(DirectoryInfo folder)
+    {
+        foreach (var child in folder.EnumerateDirectories())
+        {
+            if (child.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                child.Delete();
+            }
+            else
+            {
+                RemoveLinks(child);
+            }
         }
     }
 
@@ -235,6 +293,30 @@ public sealed class PackageSignatureTests : IDisposable
     {
         public void Dispose()
         {
+        }
+    }
+
+    private static async Task JunctionAsync(string link, string target)
+    {
+        var start = new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "cmd.exe")) { UseShellExecute = false, CreateNoWindow = true };
+        foreach (var argument in (string[])["/c", "mklink", "/J", link, target])
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        using var process = System.Diagnostics.Process.Start(start)!;
+        await process.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        Assert.Equal(0, process.ExitCode);
+    }
+
+    private sealed class Counting : IInstallerLauncher
+    {
+        public int Starts { get; private set; }
+
+        public Task<int> RunAsync(string package, CancellationToken ct = default)
+        {
+            Starts++;
+            return Task.FromResult(1602);
         }
     }
 

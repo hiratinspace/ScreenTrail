@@ -23,6 +23,12 @@ public sealed class WindowsPipeFactoryTests
 {
     private static readonly TimeSpan Soon = TimeSpan.FromSeconds(10);
 
+    /// <summary>For one step on a pipe that is already connected.</summary>
+    private static readonly TimeSpan Step = TimeSpan.FromSeconds(5);
+
+    /// <summary>For the probe's connect through the SMB server to give up by itself.</summary>
+    private static readonly TimeSpan Probe = TimeSpan.FromSeconds(5);
+
     public static bool OnWindows => OperatingSystem.IsWindows();
 
     [Fact(SkipUnless = nameof(OnWindows), Skip = "Needs Windows")]
@@ -47,17 +53,84 @@ public sealed class WindowsPipeFactoryTests
                 .Cast<PipeAccessRule>()
                 .ToList();
 
-            // Named one by one so a failure says which door was opened.
+            // Named one by one so a failure says which door was opened. Deny rules open no door: the one
+            // for NETWORK (B-01) is pinned by TheCapturePipeDeniesTheNetwork.
+            var allows = rules.Where(rule => rule.AccessControlType == AccessControlType.Allow).ToList();
             foreach (var outsider in Outsiders)
             {
-                Assert.DoesNotContain(rules, rule => rule.IdentityReference.Equals(new SecurityIdentifier(outsider, null)));
+                Assert.DoesNotContain(allows, rule => rule.IdentityReference.Equals(new SecurityIdentifier(outsider, null)));
             }
 
-            var only = Assert.Single(rules);
+            var only = Assert.Single(allows);
             Assert.Equal(me, only.IdentityReference);
             Assert.Equal(AccessControlType.Allow, only.AccessControlType);
             Assert.False(only.IsInherited);
         }
+    }
+
+    [Fact(SkipUnless = nameof(OnWindows), Skip = "Needs Windows")]
+    public async Task TheCapturePipeDeniesTheNetwork()
+    {
+        // Security review B-01 (a): over loopback SMB the "client process id" is a number the client
+        // writes itself, so a pipe that admits NETWORK lets anything name the real UI. The deny is read
+        // back off every instance, and the descriptor the factory compares later instances with holds it.
+        var network = new SecurityIdentifier(WellKnownSidType.NetworkSid, null);
+        var create = WindowsPipeFactory.ForCurrentUser(PipeName("network"));
+        await using var first = create();
+        await using var second = create();
+
+        foreach (var pipe in new[] { first, second })
+        {
+            var rules = pipe.GetAccessControl()
+                .GetAccessRules(includeExplicit: true, includeInherited: true, typeof(SecurityIdentifier))
+                .Cast<PipeAccessRule>()
+                .ToList();
+
+            var deny = Assert.Single(rules, rule => rule.AccessControlType == AccessControlType.Deny);
+            Assert.Equal(network, deny.IdentityReference);
+            Assert.Equal(PipeAccessRights.FullControl, deny.PipeAccessRights & PipeAccessRights.FullControl);
+            Assert.True(WindowsPipeFactory.DeniesNetwork(pipe.GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Access)));
+        }
+    }
+
+    [Fact(SkipUnless = nameof(OnWindows), Skip = "Needs Windows")]
+    public async Task TheCapturePipeRefusesAClientThroughLoopbackSmb()
+    {
+        // B-01 (a), end to end: the pipe opened as \\127.0.0.1\pipe\<name> comes in through the SMB
+        // server and is refused. Needs the Server service (LanmanServer) running.
+        var name = PipeName("smb");
+        var create = WindowsPipeFactory.ForCurrentUser(name);
+        await using var pipe = create();
+        var accepting = pipe.WaitForConnectionAsync(TestContext.Current.CancellationToken);
+
+        await using var client = new NamedPipeClientStream("127.0.0.1", name, PipeDirection.InOut, PipeOptions.Asynchronous);
+        Exception? refused = null;
+        try
+        {
+            await PipeSteps.Within(Soon + Step, "the loopback client's connect", t => client.ConnectAsync(Soon, t));
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or TimeoutException)
+        {
+            refused = ex;
+        }
+
+        // A client that got in: the server's end is given a moment to see the connection too, so that the
+        // assertion below fails with its own message.
+        if (refused is null)
+        {
+            _ = await PipeSteps.TryWithin(Step, _ => accepting);
+        }
+
+        var unanswered = refused is IOException or TimeoutException && !accepting.IsCompleted && !await LoopbackSmbServesAsync();
+        Assert.SkipWhen(unanswered, "the SMB server does not answer on 127.0.0.1 here");
+        Assert.False(accepting.IsCompleted, "a client through loopback SMB was connected to the capture pipe");
+
+        // The connect itself failed. Its shape depends on what refused it: the DACL's deny for NETWORK is
+        // access denied, and a pipe that rejects remote clients may also be reported to the SMB client as
+        // an I/O error or a pipe it cannot reach until the timeout. Any of the three, with no connection on
+        // the server's side, is a refusal; a client that connected would have no exception at all.
+        Assert.True(refused is not null, "a client through loopback SMB was connected to the capture pipe");
+        Measurements.Record($"{nameof(TheCapturePipeRefusesAClientThroughLoopbackSmb)}: the loopback client was refused with {refused.GetType().Name} (0x{refused.HResult:X8})");
     }
 
     [Fact(SkipUnless = nameof(OnWindows), Skip = "Needs Windows")]
@@ -81,15 +154,11 @@ public sealed class WindowsPipeFactoryTests
             "0.0.1-test");
         server.Start();
 
-        await using var client = await IpcClient.ConnectAsync(
-            name,
-            token,
-            "test-ui",
-            new WindowsServerVerifier(self),
-            "0.0.1",
-            Soon,
-            TestContext.Current.CancellationToken);
-        var answered = await client.SendAsync(id => new GetStateCommand { RequestId = id }, TestContext.Current.CancellationToken);
+        await using var client = await PipeSteps.Within(
+            Soon + Step,
+            "the UI's connect and handshake",
+            t => IpcClient.ConnectAsync(name, token, "test-ui", new WindowsServerVerifier(self), "0.0.1", Soon, t));
+        var answered = await PipeSteps.Within(Step, "the get_state command", t => client.SendAsync(id => new GetStateCommand { RequestId = id }, t));
 
         Assert.Equal(CaptureStates.Idle, client.State.State);
         Assert.True(answered.Ok);
@@ -174,14 +243,10 @@ public sealed class WindowsPipeFactoryTests
         await held.Task.WaitAsync(Soon, TestContext.Current.CancellationToken);
         await squatter.DisposeAsync();
 
-        await using var client = await IpcClient.ConnectAsync(
-            name,
-            token,
-            "test-ui",
-            new WindowsServerVerifier(self),
-            "0.0.1",
-            Soon,
-            TestContext.Current.CancellationToken);
+        await using var client = await PipeSteps.Within(
+            Soon + Step,
+            "the UI's connect and handshake",
+            t => IpcClient.ConnectAsync(name, token, "test-ui", new WindowsServerVerifier(self), "0.0.1", Soon, t));
         Assert.Equal(CaptureStates.Idle, client.State.State);
     }
 
@@ -225,7 +290,7 @@ public sealed class WindowsPipeFactoryTests
             }
 
             await using var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
-            await client.ConnectAsync((int)Soon.TotalMilliseconds, TestContext.Current.CancellationToken);
+            await PipeSteps.Within(Soon, "the client's connect", t => client.ConnectAsync(t));
         }
         finally
         {
@@ -250,6 +315,23 @@ public sealed class WindowsPipeFactoryTests
         WellKnownSidType.InteractiveSid,
         WellKnownSidType.NetworkSid,
     ];
+
+    /// <summary>Whether the SMB server answers on loopback at all: an ordinary pipe of this user's, opened through it.</summary>
+    private static async Task<bool> LoopbackSmbServesAsync()
+    {
+        var name = PipeName("smb-probe");
+        await using var open = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        await using var probe = new NamedPipeClientStream("127.0.0.1", name, PipeDirection.InOut, PipeOptions.Asynchronous);
+        try
+        {
+            await PipeSteps.Within(Probe + Step, "the loopback SMB probe's connect", t => probe.ConnectAsync(Probe, t));
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or TimeoutException or UnauthorizedAccessException)
+        {
+            return ex is UnauthorizedAccessException;
+        }
+    }
 
     /// <summary>Never the service's own name: the laptop that runs these may have the real service running.</summary>
     private static string PipeName(string purpose) => IpcPipeNames.ForUser($"test-{purpose}-{Guid.NewGuid():N}");

@@ -87,6 +87,44 @@ public sealed class ProcessStartupTests
         Assert.DoesNotContain("VerifiedSignerThumbprint", signing, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("ScreenTrail.Service", "Program.cs", "RunningHonestly.WhyNotToStart(RunningHonestly.IsDevelopment(BuildKind.Installer, Signing.IsDevelopmentBuild))")]
+    [InlineData("ScreenTrail.UI", "App.xaml.cs", "Core.Ipc.RunningHonestly.WhyNotToStart(Core.Ipc.RunningHonestly.IsDevelopment(BuildKind.Installer, Platform.Ipc.Signing.IsDevelopmentBuild))")]
+    public void BothProcessesRefuseForeignCodeInTheInstallersBuildWhateverItsSignature(string project, string file, string check)
+    {
+        // B-02: every build is unsigned until the certificate exists, so a refusal keyed on the signature
+        // alone was a warning nobody read in the installed product. The installer's build is compiled in.
+        var source = File.ReadAllText(Source(project, file));
+
+        Assert.Contains(check, source, StringComparison.Ordinal);
+        Assert.Single(Regex.Matches(source, @"WhyNotToStart\("));
+    }
+
+    [Fact]
+    public void TheWindowStartsTheServiceThroughTheCleanStart()
+    {
+        // B-02 (c): the window's Start (banner, tray, the start after setup) gives the service in the
+        // installer's build an environment with the runtime's settings removed and diagnostics off.
+        var shell = File.ReadAllText(Source("ScreenTrail.UI", Path.Combine("Shell", "LiveShell.cs")));
+
+        Assert.Contains("Process.Start(CaptureServiceStart.StartInfo(path, BuildKind.Installer))", shell, StringComparison.Ordinal);
+        Assert.DoesNotContain("new ProcessStartInfo(path)", shell, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheSpeechModelLoadsOnlyTheCpuRuntimeItShipsWith()
+    {
+        // C-04 (hardening): Whisper.net otherwise tries its other runtimes first, by name. Only the CPU
+        // runtime ships beside the service, so the order is set to it alone before every model load: the
+        // service, --transcribe and the tests all load through this method.
+        var recogniser = File.ReadAllText(Source("ScreenTrail.Service", Path.Combine("Speech", "WhisperRecogniser.cs")));
+
+        var order = recogniser.IndexOf("RuntimeOptions.RuntimeLibraryOrder = [RuntimeLibrary.Cpu];", StringComparison.Ordinal);
+        var load = recogniser.IndexOf("WhisperFactory.FromPath(", StringComparison.Ordinal);
+        Assert.True(order > 0 && order < load, "the runtime order is set to the CPU runtime alone before the model loads");
+        Assert.Single(Regex.Matches(recogniser, @"WhisperFactory\.From"));
+    }
+
     /// <summary>A file in the client's source tree, found from the test binary the way ClientSources finds projects.</summary>
     [Fact]
     public void TheUiIsPerMonitorDpiAwareFromItsManifest()

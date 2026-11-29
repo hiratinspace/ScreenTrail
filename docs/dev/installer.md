@@ -48,13 +48,22 @@ pull request.
 
 CI builds it on every pull request that touches `client/` or `installer/` (the **Installer (Windows)**
 job): it runs the same steps the signing job runs, with nothing signed, then installs, upgrades over an
-older build, runs both installed programs, uninstalls, and checks what each step left. It also upgrades
-three ways (msiexec `/qn`, the update installer's `/passive /norestart`, and the setup program) while
+older build, runs both installed programs, uninstalls, and checks what each step left. It also builds a
+second package of the same version from the same payload and installs it over the first, and checks that
+it replaced it as an upgrade: one product registered, no uninstall step run, the user's data kept. It also upgrades
+three ways (msiexec `/qn`, msiexec `/passive /norestart`, and the setup program, held open for reading only as the update installer holds it) while
 another process reads `ScreenTrail.Service.exe` for 4 seconds from the moment the old service ends, and
-each must exit 0 with nothing left for a restart. It installs the setup program with `BACKENDURL` and
+each must exit 0 with nothing left for a restart. After the setup program installs, and after it upgrades
+an MSI install, every source Windows Installer keeps for a repair must be in `C:\ProgramData\Package Cache`
+(review finding C-01). It pushes another build's MSI over a setup install and checks that "Uninstall it"
+below (by product, then the setup entry) leaves nothing (C-05). It installs the setup program with `BACKENDURL` and
 checks the machine-wide `BackendUrl` value holds it, gives `msiexec` the address before the setup
 program's upgrade and checks the upgrade, given none, kept it, and checks that no installer log shows the
-address but for Windows Installer's record of the registry write (see "The backend address" below). The unsigned packages are a workflow artifact, `screentrail-installer-unsigned`,
+address but for Windows Installer's record of the registry write (see "The backend address" below). It
+gives an installed package's repair another address (`msiexec /fm`, `msiexec /i` with `REINSTALL=ALL`, and
+a standard user's `/fm`) and checks the address on the machine is unchanged and each repair was either
+refused by the package's check or never handed `BACKENDURL` to Windows Installer's service, which it reads
+from the service's command line in the verbose log; the output says which, as a `NOTE`. The unsigned packages are a workflow artifact, `screentrail-installer-unsigned`,
 kept seven days. To try one: download it from the run's summary page, on a throwaway VM.
 
 For every run of the setup program the test also reads the setup program's own log, because its exit
@@ -109,6 +118,33 @@ To move to a newer runtime, in a reviewed pull request:
 A pin Microsoft later takes down fails the build at the download, with the URL in the message: move
 the pin as above.
 
+### The pinned .NET runtime
+
+Both executables are self-contained, so each carries its own .NET runtime, and that runtime is the
+patch the SDK on the build machine ships (today 10.0.15, from SDK 10.0.404 on the hosted image).
+`installer\tools.json` pins it under `runtime`: `Microsoft.NETCore.App.Runtime.win-x64` and
+`Microsoft.WindowsDesktop.App.Runtime.win-x64`, one version for both, and the SHA-256 of each
+package. After publishing, `build.ps1` reads the runtime packs each executable names inside it (the
+single file is not compressed, so its dependency list reads `runtimepack.<id>/<version>`), stops if
+either is another version, checks the SHA-256 of each package in the NuGet folder it was restored
+from, and prints `<id> <version>, SHA-256 <hash>` in the log and the job summary. That line is the
+record of which runtime a build ships. `scripts/ci/check_installer_jobs.py` holds the pin and the check.
+
+**.NET monthly update: rebuild and ship.** Microsoft ships a .NET patch, often a security fix, on
+the second Tuesday of most months, and the hosted image picks up the new SDK within about a week. From
+then the **Installer (Windows)** job fails with "carries ... not the ... pinned": that is the reminder,
+not a fault. In a reviewed pull request:
+
+1. Read the new patch and its SDK at
+   `https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json` (`latest-runtime`;
+   the hosted image's SDK is in the job's `dotnet --version` line). Stay on 10.0: a new major or minor
+   is a decision of its own.
+2. Hash both packages without running anything from them, for example
+   `curl -sSfL https://api.nuget.org/v3-flatcontainer/microsoft.netcore.app.runtime.win-x64/<version>/microsoft.netcore.app.runtime.win-x64.<version>.nupkg | shasum -a 256`,
+   and the same for `microsoft.windowsdesktop.app.runtime.win-x64`.
+3. Put the version and both lowercase hashes in `tools.json`, merge once **Installer (Windows)**
+   passes, and ship that build: a client keeps the runtime it was built with until it is updated.
+
 ## Switch signing on
 
 Nothing in the repository changes when the certificate arrives: signing is configured where the
@@ -158,7 +194,9 @@ Every merge to main that touches the client or the installer runs three installe
   sign the engine, reattach it, sign the setup program, check every signature, upload the artifact
   `screentrail-installer`. It runs no restore, no build and nothing compiled from the repository, and
   nothing it runs comes from the first job: WiX is downloaded and checked against `tools.json` in this
-  job. Each `sign.ps1` step asks for the token itself, hands it to `signtool` in a temporary file and
+  job. Its one SDK command, the NuGet signature check of each pinned package, runs from a new empty
+  folder under the system temp folder, so the repository's `global.json` cannot choose the SDK it runs
+  with (and the check holds `global.json` to its three known keys). Each `sign.ps1` step asks for the token itself, hands it to `signtool` in a temporary file and
   deletes it. It fails rather than upload an unsigned build if the configuration is incomplete.
 - **Installer (Windows, signed, smoke test)**, with no token: the smoke test on the signed build, now
   with the peer checks taking the signed path.
@@ -189,7 +227,11 @@ write down what SmartScreen says (ticket AC1). Artifact Signing builds reputatio
 Why it works this way is ADR-0008. In short: the capture service checks a signed manifest on a static
 HTTPS feed, downloads a newer release in the background while no session is recording, and Settings →
 Updates offers **Install update** when it is ready. Pressing it checks the package again and starts
-Windows Installer, which asks for an administrator's approval (UAC) for the per-machine package.
+it. An update is the setup program, `ScreenTrail-Setup.exe` (DEC-05), which asks for an administrator's
+approval (UAC) for the per-machine package. Its engine copies the package into
+`C:\ProgramData\Package Cache`, which only administrators can write, before Windows Installer reads it,
+so a later repair reads that copy and never the technician's update folder (review finding C-01). The
+MSI is still built, for RMM tools and Intune.
 ScreenTrail closes while it installs, and the capture service starts again at the next sign-in. MSPs
 that push updates with their own tools keep doing so; an admin can turn checks off (`updateCheckHours` 0).
 
@@ -207,24 +249,34 @@ nobody signed never updates itself either.
   installed version not older than the release's minimum, a package URL on a compiled-in host, a
   well-formed SHA-256 and a size up to 512 MB. Any failure is refused and logged (`Update refused:` and
   a fixed sentence; never the manifest's text).
-- The download's size and SHA-256. Then, just before Windows Installer starts, the same again through
-  a handle that stops the file being changed, renamed or deleted, plus its Authenticode signature, its
+- The download's size and SHA-256. Then, just before the setup program starts, the same again through
+  a handle that stops the file being changed, renamed or deleted (on the path Windows reports for that
+  handle, which must be the package's own on a local disk with no link on the way, review finding C-03), plus its Authenticode signature, its
   timestamp and its publisher, compared by identity (subject and Artifact Signing's validation EKU), not
   by leaf certificate. A build signed with a store certificate, which has no validation EKU, updates only
   to a package signed with the same key. So **moving from a store certificate to Artifact Signing, or
   renewing a store certificate with a new key, needs one manual install** of the new package on each
   machine; updates work again from then on. In Artifact Signing mode `sign.ps1 -Verify` fails a release
   whose signatures lack the validation EKU, since installed builds would refuse it as an update.
-- Never during a session: Install is refused while recording, and no session starts while Windows
-  Installer runs.
+- Never during a session: Install is refused while recording, and no session starts while the setup
+  program runs.
 
 ### Admin policy
 
 `--set-policy <tenant-id> update-channel=stable|pilot update-channel-locked=true|false update-hours=0-168
-update-local-only=true|false`. Defaults: stable, chosen by the technician, every 24 hours, and **no update
-checks under local-only**. `update-local-only=true` lets update checks through a local-only the admin
+update-local-only=true|false`. Only the fields named change; the others keep the tenant's latest
+policy (they used to fall back to their defaults, which lifted a locked local-only). Defaults for a tenant
+with no policy yet: stable, chosen by the technician, every 24 hours, and **no update checks under
+local-only**. `update-local-only=true` lets update checks through a local-only the admin
 locked on (`local-only=true locked=true`) and nothing else: a local-only the technician turned on
-themselves stops update checks whatever this says.
+themselves stops update checks whatever this says. A change is acted on when it is fetched: a check
+runs at once, and an update downloaded under the old policy is not installed when the new one turns
+checks off or names another channel (review finding C-12).
+Until a run of the service has fetched the tenant's policy, Settings says it is waiting for the admin's
+policy; after an hour without it the service checks anyway, under the defaults with every stricter
+setting of the cached policy kept: a cached "off" or channel lock stays, local-only (cached or the
+technician's own) stops every check, and with no cached policy the channel is stable (review finding
+C-13, ADR-0008).
 
 ### Switch it on (owner steps)
 
@@ -288,7 +340,10 @@ trust file a release later.
 
 ### Release to pilot, then promote to stable
 
-1. From a signing run on main, upload `ScreenTrail.msi` to `<base><version>/ScreenTrail.msi` and
+Before a release, check that `tools.json`'s .NET runtime is the latest 10.0 patch (above, ".NET
+monthly update: rebuild and ship").
+
+1. From a signing run on main, upload `ScreenTrail-Setup.exe` to `<base><version>/ScreenTrail-Setup.exe` and
    `pilot/win-x64.json` to `<feed>pilot/win-x64.json`. Check it first:
    `powershell -File .\installer\update-manifest.ps1 -Verify pilot\win-x64.json`.
 2. To promote that release: *Actions → promote-stable → Run workflow* on main, with the ci run's id and
@@ -324,12 +379,31 @@ Left out, nothing is written (see below).
 - **The backend address:** an installed ScreenTrail reads it only from
   `HKEY_LOCAL_MACHINE\SOFTWARE\ScreenTrail`, value `BackendUrl` (a string), which only an administrator can
   change, and ignores the `SCREENTRAIL_BACKEND` and `SCREENTRAIL_DEVICE_TOKEN` variables those development
-  builds use. "Installed" means running from `ScreenTrail` under the machine's Program Files, the one folder
-  the package installs into, or being the signed `ScreenTrail.Service.exe` wherever it runs.
+  builds use. "Installed" means being the build the installer packages (wherever it runs, whatever its
+  file is called, signed or not), running from `ScreenTrail` under the machine's Program Files, the one
+  folder the package installs into, or being the signed `ScreenTrail.Service.exe` wherever it runs. On a
+  machine with a `BackendUrl` value, a development build reads that value too and ignores the variables,
+  unless an administrator also set `AllowDevelopmentOverrides` (a DWORD, 1) under the same key; never do
+  that on a customer's machine:
+
+  ```powershell
+  reg add HKLM\SOFTWARE\ScreenTrail /v AllowDevelopmentOverrides /t REG_DWORD /d 1 /f /reg:64
+  ```
   `BACKENDURL` writes it, on the `msiexec` line or on the setup program's, which passes it on to the
   package. Write the name in capitals, as above; the setup program also takes it in any case. It is read
-  only when the package is installed or upgraded: an upgrade or a repair without it keeps the value
-  already there, and a new `BACKENDURL` replaces it. The logs name `BACKENDURL` and show asterisks for
+  only when the package is installed or upgraded, and only from a command line that already runs
+  elevated: a prompt opened with *Run as administrator*, or the system account, as Intune and RMM tools
+  run it (the setup program elevates itself, so its command line always counts). From a prompt that is
+  not elevated, Windows Installer leaves `msiexec`'s `BACKENDURL` out even when the UAC prompt is approved,
+  and the machine keeps the address it had. An upgrade or a repair without it keeps the value already
+  there, and a new `BACKENDURL` on an install or an upgrade replaces it. A repair never changes it:
+  `msiexec /f` hands none of its command line's properties to Windows Installer's service, so a
+  `BACKENDURL` given with it is not read at all (the repair runs and keeps the address), and a repair
+  whose command line does carry a different one, such as `msiexec /i` of the installed product with
+  `REINSTALL=ALL`, is refused by the package's own check (exit `1603`, the reason in the log). That check
+  is also the second guard behind the first: should a policy or a later change ever let a standard user's
+  `BACKENDURL` through, a repair still cannot change the address. The address must be the backend's `https://` address, with
+  a host name and no user name, password or query, or the install is refused the same way. The logs name `BACKENDURL` and show asterisks for
   its value (the setup program's log, and Windows Installer's command line and property lines), as the
   service never logs the address. One line is the exception: a verbose Windows Installer log (`/l*v`,
   and the package log the setup program writes beside its own) records the registry write with its
@@ -351,7 +425,8 @@ Left out, nothing is written (see below).
   upgrade's `msiexec` or `ScreenTrail-Setup.exe` line, or run the `reg add` line above, before or after
   upgrading. Setup programs built before the 2026-11-16 follow-up did not pass `BACKENDURL` on: with one
   of those, use `msiexec` or the `reg add` line. Development builds,
-  the demo and the end-to-end run are not installed and keep reading the variable.
+  the demo and the end-to-end run are not installed and keep reading the variable, on a machine with no
+  `BackendUrl` value or with `AllowDevelopmentOverrides` set.
 
 - **Intune:** add `ScreenTrail.msi` as a *line-of-business app* (product code detection is automatic), with
   the Visual C++ 2015-2022 x64 runtime as a Win32 app it depends on; or wrap `ScreenTrail-Setup.exe` as a
@@ -370,7 +445,9 @@ Left out, nothing is written (see below).
   program was run again after a restart, and without `/norestart` a `/quiet` install restarted the
   machine without asking. Keep `/norestart` on every command line all the same.
 - **Upgrades:** deploy the newer package the same way. It replaces the old version and keeps every
-  user's data. Running ScreenTrail processes are ended first, so no restart is needed. That reaches
+  user's data. After an upgrade by the other package (the MSI over a setup install, or an update from
+  Settings, which is the setup program, over an MSI one), uninstall as "Uninstall it" below says. A package of the version already installed (a rebuild, or the signed package of the same
+  build) replaces it the same way; only an older version is refused. Running ScreenTrail processes are ended first, so no restart is needed. That reaches
   every signed-in user when the installer runs as the system account (as Intune and RMM tools run it);
   run by hand from one user's session, it may only reach that session. Where Windows Installer's Restart
   Manager reaches a session (the session the installer was started from), it asks first, and both
@@ -393,19 +470,59 @@ Left out, nothing is written (see below).
 
 ## Uninstall it
 
+**After any upgrade, and whenever you do not know which package was installed last, uninstall by
+product, then remove a leftover setup entry** (review finding C-05). ScreenTrail can be installed by one
+package and upgraded by the other: an RMM tool pushes `ScreenTrail.msi` over a setup program's install,
+or a ScreenTrail update (which is the setup program) runs over an MSI an RMM tool installed. After the
+first of those, the setup program's own uninstall may remove only its entry and leave ScreenTrail
+installed, still started at every sign-in. These two steps work whichever package came last; run them as
+an administrator or the system account, in Windows PowerShell:
+
 ```powershell
-# Installed with the setup program
+# 1. Every ScreenTrail product, found by its upgrade code, removed by Windows Installer
+$get = [Reflection.BindingFlags]::GetProperty
+$msi = New-Object -ComObject WindowsInstaller.Installer
+$list = $msi.GetType().InvokeMember('RelatedProducts', $get, $null, $msi, @('{85199A85-ACAA-43AA-8CDC-BA38D3570929}'))
+$count = $list.GetType().InvokeMember('Count', $get, $null, $list, $null)
+for ($i = 0; $i -lt $count; $i++) {
+    $product = $list.GetType().InvokeMember('Item', $get, $null, $list, @($i))
+    (Start-Process msiexec.exe "/x $product /qn /norestart /l*v C:\Windows\Temp\screentrail-uninstall.log" -Wait -PassThru).ExitCode
+}
+
+# 2. Then the setup program's entry in Programs and Features, if one is left
+Get-ChildItem HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall, HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall |
+    Get-ItemProperty | Where-Object { $_.BundleUpgradeCode -contains '{B06B249C-CE0B-47AF-AD9E-C7FF7D00A4C0}' } |
+    ForEach-Object {
+        if ($_.QuietUninstallString -match '^"([^"]+)"\s*(.*)$') {
+            (Start-Process $Matches[1] "$($Matches[2]) /norestart" -Wait -PassThru).ExitCode
+        }
+    }
+```
+
+Each line it prints is an exit code: `0` is success, `3010` success with a restart pending, `1605` from
+step 1 means that product was already gone. Step 2 prints nothing when no setup entry is left. **A
+leftover setup entry is harmless:** after a setup update over an MSI an RMM tool installed, step 1
+leaves the setup program's row in Programs and Features, which installs and removes nothing more; step 2
+removes it. **Detection** (for an RMM check or Intune): ScreenTrail is installed while
+`C:\Program Files\ScreenTrail\ScreenTrail.Service.exe` exists, and it is gone once that file is gone and
+no product is registered under the upgrade code above.
+
+Where only one package was ever used, its own uninstall also works:
+
+```powershell
+# Installed with the setup program, never upgraded by the MSI
 "C:\ProgramData\Package Cache\<id>\ScreenTrail-Setup.exe" /uninstall /quiet /norestart
 # or, from the same file that installed it
 ScreenTrail-Setup.exe /uninstall /quiet /norestart
 
-# Installed with the MSI
+# Installed with the MSI, never updated from Settings
 msiexec /x ScreenTrail.msi /qn /norestart /l*v C:\Windows\Temp\screentrail-uninstall.log
 # or by product code, from Programs and Features or:
 #   Get-Package ScreenTrail | Select-Object -ExpandProperty FastPackageReference
 ```
 
-Or *Settings → Apps → ScreenTrail → Uninstall*.
+Or *Settings → Apps → ScreenTrail → Uninstall* (after an MSI was pushed over a setup install there are
+two ScreenTrail rows; uninstall both).
 
 **What an uninstall removes, for everybody:** the program files, the Start menu shortcut, the machine
 entry that starts the service at sign-in, every running ScreenTrail process, and the "Start UI at login"
