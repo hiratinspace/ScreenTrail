@@ -1,16 +1,13 @@
 # ScreenTrail: project standing
 
-**Behind main (noted 2026-11-29):** this snapshot stops at #371. Merged since and not described below:
-the premium design review tickets ST-125 to ST-144 (#379 to #400), the security fix run (#401), and four
-dependency updates (#402, #404, #408, #411). The ticket Status lines in the backlog are current; this page
-is due a full refresh.
-
-**Snapshot taken:** 2026-11-24, of `main` at `91758355` (#371). It covers every merge since the
-2026-11-17 snapshot (#338 to #371, the last of them on 2026-11-24): the rename to ScreenTrail, the
-public website, the last Outbox leftovers, and a run of capture and speech fixes from the demo laptop
-(the throttle no longer pays for speech, one picture per change, silence no longer transcribed, a screen
-handle that goes bad is made again). The 2026-11-17 snapshot (#272 to #336: M1, the Outbox and Iris
-redesign, redaction recall, the security run) is kept below where it is still true.
+**Snapshot taken:** 2026-11-29, of `main` at `0dd842c2` (#419). It covers every merge since the
+2026-11-24 snapshot (#372 to #419, the last of them on 2026-11-29): two redaction changes for screens
+seen through a remote viewer, the twenty design review tickets ST-125 to ST-144, the security hardening
+merge (#401), dependency updates set up for every manifest with the first of them merged, and the
+website's scroll and hero work. The 2026-11-24 snapshot (#338 to #371: the rename, the website, the
+capture and speech fixes from the demo laptop) and the 2026-11-17 one (#272 to #336: the first real
+session, the Outbox and Iris redesign, redaction recall, the first security run) are kept below where
+they are still true.
 **Purpose:** one page to come back to: what exists, what's decided, what's open, and what happens next.
 **Source of truth:** the **Status** line on each ticket in `Build Plan/02-Backlog-v0.4.md`. This page summarises; the backlog decides. `docs/README.md` says which document is which.
 
@@ -18,12 +15,20 @@ redesign, redaction recall, the security run) is kept below where it is still tr
 
 ## 1. Where things stand
 
-**M1 is done** (2026-11-13, on the demo laptop, at `main` `074d4cfb`, #311; recorded by #315). AnyDesk
+**One real session has run end to end** (2026-11-13, on the demo laptop, at `main` `074d4cfb`, #311;
+recorded by #315). AnyDesk
 taking focus started a session by itself; about six minutes later the bundle (13 of 15 screenshots, 26
 transcript segments, about 19k tokens, nothing purged unredacted) went to the backend, Claude
 (`claude-opus-5-5`) answered in 17.5 s, and the owner read the note in Review: **the notes were good**,
 and the pill and the tray showed the recording the whole time. Publish was not part of it (the demo PSA
-was off). What it found:
+was off).
+
+**That is not the whole of milestone M1.** It is the first half of the backlog's exit for Phase B ("a
+real Review shows a real draft from a real session"); the second half, the eval harness reporting edit
+rate, waits for ST-062's corpus. The project scope's exit test for M1 (the draft judged "better than
+what I'd write" by at least two technicians, and an edit rate under 25% on 20 sessions) has not been
+measured. Below, "M1" and "the M1 session" mean that one session of 2026-11-13, not the milestone's
+exit test. What the session found:
 
 - **The capture service went over its processor budget**, so the throttle gave up scene sampling and
   most OCR for most of the session. M1 read about 25% of the machine; that was almost certainly one of
@@ -41,7 +46,48 @@ was off). What it found:
 reading the note have run together once, and the note was good. A publish from a real session has not:
 not to the demo PSA, and not to ConnectWise or Hudu, which have still never been called for real.
 
-**What landed since 2026-11-17** (#338 to #371):
+**What landed since 2026-11-24** (#372 to #419):
+
+- **Redaction through a remote viewer** (#374, #375, ST-042). Most of what was lost through a scaled,
+  lossy viewer was the OCR engine reading a credential cue and returning no word for its value. Such a
+  cue now has the place after it on its row masked (#374): on the hosted runner's synthetic pages,
+  secrets masked whole went from 1,990 to 2,220 of 2,400 through the viewer (82.9% to 92.5%) and to
+  1,196 of 1,200 at display scales (99.7%). Then the owner reported a screen of names, a settings
+  sidebar seen through a remote session, masked nearly whole: the key cue is now a whole word, a
+  password match more than a row under its cue is dropped, and a password masks only its column (#375).
+  The 98% gate on labelled frames still needs ST-030.
+- **The design review tickets, ST-125 to ST-144** (#379 to #400; spec v0.7.5 to v0.7.24, tokens v0.7.0,
+  contract v16). A review of the client and the installer on 2026-11-26 became twenty tickets, all built
+  and merged by 2026-11-27: bug fixes that needed no design work and the window lifecycle (ST-125,
+  ST-126); the design system, which is tokens, buttons and focus rings, inputs and choices, feedback and
+  surfaces, one selection treatment, and the gallery as a state matrix (ST-127 to ST-132); words from
+  one vocabulary, with hotkeys shown as bound (ST-133); the recording pill, the tray menu, Review's
+  envelope and receipt, the timeline, the note pane, All sessions, Settings, dialogs and the shortcut
+  sheet, onboarding (ST-134 to ST-142); identity, installer and toasts (ST-143); speed, motion and text
+  size (ST-144). #380 to #386, #392 and #394 to #399 were stacked and merged into their bases; #393 and
+  #400 landed them on `main`. Each ticket's Status line says what it still owes: for almost all of them a
+  look on the laptop, and for ST-143 the owner's legal name, links and certificate.
+- **Security hardening** (#401, merged 2026-11-29). A second internal review, in late November, and its
+  fixes: more of what a screenshot can hold is masked, saves that change masking or widen capture are
+  confirmed, the pipe checks the pill's report, the installer and the update path are stricter, and CI
+  and the laptop runner are tighter (§1, "Security" below). The pipe contract went from v16 to v19 with
+  it.
+- **Dependency updates are set up for every manifest the product is built from** (#401, then #416).
+  Dependabot runs weekly over the site and its deploy tooling, the web admin, the shared schema, the
+  client and backend packages, the two images and the compose file; minor and patch updates are grouped
+  per folder and a major update comes on its own. It does not update the workflows.
+  `scripts/ci/check_dependabot.py` holds the list. Merged: the site group (#372, 2026-11-25) and, on
+  2026-11-29, the web proxy's image (#402), the backend image (#404), the web group (#408) and the
+  backend packages (#411). #416 made the site and its deploy tooling one entry, so Wrangler moves in
+  both folders in one pull request.
+- **The website** (#376 to #378): scroll motion that reads and lands cleanly, the hero's cards at one
+  size, and the wall of sessions as a week swept by a playhead. Still not published.
+- **A pull request reaches the laptop only with the owner's `run-on-laptop` label** (#401), and a run has
+  to be started for it (`docs/dev/windows-test-loop.md`).
+- **Docs:** #373 was the 2026-11-24 snapshot; #419 brought the backlog's Status lines for ST-125 to
+  ST-144 up to date.
+
+**What landed from 2026-11-17 to 2026-11-24** (#338 to #371, the previous snapshot):
 
 - **The throttle stops paying for speech** (#366, ST-031). On the laptop every narrated session walked
   capture down to clicks only within a minute: whisper's one busy thread is 12.5% of that machine
@@ -104,12 +150,12 @@ stop in the middle of a transcription returns inside its bound
 memory test now waits for that (#339, #340). whisper.cpp cannot be stopped inside an encoder pass, so a
 stop during one lets go only when the pass ends (about 4.7 s on one thread; `docs/dev/performance.md`).
 
-**Pull `main` before the next run on the laptop.** The pipe contract is version 15 (v10 for "Not
-confirmed", v11 for the rail's rows, v12 for the diagnostics' backend note, v13 for the tray's Start capture, v14 for the coverage banner, v15 for the panel's live CPU and capture level), and the service and the UI
-must match it exactly. The demo scripts are unaffected by #326's machine-wide backend address: they run a
+**Pull `main` before the next run on the laptop.** The pipe contract is version 19 (v10 for "Not
+confirmed", v11 for the rail's rows, v12 for the diagnostics' backend note, v13 for the tray's Start capture, v14 for the coverage banner, v15 for the panel's live CPU and capture level, v16 for the reason a draft failed, v17 for confirmed settings saves, v18 for the pill's checked report, v19 for a store that will not open), and the service and the UI
+must match it exactly (`docs/ipc-contract.md`). The demo scripts are unaffected by #326's machine-wide backend address: they run a
 development build from the clone, which still reads `SCREENTRAIL_BACKEND`.
 
-**What landed from 2026-11-10 to 2026-11-17** (the previous snapshot):
+**What landed from 2026-11-10 to 2026-11-17** (the snapshot before that):
 
 - **The fixes M1 asked for** (#312 to #316). Settings has an Appearance card (#312, ST-070): *Use my
   Windows setting* (the default, followed live), Light or Dark; before it the app always started dark.
@@ -207,21 +253,57 @@ stays private. In short:
 
 The owner's part of it is in §5.
 
-**In progress, not on `main`.** Only Dependabot's #372 (the site group) is open. #364, Dependabot's
-TypeScript 7 bump for the site, broke its install against `@astrojs/check`'s peer range; #371 tells
-Dependabot to leave TypeScript majors alone, and #364 is to be closed and opened again by Dependabot.
+**A second internal review, in late November, was fixed in #401** (merged 2026-11-29; 223 commits).
+What it hardened, in short:
 
-**`main` is green.** The run after #370 (45444156223) first failed one hosted timing check by a hair:
-`ServiceCostTests.WithNoSessionABusyDesktopDoesNotWakeTheService` measured the foreground watcher at 10.5
-wakes a second against a ceiling of 10. Run again, it passed, and the exit crash #370 fixed did not come
-back in either attempt. The crash came in 2 of 6 runs before #370, so the next few `main` runs are the
-real check of it; if the timing check keeps failing by a hair on hosted runners it needs a margin.
+- **Masking:** more kinds of secret are recognised (ITINs, BitLocker recovery keys, an authenticator's
+  setup key and `otpauth://` secret, passwords inside web addresses and on command lines, Wi-Fi keys, a
+  table's Password column, password labels in other languages); a QR code is masked on the
+  screenshot; and text the OCR engine did not read is looked for in the picture itself and masked as
+  blocks (`docs/security/data-flow.md`).
+- **Settings:** a save that changes what is masked or widens capture needs a one-use confirmation from
+  the service, and an installed build keeps the four built-in rules on (contract v17).
+- **The pipe:** the service checks the pill's report against the real window, from one connection at a
+  time, and a UI that closes its connection has its report withdrawn at once (v18); a PC that is already
+  activated refuses a second activation; a store that will not open leaves the service running, capturing
+  nothing, with a retry and "Delete everything" (v19).
+- **Credentials and keys:** no route returns any part of a stored credential; the vault's keys and the
+  token signing key are checked at start, and the signing key can be rotated with nobody signed out
+  (`docs/security/key-rotation.md`).
+- **Publishing:** a knowledge-base article is filed under the company ConnectWise gives the ticket, a
+  time entry's start is bounded, and a device publishes at most 30 times in ten minutes
+  (`docs/integrations/connectwise.md`).
+- **Installer and updates:** an update is the setup program, read from a folder only administrators can
+  write and checked again through a locked handle just before it runs; `BACKENDURL` is taken only from
+  an elevated command line and never changed by a repair; the .NET runtime a build ships is pinned by
+  version and hash (`docs/dev/installer.md`).
+- **The backend's tools and database role:** `--set-policy` changes only the fields it names, and
+  turning a lock off needs `--confirm-unlock`; the API's database role can read and write rows and
+  nothing else (`docs/dev/deploy.md`).
+- **CI, the laptop and the site:** the `run-on-laptop` label, every laptop job emptying its work folder
+  before checkout, production images pinned by digest, the site's deploy split into a build job with no
+  secret and a deploy job that runs no install scripts, rate limits on the pilot form
+  (`docs/dev/windows-test-loop.md`, `docs/dev/site.md`).
 
-**The laptop runner** gave green hardware evidence for #365, #366, #367 and #369 on 2026-11-23 and
-2026-11-24. Between those runs it was the demo laptop: on 2026-11-22 and 2026-11-23 it ran demo sessions
-on a diagnostic branch (grace 300 s), which is where the frame loss behind #365, the throttle behind #366,
-the busy frame counts behind #367 and the silent transcripts behind #369 were seen. **It has not yet run
-a session on `main` with all four merged** (§5).
+**In progress, not on `main`.** Three draft pull requests: #417 and #423 (ST-042: a card number after a
+card cue is masked when OCR misread a digit; two drafts under one title) and #418 (ST-061: the
+draft validator's rule redesign, kept as a draft). Dependabot has ten open: for the site #407, #421 and
+#422; for the web admin #409, #410 and #420; for the client #424; for the backend #413; and for the
+deployment #403 and #405. Four are major updates that came on their own: PostgreSQL 19 (#403), Node 26
+(#405), `@types/node` 26 (#410) and Microsoft.Data.Sqlite 11 (#413). #406, #412, #414 and #415 were
+closed without merging.
+
+**`main` is green** at `0dd842c2` (CI run 46270303184; #419 changed documents only, so most jobs were
+skipped). The last run that ran every suite is 46214461177, on `e3b4f932` (#401): every job passed, and
+§2's figures are read from it.
+
+**The laptop runner** gave green hardware evidence for #401 (`hardware-checks` runs 46208498233 and
+46211826590 on `1b5cbd16`, 2026-11-28) and, started by hand, for three of the dependency updates on
+2026-11-29 (runs 46224872304, 46229015006, 46231804165). Before that, for #365, #366, #367 and #369 on
+2026-11-23 and 2026-11-24. Between those runs it was the demo laptop: on 2026-11-22 and 2026-11-23 it ran
+demo sessions on a diagnostic branch (grace 300 s), which is where the frame loss behind #365, the
+throttle behind #366, the busy frame counts behind #367 and the silent transcripts behind #369 were seen.
+**A demo session on `main` with all four merged is still on the owner's list** (§5).
 
 **The loop runs end to end on a Windows VM, unattended** (#230, ST-013). `scripts/windows/e2e/` takes one
 session through to the note on the demo PSA's ticket with a scripted drafting provider (`docs/dev/e2e.md`).
@@ -243,16 +325,16 @@ processor limit is built (#232, ST-031 AC2) and tripped on M1's real session and
 runs, for speech's cost, until #366. The
 2026-10-12 review is worked through (#173 to #216, #220).
 
-**Of 86 tickets, 68 are Done or built, 9 are Partial and 9 are Open** (recounted from the Status lines
-on 2026-11-24). The one new ticket is ST-124, the website, built and waiting for a domain. No other
-ticket changed group: this stretch fixed and measured tickets that were already built. The Status lines
-that moved say so inside their group: ST-023 (an empty session discarded), ST-025 (one picture per
-change), ST-031 (#359 to #363, #366), ST-041 (every frame never stored counted), ST-027 and ST-080 (the
-voicing check, a microphone that comes and goes), ST-079 and ST-071 (the coverage banner, Start capture
-from the tray), ST-016 (the Settings copy pass) and ST-013 (the loop a required check). The rename
-(#341) touched the others in name only.
+**Of 106 tickets, 88 are Done or built, 9 are Partial and 9 are Open** (recounted from the Status lines
+on 2026-11-29: 106 lines, 9 that begin "Open", 9 that begin "Partial"). The twenty new tickets are the
+design review's, ST-125 to ST-144, every one built and merged. No other ticket changed group; of the
+older Status lines only ST-042's moved, inside Partial (#374, #375).
 
 - **45 are done outright.**
+- **20 are the design review tickets, built and merged** (ST-125 to ST-144, #379 to #400). Their Status
+  lines list what each still owes: for almost all a look on the laptop (renders, hover and pressed
+  states, high contrast, Narrator), for ST-142 a hand install and a silent install on the laptop, and
+  for ST-143 the owner's legal name, the About, Help and Update links, and the code-signing certificate.
 - **23 are built with a named part still owed:** ST-124 (the website) owes the owner's domain,
   Cloudflare account and the pilot form's inbox; ST-099 (the web admin) owes a sign-in with a real
   Google account and the owner's OAuth client id, and a host for `deploy/`; ST-091, ST-092, ST-095 and
@@ -270,7 +352,8 @@ from the tray), ST-016 (the Settings copy pass) and ST-013 (the loop a required 
   #369), ST-031 (the golden replay, a narrated laptop session on `main` keeping its frames now that
   speech is left out of the throttle, the nightly harness, memory with speech, the live figures beside
   Task Manager), ST-042
-  (the recall gate needs ST-030's labelled frames), ST-112 (signing needs the certificate; an elevated installer closing the service is to be seen on the laptop), ST-113
+  (the recall gate needs ST-030's labelled frames; on synthetic pages it stands at 92.5% through a
+  viewer since #374), ST-112 (signing needs the certificate; an elevated installer closing the service is to be seen on the laptop), ST-113
   (auto-update is switched off until the owner creates the two keys, the hosting and the release
   environment), ST-114 (the security-lead review).
 - **9 are Open:** ST-017 (the usability round), ST-030 (golden sessions), ST-110, ST-111 and ST-116 (the
@@ -283,20 +366,20 @@ Phases A and B of the ordered plan (backlog Part C) are complete apart from what
 
 | Piece | Where | State |
 |---|---|---|
-| GitHub repo (**public**) | https://github.com/hiratinspace/ScreenTrail | `main` green at #371 (`91758355`); its last client run (45444156223, after #370) passed on its second attempt (§1). Open: Dependabot's #372. Secret scanning, push protection and Dependabot security updates on |
-| Build plan | `Build Plan/` | Spec at **v0.7.4** on `main` (#362). v0.4.3 is accepted, and v0.6.0's brand and layout are the owner's choice; the amendment rows from v0.5.0 on mostly say **Awaiting owner review**. Backlog Part C is the ordered plan, Part D the amendments |
-| Client | `client/` | `.Shared` (schema and IPC, contract version 15), `.Core`, `.Platform` (ADR-0005), `.Service`, `.UI`, and `.Tests.AxeRunner`. **4,593 tests** in the suite that runs anywhere and **625** in the Windows-only suite (CI run 45444156223 on `06b88b72`; ten of the 625 skipped on the hosted runner by design, which is the skip budget). Store migrations to 0016 |
-| Backend | `backend/` | ASP.NET Core API: tenants, devices, device tokens, invites, policy, summarize (which now refuses a tenant that locks local-only) and publish (bounded and gated per device and tenant), the Gemini and Claude providers, the cost ledger, the credential vault (rows bound to tenant, provider and site), ConnectWise and Hudu clients with the PSA company lookup, the demo PSA, the web admin's routes including the owner's integrations and their change record. **1,596 tests** (two skipped; CI run 44443446032 on `2bb61af2`, #348, the last `main` run that ran the backend job). Runs locally on PostgreSQL; not deployed (ST-007) |
-| Deployment | `deploy/`, `docs/dev/deploy.md` | Docker Compose for one Linux host: Caddy with automatic HTTPS, the API (memory ceiling `SCREENTRAIL_API_MEMORY`, 2 GB by default), PostgreSQL and the web admin from one origin. Checked by `deploy/smoke.sh` in CI's Backend job; no host or name yet |
-| Research | `research/` | Fixtures, note prompts v1 (kept) and **v2** (current) with their hardening cases, the shared validator rules, the WER script, the draft-quality harness, and two speech evaluations on public recordings (`research/eval/real_speech/`, `research/eval/voice_gate/`). **259 tests** (CI run 45398239840 on `cbfe8a8e`, #369) |
-| Web admin | `web/`, `docs/dev/web-admin.md` | Google sign-in, first-run tenant, Technicians and seats, Policy, **Integrations** (connect, replace, test, disconnect, mappings, recent changes; #327), Download client. **65 unit tests** and **5 browser tests** (CI run 44443446032 on `2bb61af2`, #348). Lighthouse accessibility 100 as measured by hand for #245 and #246; not in CI and not rerun since |
-| Shared contracts | `shared/` | The session schema (a click's `x` and `y` optional since #324), the design tokens (v0.6.0 Iris), the brand files (`shared/design/brand/`), the release trust file (each key with its channel, still empty), and the wire contracts (summarize, now with `local_only`; publish; session metric; tenant policy; invite code) |
+| GitHub repo (**public**) | https://github.com/hiratinspace/ScreenTrail | `main` green at #419 (`0dd842c2`); the last run of every suite is 46214461177 on `e3b4f932` (#401), all passed (§1). Open: three drafts (#417, #418, #423) and ten Dependabot pull requests. Secret scanning, push protection and Dependabot security updates on |
+| Build plan | `Build Plan/` | Spec at **v0.7.24** on `main` (#400). v0.4.3 is accepted, and v0.6.0's brand and layout are the owner's choice; the amendment rows from v0.5.0 on mostly say **Awaiting owner review**. Backlog Part C is the ordered plan, Part D the amendments, Phase 8 the design review tickets |
+| Client | `client/` | `.Shared` (schema and IPC, contract version 19), `.Core`, `.Platform` (ADR-0005), `.Service`, `.UI`, and `.Tests.AxeRunner`. **5,782 tests** in the suite that runs anywhere and **667** in the Windows-only suite (CI run 46214461177 on `e3b4f932`; ten of the 667 skipped on the hosted runner by design, which is the skip budget). Store migrations to 0016 |
+| Backend | `backend/` | ASP.NET Core API: tenants, devices, device tokens, invites, policy, summarize (which now refuses a tenant that locks local-only) and publish (bounded and gated per device and tenant), the Gemini and Claude providers, the cost ledger, the credential vault (rows bound to tenant, provider and site), ConnectWise and Hudu clients with the PSA company lookup, the demo PSA, the web admin's routes including the owner's integrations and their change record. **1,830 tests** (two skipped; CI run 46214461177 on `e3b4f932`, #401). Runs locally on PostgreSQL; not deployed (ST-007) |
+| Deployment | `deploy/`, `docs/dev/deploy.md` | Docker Compose for one Linux host: Caddy with automatic HTTPS, the API (memory ceiling `SCREENTRAIL_API_MEMORY`, 2 GB by default), PostgreSQL (the API's role reads and writes rows and nothing else) and the web admin from one origin, every image pinned by digest. Checked by `deploy/smoke.sh` in CI's Backend job; no host or name yet |
+| Research | `research/` | Fixtures, note prompts v1 (kept) and **v2** (current) with their hardening cases, the shared validator rules, the WER script, the draft-quality harness, and two speech evaluations on public recordings (`research/eval/real_speech/`, `research/eval/voice_gate/`). **259 tests** (CI run 46214461177 on `e3b4f932`, #401) |
+| Web admin | `web/`, `docs/dev/web-admin.md` | Google sign-in, first-run tenant, Technicians and seats, Policy, **Integrations** (connect, replace, test, disconnect, mappings, recent changes; #327), Download client. **70 unit tests** and **5 browser tests** (CI run 46214461177 on `e3b4f932`, #401). Lighthouse accessibility 100 as measured by hand for #245 and #246; not in CI and not rerun since |
+| Shared contracts | `shared/` | The session schema (a click's `x` and `y` optional since #324), the design tokens (v0.7.0, Iris; ST-127), the brand files (`shared/design/brand/`), the release trust file (each key with its channel, still empty), and the wire contracts (summarize, now with `local_only`; publish; session metric; tenant policy; invite code) |
 | Demo setup | `scripts/windows/demo/`, `docs/dev/demo.md` | Setup, start, stop and the diagnostic report for the whole loop on the laptop. M1 ran on it on 2026-11-13 |
-| Loop harness | `scripts/windows/e2e/`, `docs/dev/e2e.md` | One session through the whole loop with a scripted drafting provider. Passed on every `main` run that ran it since 2026-11-10 (20 of 20 steps in run 45398239840); a required check since 2026-11-17 |
-| Installer and updates | `installer/`, `docs/dev/installer.md` | The MSI and setup program, smoke-tested unsigned in CI: install, upgrades with a held file, Restart Manager, uninstall, `BACKENDURL` through both, an uninstall naming another folder; **220 of 220 checks** in CI run 45398239840. The Visual C++ runtime pinned (#277). The signed update channel with one key per channel (#323). Signing and updates stay off until the owner sets them up |
-| Website | `site/`, `docs/dev/site.md` | Astro static pages on Cloudflare (ST-124): home, security and privacy (with how to report a vulnerability) and `security.txt`, privacy notice, accessibility statement, and the pilot form as the one Worker route. No cookies, analytics or third-party requests; a CSP with no inline code. **32 unit tests** and **73 browser tests** (CI run 44526180423 on `c2311e58`). Not deployed: needs the owner's domain and Cloudflare account |
-| Accessibility suite | `client/ScreenTrail.Tests.Windows/Accessibility`, `docs/ux/a11y-audit.md` | Every technician-facing screen, on the hosted runner and the laptop: 43 Accessibility Insights scans in CI run 43999003447. The Narrator pass is the part left for a person |
-| Windows test loop | Hosted Windows VM and the spare laptop `SCREENTRAIL` | The hosted VM runs on every PR that touches the client. The laptop runs only for PRs that touch hardware tests, and nightly on `main` (#298); its jobs stop at once on battery (#304), and the gate waits up to five hours for a queued laptop (#294). Online on 2026-11-24, between demo runs (`docs/dev/windows-test-loop.md`) |
+| Loop harness | `scripts/windows/e2e/`, `docs/dev/e2e.md` | One session through the whole loop with a scripted drafting provider. Passed on every `main` run that ran it up to the 2026-11-24 snapshot; 20 of 20 steps in run 46214461177 (#401); a required check since 2026-11-17 |
+| Installer and updates | `installer/`, `docs/dev/installer.md` | The MSI and setup program, smoke-tested unsigned in CI: install, upgrades with a held file, Restart Manager, uninstall, `BACKENDURL` through both, an uninstall naming another folder, a repair given another address, one package pushed over the other; **322 of 322 checks** in CI run 46214461177. The Visual C++ runtime pinned (#277), and the .NET runtime a build ships pinned by version and hash (#401). The signed update channel with one key per channel (#323); an update is the setup program (#401). The signing job is in CI and skipped until the owner switches it on (`SCREENTRAIL_SIGNING`); updates stay off until the trust file has keys |
+| Website | `site/`, `docs/dev/site.md` | Astro static pages on Cloudflare (ST-124): home, security and privacy (with how to report a vulnerability) and `security.txt`, privacy notice, accessibility statement, and the pilot form as the one Worker route. No cookies, analytics or third-party requests; a CSP with no inline code. **62 unit tests** and **82 browser tests**, four of them skipped (CI run 46214461177 on `e3b4f932`). Not deployed: needs the owner's domain and Cloudflare account |
+| Accessibility suite | `client/ScreenTrail.Tests.Windows/Accessibility`, `docs/ux/a11y-audit.md` | Every technician-facing screen, on the hosted runner and the laptop: 43 Accessibility Insights scans in CI run 46214461177. The Narrator pass is the part left for a person |
+| Windows test loop | Hosted Windows VM and the spare laptop `SCREENTRAIL` | The hosted VM runs on every PR that touches the client. The laptop runs only for PRs that touch hardware tests and carry the owner's `run-on-laptop` label (#401), and nightly on `main` (#298); its jobs stop at once on battery (#304), and the gate waits up to five hours for a queued laptop (#294). Online on 2026-11-29, when it ran three dependency updates (`docs/dev/windows-test-loop.md`) |
 | Branch protection | Ruleset "main" | **On.** PR required, `ci-ok` must be green, no force-push, no deletion. Three GitHub settings keep strangers' code off the laptop (`docs/dev/windows-test-loop.md`, Security) |
 
 ## 3. What the code does today
@@ -321,10 +404,23 @@ Phases A and B of the ordered plan (backlog Part C) are complete apart from what
   last three events (#289). Every question the client asks goes through one dialog whose buttons say what
   happens (#307), one at a time (#279), and none is asked while a session is being captured (#280). Light
   mode is light across the whole window, the rail, the title bar and the pill included, with compact
-  density and Settings as Windows 11 style tiles (#336, spec v0.7.0).
+  density and Settings as Windows 11 style tiles (#336, spec v0.7.0). **Since #379 to #400** the design
+  review's pass is on top of it (spec v0.7.5 to v0.7.24): one set of buttons, inputs, badges, banners
+  and one selection treatment from tokens v0.7.0, state words from one table, hotkeys shown as they are
+  bound, and a failed draft that says why in plain words (contract v16).
+- **A settings save that changes what is masked or widens capture is confirmed by the service** (#401,
+  contract v17): turning a redaction switch either way, taking away a custom pattern, an excluded app or
+  local-only, or turning on "all windows" needs a one-use token issued to that connection in the last 30
+  seconds. In an installed build the four built-in rules (SSNs, cards, API keys, passwords) stay on and
+  Privacy shows them read-only.
+- **A store that will not open no longer stops the service** (#401, contract v19): it serves the pipe in
+  the state `store_unavailable`, captures nothing, and takes only a retry and "Delete everything" with
+  its typed confirmation.
 - **The UI is connected** (ST-085): tray, pill and diagnostics show live state; the UI tells the service
   every two seconds that the pill is on screen and where, and the service suppresses capture when it has
-  not heard for six seconds (INV-4). The recording clock counts in the UI between snapshots (#262), and a
+  not heard for six seconds (INV-4). Since #401 the service checks that report against the windows of the
+  process it verified, takes it from one connection at a time, and withdraws it at once when that
+  connection closes (contract v18). The recording clock counts in the UI between snapshots (#262), and a
   UI that missed a state change is reconnected (#263).
 - **A publish that may have landed** is "not confirmed" per destination, held until the technician ticks
   "I checked ticket #..." (#265), shown in History and counted in the tray, and settled from History's
@@ -357,7 +453,12 @@ Phases A and B of the ordered plan (backlog Part C) are complete apart from what
   each frame at twice its size (held to the pixels of a full HD frame at 2x, so 2560x1440 is read at 1.5x
   and 4K as captured), and three rules catch what OCR misreads: key prefixes with the underscore or `l`
   read wrong, random-looking runs of 16 or more characters, and "pass" without its colon. Text and pixels
-  are masked from the same list of words.
+  are masked from the same list of words. **Since #374 and #375** a credential cue whose value was not
+  read has the place after it masked, and a password masks its column, not the row. **Since #401** the
+  rules also take ITINs, BitLocker recovery keys, an authenticator's setup key, passwords in web
+  addresses and on command lines, Wi-Fi keys and a table's Password column; a QR code is masked on the
+  picture; and text the engine did not read is looked for in the pixels and masked as blocks. What the
+  rules do not recognise is listed in `docs/security/data-flow.md`.
 - **Speech works.** Whisper `base.en` on one thread since #334, loaded when the first session wants it; a
   voice-activity gate and a hallucination filter; what is said while capture is suppressed is dropped.
   **Since #369** a stretch reaches the model only if it has a pitch in it, so keys and clicks are not
@@ -405,13 +506,14 @@ Phases A and B of the ordered plan (backlog Part C) are complete apart from what
   brief pass-throughs are in neither number.
 - The audit log is hash-chained with a head anchor. Every process logs through one scrubbing sink
   (ST-011). A crash leaves a stack-only report, and only when opted in.
-- Design tokens generate WPF dictionaries and web CSS from one source (v0.6.0, Iris), and the gallery
+- Design tokens generate WPF dictionaries and web CSS from one source (v0.7.0, Iris), and the gallery
   and every screen render in CI in dark, light, Night sky and Desert.
 
 **Not built:** the local text model (ST-065); the cloud half of hosting (ST-007); and mail for invites.
 **Built and switched off until the owner
-sets them up:** the installer's signature (ST-112, ADR-0007), auto-update (ST-113, ADR-0008) and owner
-sign-in to the web admin (ST-099, ADR-0009).
+sets them up:** the installer's signature (ST-112, ADR-0007: the signing job runs only when the
+repository variable `SCREENTRAIL_SIGNING` is `true`), auto-update (ST-113, ADR-0008: the trust file has
+no keys) and owner sign-in to the web admin (ST-099, ADR-0009: no Google client id is set).
 
 ### Seen on real hardware, and not
 
@@ -431,6 +533,9 @@ the idle hooks, the accessibility suite at a scaled display, the stop times, ST-
 - A publish from a real session: to the demo PSA, and to ConnectWise or Hudu. Both clients are tested
   against recorded shapes and stand-in servers only; #332's ConnectWise company lookup is written from the
   documentation.
+- The design review tickets on a real screen (ST-126 to ST-144): each Status line lists its laptop
+  looks, among them a second monitor at another scale, the tray menu on Windows 10 and 11, the pill
+  over a busy desktop, real toasts, and the setup program's pages.
 - The redesigned screens looked at on Windows by a person beyond M1's Review: the rail, Settings, the
   wizard, the tray menu, dropdowns, tool tips, hover and pressed states, and Narrator on any of them.
 - #336's light window: the owner's check of it on the laptop.
@@ -492,6 +597,13 @@ the idle hooks, the accessibility suite at a scaled display, the stop times, ST-
 - **"Your ScreenTrail owner"** in every text a technician reads, and no server setting named to a
   technician (#331, #333).
 - **A laptop job on battery stops at once** with one sentence that says what to do (#304).
+- **A pull request runs on the laptop only with the owner's `run-on-laptop` label** (#401,
+  `docs/dev/windows-test-loop.md`). Dependabot's pull requests are held the same way.
+- **An update is the setup program, not the MSI** (#401, `docs/dev/installer.md`); the MSI is still
+  built for RMM tools and Intune.
+- **The website sends HSTS without `preload`** (the owner, 2026-11-27; `docs/dev/site.md`).
+- **Dependabot does not update the workflows** (#401): such an update would put a bot's branch on the
+  laptop runner.
 - **Six ADRs Accepted:** 0001 to 0006. **Three Proposed**, waiting for the owner: 0007 (the installer,
   amended for `BACKENDURL`), 0008 (auto-update) and 0009 (owner sign-in to the web admin). ADR-0003 has
   dated amendments from #325.
@@ -500,7 +612,7 @@ the idle hooks, the accessibility suite at a scaled display, the stop times, ST-
 
 ## 5. Open items for the owner
 
-- [ ] **Run the laptop check on `main`** (contract v15): pull `main`, set the demo's grace back to 90 s,
+- [ ] **Run the laptop check on `main`** (contract v19): pull `main`, set the demo's grace back to 90 s,
       start with `scripts\windows\demo\start.cmd` from a plain PowerShell window, then one silent
       session of typing and clicks (expect no transcript), one busy session (expect fewer frames than the
       15 to 19 before, and 0 purged unredacted) and, if there is time, one narrated session (expect scene
@@ -509,7 +621,12 @@ the idle hooks, the accessibility suite at a scaled display, the stop times, ST-
       longer needed for the throttle (#366) or the sized encoder context, which stays off (#359); it gives
       the word error on a technician's own narration, which closes ST-027.
 - [ ] **Check the light window on the laptop** (#336): the rail, Settings and the title bar buttons.
-- [ ] **Review the spec amendments marked "Awaiting owner review"** (v0.5.0 to v0.7.4 in
+- [ ] **Look at the design review's screens on the laptop** (ST-126 to ST-144): each ticket's Status
+      line in the backlog lists its looks. ST-143 also needs the legal name for the publisher and
+      Manufacturer values, and the About, Help and Update links, which need the domain.
+- [ ] **Read the open pull requests:** the drafts #417 and #423 (two drafts under one ST-042 title)
+      and #418 (ST-061), and Dependabot's ten, four of them major updates (§1).
+- [ ] **Review the spec amendments marked "Awaiting owner review"** (v0.5.0 to v0.7.24 in
       `Build Plan/01-UX-Design-Spec.md` §9), and the Appearance default (§5, decisions below).
 - [ ] **On the first deployment, the vault:** run the vault upgrade (`--upgrade-vault-rows`, or let the
       startup sweep do it), check it prints `upgraded 0` and `legacy rows left: 0` and the log has no
@@ -615,9 +732,8 @@ chose it says so.
 ## 6. Known gaps, deliberately left
 
 - **ST-042 has no corpus recall gate**: it needs ST-030's staged captures. On synthetic pages recall is
-  97.2% at display scales and 82.9% through a scaled lossy viewer (#278), short of 98%; most of the loss
-  is OCR not reading the text at all, and a second reading of the whole frame would cost more than the
-  budget.
+  99.7% at display scales and 92.5% through a scaled lossy viewer (#374; 97.2% and 82.9% before it),
+  short of 98% through the viewer.
 - **What the redaction rules do not cover:** a run with no cue and only one class of character (hex,
   base32, capitals with digits); a mirrored layout with the value before a Latin label; a split between a
   quarter and 0.35 of a row's height at 125%, where the token rule has no margin for a pixel of rounding
@@ -666,7 +782,8 @@ chose it says so.
 | When | What | Who |
 |---|---|---|
 | **Now** | **The laptop check on `main`** (§5): a silent, a busy and a narrated session with #365 to #369 together. Then the timing check's margin if the rerun fails again, and a log line for frames the queue refuses | Owner runs it; agent reads the report and fixes what it shows |
-| Then | **Redaction recall** (ST-042): 82.9% through a scaled, lossy viewer against a 98% target, most of it OCR not reading the text. Work on the misses the synthetic probes show, so the gate is ready when ST-030's captures exist | Agent |
+| Then | **Redaction recall** (ST-042): 92.5% through a scaled, lossy viewer on synthetic pages since #374, against a 98% target. The drafts #417 and #423 work on a card number OCR misread; the gate itself waits for ST-030's captures | Agent |
+| Then | **The laptop looks for the design review tickets** (ST-126 to ST-144), from each ticket's Status line | Owner, with the agent's lists |
 | Alongside | The owner's review of the coverage banner (spec v0.7.3) and the other "Awaiting owner review" rows; the manual Narrator pass; ST-027's own narration | Owner, with the agent |
 | When the owner has a domain | **Publish the website** (ST-124, built in `site/`; `docs/dev/site.md`) | Owner sets up the domain and Cloudflare; the deploy is automatic from `main` |
 | Phase C proper | The real ConnectWise and Hudu checks (ST-091 to ST-097), with #332's company lookup | Agent, once there is a ConnectWise sandbox and a Hudu key |
