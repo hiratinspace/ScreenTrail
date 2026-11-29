@@ -3,14 +3,20 @@
 For procurement and vendor-review forms. Every answer names what enforces it, so a reviewer can check
 rather than take our word for it.
 
-**Answers marked ⚠ describe something not yet built.** Brought into line with `main` on 2026-09-28
+**Answers marked ⚠ describe something not yet built, or built and not yet switched on.** Brought into line with `main` on 2026-09-28
 (after #168); the review by an MSP security lead (7.4) has still not happened. They are written as "designed to" rather than
 "does", because a questionnaire that overstates a shipped control is the one document that will be held
 against you later. Do not delete the marks before the tickets close.
 
-Status as of 2026-09-22: the Windows client is built and its UI is connected to the capture service; the
-backend is built and runs locally. Publishing, hosting, enrolment, tenant policy and the Settings screen
-are not built. This pack has not had a security-lead review (7.4).
+Status as of 2026-11-29: the Windows client is built and its UI is connected to the capture service; the
+backend is built and runs locally. Publishing, enrolment, tenant policy sync and the Settings screens are
+built. Publishing is tested against recorded shapes and stand-in servers, and has not yet run against a
+real ConnectWise or Hudu. Enrolment is by invite code: the backend activates a device and renews its
+tokens, and the client takes the code in Settings. Hosting is built as a deployment for one Linux host
+(`deploy/`) and is not deployed. Installer signing (4.6), auto-update and the owner's sign-in to the web
+admin are built and not yet switched on: each waits for something only the owner can set up (a
+code-signing certificate, the update signing keys, a Google client id). This pack has not had a
+security-lead review (7.4).
 
 ---
 
@@ -276,8 +282,15 @@ No. There is no build-conditional code in the client at all, asserted by test: r
 the same code.
 
 **4.6 ⚠ Are binaries code-signed?**
-Designed to be; signing is part of the release pipeline, which is not yet built. Unsigned development
-builds fall back to requiring the peer executable to sit in the same directory.
+Not yet: signing is built and not switched on. `installer/sign.ps1` signs the installed files, the MSI and
+the setup program with SHA-256 and an RFC 3161 timestamp, then checks that every file verifies, carries a
+timestamp and was signed by one and the same certificate. In CI it runs in a job of its own, only for a
+push to `main`, in the `signing` environment, with no stored secret (the job asks for a short-lived token
+at the signing step), and only when the repository variable `SCREENTRAIL_SIGNING` is `true`. That
+variable stays off until there is a code-signing certificate, so the packages CI builds today are
+unsigned, and every pull request runs the same steps with nothing signed and smoke-tests the result.
+Unsigned development builds fall back to requiring the peer executable to sit in the same directory.
+*(ST-112, ADR-0007; `docs/dev/installer.md`.)*
 
 ---
 
