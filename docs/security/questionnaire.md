@@ -312,7 +312,7 @@ record that data existed and was destroyed. *(INV-12)* "Delete everything" is th
 the store, and the audit log with it, so nothing on the device records that it happened.
 
 **5.5 Can the audit log be exported?**
-Yes, JSON or CSV, with the verification result included. The JSON export's verification also states
+Yes, as JSON, with the verification result included. The JSON export's verification also states
 where the store recorded the log as ending (its row count, the last row's hash and when that row was
 written) and how many rows are missing from the end, so a reader can compare them with an earlier export.
 The service writes the JSON export to a file in the same pass that verifies the chain, and the
