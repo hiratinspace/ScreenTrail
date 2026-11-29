@@ -1315,11 +1315,12 @@ jobs:
           if [ "$PR_AUTHOR" = 'dependabot[bot]' ]; then needs_ref=0; fi
           # The security fix run of 2026-11-27 and 28 wrote its subjects as "WP-NN: <ID> test" or "fix",
           # with no footer, and those commits are pushed and not to be rewritten. They alone are exempt, by
-          # commit range: after the run's base and at or before the tip of security-fixes when this was
-          # written. Nothing is exempt by subject, author or branch, and every commit outside the range
-          # (the one that added this, and every later one) is checked as before. If either end is missing
-          # from the clone, the range is empty and nothing is exempt.
-          fix_run_base=17c0bd3cb99a585567891ce561372e6932f23921
+          # commit range: after main's commit the run started from (so the run's own first commit, tagged
+          # security-fix-base, is inside) and at or before the tip of security-fixes when this was written.
+          # Nothing is exempt by subject, author or branch, and every commit outside the range (the ones
+          # that added this, and every later one) is checked as before. If either end is missing from the
+          # clone, the range is empty and nothing is exempt.
+          fix_run_base=df927d536f6fb5ef8ce42eada9ca8f1407851cc3
           fix_run_tip=33210e4071fe1b3824b491e41859e965ac55d69c
           fix_run=$(git rev-list "$fix_run_base..$fix_run_tip" 2>/dev/null || true)
           bad=0
