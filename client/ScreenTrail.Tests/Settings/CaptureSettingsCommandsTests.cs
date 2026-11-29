@@ -283,7 +283,8 @@ public sealed class CaptureSettingsCommandsTests : IDisposable
         // cannot be written the file and the copy beside it are as they were and nothing new was in force.
         Assert.True(new CaptureSettingsStore(Path.Combine(_dir, "capture.json")).Save(new CaptureSettings()));
         var applied = new List<CaptureSettings>();
-        var commands = Commands(TenantPolicy.Default, applied.Add, audit: new SettingsCommandsTests.FailingAudit());
+        var told = 0;
+        var commands = Commands(TenantPolicy.Default, applied.Add, audit: new SettingsCommandsTests.FailingAudit(), unrecorded: () => told++);
         var window = Guid.NewGuid();
         var token = commands.Confirm(new RequestConfirmationCommand { RequestId = 1, Action = CaptureSettingsCommands.ConfirmAction }, window)!.Token;
 
@@ -291,7 +292,9 @@ public sealed class CaptureSettingsCommandsTests : IDisposable
 
         Assert.False(result!.Ok);
         Assert.Equal("Capturing every window could not be recorded in the audit log, so nothing was saved. Save again from Settings.", result.Error);
+        Assert.Equal(CaptureSettingsCommands.UnrecordedLine, result.Error);
         Assert.Empty(applied);
+        Assert.Equal(0, told);
         var store = new CaptureSettingsStore(Path.Combine(_dir, "capture.json"));
         Assert.False(store.Load().CaptureAllWindows);
         Assert.False(store.LoadApplied()!.CaptureAllWindows);
@@ -303,12 +306,14 @@ public sealed class CaptureSettingsCommandsTests : IDisposable
         Assert.True(new CaptureSettingsStore(Path.Combine(_dir, "capture.json")).Save(new CaptureSettings { CaptureAllWindows = true }));
         var applied = new List<CaptureSettings>();
         var audit = new SettingsCommandsTests.FailingAudit();
-        var commands = Commands(TenantPolicy.Default, applied.Add, audit: audit);
+        var told = 0;
+        var commands = Commands(TenantPolicy.Default, applied.Add, audit: audit, unrecorded: () => told++);
 
         var result = await commands.HandleAsync(new SetCaptureSettingsCommand { RequestId = 2, Settings = new CaptureSettings() }, TestContext.Current.CancellationToken);
 
         Assert.True(result!.Ok, result.Error);
         Assert.False(Assert.Single(applied).CaptureAllWindows);
+        Assert.Equal(1, told); // the Application log, in the service
         var store = new CaptureSettingsStore(Path.Combine(_dir, "capture.json"));
         Assert.False(store.Load().CaptureAllWindows);
         Assert.True(store.LoadApplied()!.CaptureAllWindows);
@@ -384,7 +389,7 @@ public sealed class CaptureSettingsCommandsTests : IDisposable
         return directory?.FullName ?? throw new InvalidOperationException("Not inside the repository.");
     }
 
-    private CaptureSettingsCommands Commands(TenantPolicy policy, Action<CaptureSettings>? apply = null, MicrophoneMeter? meter = null, Core.Audit.IAuditLog? audit = null) => new(
+    private CaptureSettingsCommands Commands(TenantPolicy policy, Action<CaptureSettings>? apply = null, MicrophoneMeter? meter = null, Core.Audit.IAuditLog? audit = null, Action? unrecorded = null) => new(
         new CaptureSettingsStore(Path.Combine(_dir, "capture.json")),
         () => [new ToolRow("rdp", "Remote Desktop")],
         () => [new MicrophoneDevice("{0.0.1.00000000}.{built-in}", "Built-in microphone", IsDefault: true)],
@@ -392,7 +397,8 @@ public sealed class CaptureSettingsCommandsTests : IDisposable
         () => 120,
         apply ?? (_ => { }),
         meter,
-        audit);
+        audit,
+        unrecorded: unrecorded);
 
     public void Dispose()
     {

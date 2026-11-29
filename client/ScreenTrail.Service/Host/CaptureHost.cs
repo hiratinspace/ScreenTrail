@@ -517,7 +517,10 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
                     _ = applyCapture(capture);
                 },
                 meter,
-                audit: store),
+                audit: store,
+                log: logger,
+                // C-62: as the privacy save above.
+                unrecorded: () => _ = Platform.Lifecycle.RefusalEventLog.WriteSettingsUnrecorded()),
             () => diagnostics() with { BackendNote = address.AdministratorNote },
             _ =>
             {

@@ -199,7 +199,7 @@ public sealed class SettingsCommands(
                         // The type, never the message: a store's words may quote what it held (INV-10).
                         if (lowers && _store.PutBack(existed ? before : null))
                         {
-                            Told(log, fault, SettingsRows.PutBack);
+                            SettingsRows.Told(log, fault, SettingsRows.PutBack);
                             return new CommandResult { RequestId = command.RequestId, Ok = false, Error = UnrecordedLine };
                         }
 
@@ -212,7 +212,7 @@ public sealed class SettingsCommands(
                             _ = _store.RecordApplied(recorded);
                         }
 
-                        Told(log, fault, SettingsRows.Kept);
+                        SettingsRows.Told(log, fault, SettingsRows.Kept);
                         unrecorded?.Invoke();
                         return new CommandResult { RequestId = command.RequestId, Ok = true };
                     }
@@ -238,18 +238,6 @@ public sealed class SettingsCommands(
         }
     }
 
-    private static void Told(ILogger? log, string fault, string outcome)
-    {
-        if (log is not null)
-        {
-            AuditFailed(log, fault, outcome, null);
-        }
-    }
-
-    private static readonly Action<ILogger, string, string, Exception?> AuditFailed = LoggerMessage.Define<string, string>(
-        LogLevel.Warning,
-        new EventId(1, nameof(AuditFailed)),
-        "A settings save's audit row failed with {Fault}; {Outcome}");
 }
 
 /// <summary>The <c>settings_changed</c> rows of a save over the pipe (ST-045, F-04), shared by both settings saves.</summary>
@@ -295,4 +283,18 @@ public static class SettingsRows
 
         return fault;
     }
+
+    /// <summary>The Warning for a save whose row failed: the fault's type and the outcome, both fixed words (INV-10).</summary>
+    public static void Told(ILogger? log, string fault, string outcome)
+    {
+        if (log is not null)
+        {
+            AuditFailed(log, fault, outcome, null);
+        }
+    }
+
+    private static readonly Action<ILogger, string, string, Exception?> AuditFailed = LoggerMessage.Define<string, string>(
+        LogLevel.Warning,
+        new EventId(1, nameof(AuditFailed)),
+        "A settings save's audit row failed with {Fault}; {Outcome}");
 }
