@@ -384,13 +384,37 @@ SCREENTRAIL_BACKUP_KEEP=1 kit "$here/backup.sh" "$scratch/backups" > "$scratch/b
 # shellcheck disable=SC2012 # the names are the script's own: backup-<UTC time>.dump
 [ "$(ls "$scratch/backups" | wc -l | tr -d ' ')" = 1 ] || fail "SCREENTRAIL_BACKUP_KEEP=1 left more than one dump"
 [ ! -e "$first_backup" ] || fail "SCREENTRAIL_BACKUP_KEEP=1 kept the older dump and removed the newer"
-pass "backup.sh writes a dump only its owner can read, never inside the checkout, and keeps as many as asked"
+# A directory that was already there is somebody else's: its mode is left alone, the dump is still 0600.
+mkdir "$scratch/shared"
+chmod 0755 "$scratch/shared"
+kit "$here/backup.sh" "$scratch/shared" > "$scratch/backup.out" 2>&1 || fail "backup.sh failed in an existing directory: $(cat "$scratch/backup.out")"
+python3 -I - "$scratch/shared" <<'EOF' || fail "backup.sh changed a directory it did not make, or left a dump readable"
+import os, stat, sys
+directory = sys.argv[1]
+bad = []
+if stat.S_IMODE(os.stat(directory).st_mode) != 0o755: bad.append(f"{directory} is no longer 0755")
+for name in os.listdir(directory):
+    if stat.S_IMODE(os.stat(os.path.join(directory, name)).st_mode) != 0o600: bad.append(f"{name} is not 0600")
+print("\n".join(bad))
+sys.exit(1 if bad else 0)
+EOF
+# A dump named for a later time (a clock that was ahead): tonight's dump is never the one removed.
+mkdir "$scratch/clock"
+: > "$scratch/clock/backup-29991231T000000Z.dump"
+SCREENTRAIL_BACKUP_KEEP=1 kit "$here/backup.sh" "$scratch/clock" > "$scratch/backup.out" 2>&1 \
+    || fail "backup.sh failed beside a later-named dump: $(cat "$scratch/backup.out")"
+# shellcheck disable=SC2012 # the names are the script's own
+[ "$(ls "$scratch/clock" | grep -vc '^backup-2999')" = 1 ] || fail "backup.sh removed the dump it had just written: $(cat "$scratch/backup.out")"
+grep -qi 'warning' "$scratch/backup.out" || fail "backup.sh did not warn about a dump named for a later time"
+pass "backup.sh writes a dump only its owner can read, never inside the checkout, leaves an existing directory's mode alone, keeps as many as asked, and never removes the dump it has just written"
 
 kit "$here/restore-check.sh" --compare-live "$scratch/backups" > "$scratch/restore.out" 2>&1 \
     || fail "restore-check.sh failed on a fresh backup: $(cat "$scratch/restore.out")"
 grep -Eq '^rows +devices +1( |$)' "$scratch/restore.out" \
     || fail "restore-check.sh did not count the device in the restored copy: $(cat "$scratch/restore.out")"
 grep -q '^restore check passed' "$scratch/restore.out" || fail "restore-check.sh did not say it passed"
+(cd "$scratch" && kit "$here/restore-check.sh" backups > "$scratch/restore-relative.out" 2>&1) \
+    || fail "restore-check.sh failed with a relative path from another directory: $(cat "$scratch/restore-relative.out")"
 scratch_dbs() { psql_as screentail "SELECT count(*) FROM pg_database WHERE datname LIKE '%restore_check%'"; }
 [ "$(scratch_dbs)" = 0 ] || fail "restore-check.sh left its scratch database behind"
 
@@ -433,21 +457,36 @@ if health; then fail "health-check.sh passed with the API stopped"; fi
 grep -q '^down ' "$scratch/alerts.log" || fail "the alert did not say down: $(cat "$scratch/alerts.log")"
 if health; then fail "health-check.sh passed with the API still stopped"; fi
 [ "$(alerts)" = 1 ] || fail "health-check.sh alerted again a moment later, for the same outage"
+# A second thing failing during the outage is news, and is sent at once.
+mkdir "$scratch/no-backups"
+health_backups="$scratch/no-backups"
+if health; then fail "health-check.sh passed with the API stopped and no backup"; fi
+[ "$(alerts)" = 2 ] || fail "health-check.sh did not report a second failure during an outage"
+tail -n 1 "$scratch/alerts.log" | grep -qi 'backup' || fail "the second alert did not name the backup: $(cat "$scratch/alerts.log")"
+health_backups="$scratch/backups"
+if health; then fail "health-check.sh passed with the API still stopped"; fi
+[ "$(alerts)" = 3 ] || fail "health-check.sh did not report that one of two failures had cleared"
 compose up --detach --wait --wait-timeout 180 >/dev/null 2>&1
 for _ in $(seq 1 30); do
     fetch --output /dev/null "$origin/health" 2>/dev/null && break
     sleep 1
 done
 health || fail "health-check.sh failed after the API came back: $(cat "$scratch/health.out")"
-[ "$(alerts)" = 2 ] || fail "health-check.sh did not say the API was back"
-tail -n 1 "$scratch/alerts.log" | grep -q '^ok ' || fail "the second alert did not say ok: $(cat "$scratch/alerts.log")"
+[ "$(alerts)" = 4 ] || fail "health-check.sh did not say the API was back"
+tail -n 1 "$scratch/alerts.log" | grep -q '^ok ' || fail "the recovery alert did not say ok: $(cat "$scratch/alerts.log")"
 
-mkdir "$scratch/no-backups"
 health_backups="$scratch/no-backups"
 if health; then fail "health-check.sh passed with no backup at all"; fi
-[ "$(alerts)" = 3 ] || fail "health-check.sh did not alert for a missing backup"
+[ "$(alerts)" = 5 ] || fail "health-check.sh did not alert for a missing backup"
 tail -n 1 "$scratch/alerts.log" | grep -qi 'backup' || fail "the alert did not name the backup: $(cat "$scratch/alerts.log")"
-pass "health-check.sh is quiet while healthy, alerts once when the API stops and once when it is back, and alerts when no backup is recent"
+tail -n 1 "$scratch/alerts.log" | grep -q ' is DOWN' && fail "a stale backup alone was announced as the service being down"
+# A state directory that cannot be made is "could not check" (2), never "not healthy" (1).
+: > "$scratch/not-a-directory"
+status=0
+SCREENTRAIL_HEALTH_URL="$origin/health" SCREENTRAIL_HEALTH_CACERT="$scratch/root.crt" \
+    SCREENTRAIL_HEALTH_STATE_DIR="$scratch/not-a-directory/state" kit "$here/health-check.sh" > "$scratch/health.out" 2>&1 || status=$?
+[ "$status" = 2 ] || fail "health-check.sh exited $status, not 2, when it could not keep its state"
+pass "health-check.sh is quiet while healthy, alerts once when the API stops, again when a second thing fails or one clears, once when it is back, and alerts when no backup is recent"
 
 # --- The switch ADR-0009 says to leave unset -------------------------------------------------------
 
