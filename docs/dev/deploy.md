@@ -171,7 +171,7 @@ of them chooses a host, a place to copy backups to, or a way to send an alert: t
 `backup.sh` runs `pg_dump` inside the postgres container as the schema's owner and writes
 `backup-<UTC time>.dump` (for example `backup-20261129T021500Z.dump`). A directory it makes is 0700,
 and the file is 0600, so only the account that ran it can read the dump; a directory that already
-exists is left as it is. The dump is written under another name and read back from end to end by
+exists keeps its mode, and is refused if its group or everyone can write to it. The dump is written under another name and read back from end to end by
 `pg_restore` before it takes its place, so a dump that stopped half way is never left looking like a
 backup. It refuses a directory inside the checkout. `SCREENTRAIL_BACKUP_KEEP=14` keeps the newest fourteen and removes older
 ones after a good backup; without it nothing is ever removed, so set it once you have decided how long

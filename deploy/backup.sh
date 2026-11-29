@@ -15,8 +15,9 @@
 #                             0, the default, keeps every dump: how long to keep them is the owner's
 #                             choice, and until it is made nothing is removed.
 #
-# A directory the script makes is 0700. One that already exists is left as it is (it may be shared);
-# the dump is 0600 either way. It finds the stack the way `docker compose` does when run from this
+# A directory the script makes is 0700. One that already exists keeps its mode, and is refused when
+# its group or everyone can write to it: whoever can write there could plant or swap a dump. The dump
+# is 0600 either way. It finds the stack the way `docker compose` does when run from this
 # directory (compose.yaml and .env here). A dump holds every tenant's rows, the sealed credentials
 # included: keep copies off the host, and apart from the secrets directory (docs/dev/deploy.md,
 # "Backups, restore and the health check"). restore-check.sh proves a dump can be restored.
@@ -62,6 +63,11 @@ if [ ! -d "$dir" ]; then
     made_dir=1
 fi
 dir=$(cd "$dir" && pwd -P)
+# shellcheck disable=SC2012 # the mode string of one directory, not a list of names
+mode=$(ls -ld "$dir" | cut -c1-10)
+case "$mode" in
+    d????w????* | d???????w?*) die "$dir can be written by its group or by everyone ($mode). Give a directory only this account can write to." ;;
+esac
 # Asked again of the real path, which a ".." after a directory that did not exist yet could hide.
 if inside_checkout "$dir"; then
     [ "$made_dir" -eq 0 ] || rmdir "$dir" 2>/dev/null || true
@@ -73,13 +79,14 @@ cd "$here"
     || die "the postgres container is not running (docker compose ps). Nothing was written."
 
 # What an earlier run left when it was killed: never a backup, and more than a day old.
-find "$dir" -maxdepth 1 -type f -name '.backup-*.partial' -mtime +0 -exec rm -f {} + 2>/dev/null || true
+find "$dir" -maxdepth 1 -type f -name '.backup-partial.*' -mtime +0 -exec rm -f {} + 2>/dev/null || true
 
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 name="backup-$stamp.dump"
 final="$dir/$name"
-partial="$dir/.backup-$stamp.$$.partial"
 [ ! -e "$final" ] || die "$final already exists. Nothing was written."
+# A name nobody can guess, made new and 0600 by mktemp, never an existing file or a link.
+partial=$(mktemp "$dir/.backup-partial.$stamp.XXXXXX") || die "could not make a file in $dir. Nothing was written."
 trap 'rm -f "$partial"' EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
