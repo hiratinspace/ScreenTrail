@@ -1,5 +1,10 @@
 # ScreenTrail: project standing
 
+**Behind main (noted 2026-11-29):** this snapshot stops at #371. Merged since and not described below:
+the premium design review tickets ST-125 to ST-144 (#379 to #400), the security fix run (#401), and four
+dependency updates (#402, #404, #408, #411). The ticket Status lines in the backlog are current; this page
+is due a full refresh.
+
 **Snapshot taken:** 2026-11-24, of `main` at `91758355` (#371). It covers every merge since the
 2026-11-17 snapshot (#338 to #371, the last of them on 2026-11-24): the rename to ScreenTrail, the
 public website, the last Outbox leftovers, and a run of capture and speech fixes from the demo laptop
