@@ -169,17 +169,22 @@ of them chooses a host, a place to copy backups to, or a way to send an alert: t
 ```
 
 `backup.sh` runs `pg_dump` inside the postgres container as the schema's owner and writes
-`backup-<UTC time>.dump`. The directory is made 0700 and the file 0600, so only the account that ran it
-can read them. The dump is written under another name and read back with `pg_restore --list` before it
-takes its place, so a dump that stopped half way is never left looking like a backup. It refuses a
-directory inside the checkout. `SCREENTRAIL_BACKUP_KEEP=14` keeps the newest fourteen and removes older
+`backup-<UTC time>.dump` (for example `backup-20261129T021500Z.dump`). A directory it makes is 0700,
+and the file is 0600, so only the account that ran it can read the dump; a directory that already
+exists is left as it is. The dump is written under another name and read back from end to end by
+`pg_restore` before it takes its place, so a dump that stopped half way is never left looking like a
+backup. It refuses a directory inside the checkout. `SCREENTRAIL_BACKUP_KEEP=14` keeps the newest fourteen and removes older
 ones after a good backup; without it nothing is ever removed, so set it once you have decided how long
 to keep them, or the disk fills.
 
 Run it as often as you can afford to lose. An example for the crontab of the account that runs Docker
-(`crontab -e`), every night at 02:15, keeping fourteen; the path is wherever the checkout is:
+(`crontab -e`), every night at 02:15, keeping fourteen; the path is wherever the checkout is. Cron
+runs with a short `PATH`: if `docker` is not in `/usr/bin` or `/bin` on the host (`command -v docker`
+says where), put a `PATH=` line naming its directory at the top of the crontab, or the scripts say
+"docker was not found".
 
 ```
+PATH=/usr/local/bin:/usr/bin:/bin
 15 2 * * * SCREENTRAIL_BACKUP_KEEP=14 /srv/screentrail/deploy/backup.sh >> $HOME/screentrail-backup.log 2>&1
 ```
 
@@ -199,7 +204,11 @@ A backup nobody has restored is a hope. `restore-check.sh` restores the newest d
 database, `screentail_restore_check`, beside the live one, and checks that `pg_restore` finished without
 an error, that every table the dump lists arrived, and that the record of applied migrations is there.
 It prints each table's row count beside the live database's count now (names and counts only, never a
-row), then removes the scratch database, whether the check passed or not. The live database is only
+row), then removes the scratch database, whether the check passed or not (if the script is killed
+outright, the next run removes what it left). When `pg_restore` fails it names the table it stopped
+at and nothing more, because `pg_restore`'s own message can quote a row; run `pg_restore` by hand to
+read it. A pass means the dump restores and holds its tables and its migration record: it does not
+know how many rows there should be, so read the counts. The live database is only
 read. The scratch copy is closed to every role but the schema's owner and is restored without the API
 role's grants. It needs as much free space on the data volume as the database itself. Exit status 0
 means the backup restored. With `--compare-live` it also fails when any count differs from the live
@@ -222,13 +231,19 @@ SCREENTRAIL_HEALTH_URL=https://admin.example.com/health ./health-check.sh
 the postgres, api and proxy containers are running and healthy, and, when
 `SCREENTRAIL_BACKUP_MAX_AGE_HOURS` is set, that a backup newer than that exists in
 `SCREENTRAIL_BACKUP_DIR`. Without `SCREENTRAIL_HEALTH_URL` it asks `https://<SCREENTRAIL_DOMAIN>/health`
-from `deploy/.env`. Exit status 0 is healthy, 1 is not, 2 means it could not check.
+from `deploy/.env`. It prints a line per check and a verdict on every run, so a log of it grows: send
+its output to a file you rotate, or to `/dev/null`. Exit status 0 is healthy, 1 is not, 2 means it
+could not check. A container that has just been restarted, as an update does, counts as healthy while
+Docker's first probe is still to come, provided the address already answers.
 
 It alerts by running a program you name in `SCREENTRAIL_ALERT_COMMAND`, with one argument, a one-line
 message such as `ScreenTrail on host1 is DOWN: the api container is not running`, and with
-`SCREENTRAIL_ALERT_STATUS` set to `down` or `ok`. It runs it once when something fails, again every
-`SCREENTRAIL_ALERT_REPEAT_MINUTES` (60) while it stays failed, and once when all is well again, so an
-outage is one message and not one every few minutes. The message names the check and the host and
+`SCREENTRAIL_ALERT_STATUS` set to `down` or `ok`. It runs it once when something fails, again when
+what is failing changes, again every `SCREENTRAIL_ALERT_REPEAT_MINUTES` (60) while nothing changes, and
+once when all is well again, so an outage is one message and not one every few minutes. A backup that
+is too old, with everything else well, is sent as "needs attention", not as "DOWN". One failed run is
+enough for a message: a ten-second blip that a run happens to meet is one "down" and one "ok". The
+program must exit non-zero when it could not send, so that the next run tries again. The message names the check and the host and
 nothing else (INV-10). No way of sending is chosen here. The program can be three lines; two examples,
 with placeholders:
 
@@ -241,7 +256,7 @@ printf '%s\n' "$1" | mail -s "$1" you@example.com
 ```sh
 #!/bin/sh
 # or to a chat or paging service that takes a web request; keep its address out of the checkout:
-curl --silent --max-time 10 --data-urlencode "message=$1" "$(cat /etc/screentrail-alert-url)" >/dev/null
+curl --silent --fail --max-time 10 --data-urlencode "message=$1" "$(cat /etc/screentrail-alert-url)" >/dev/null
 ```
 
 Every five minutes, with the backup's age checked against a nightly schedule:
@@ -254,7 +269,7 @@ Every five minutes, with the backup's age checked against a nightly schedule:
 `--remote`: that needs only `health-check.sh`, `sh` and `curl`, and checks the address alone.
 
 ```
-*/5 * * * * SCREENTRAIL_HEALTH_URL=https://admin.example.com/health SCREENTRAIL_ALERT_COMMAND=/usr/local/bin/screentrail-alert /opt/health-check.sh --remote
+*/5 * * * * SCREENTRAIL_HEALTH_URL=https://admin.example.com/health SCREENTRAIL_ALERT_COMMAND=/usr/local/bin/screentrail-alert /opt/health-check.sh --remote >/dev/null 2>&1
 ```
 
 ### Restoring for real
@@ -264,7 +279,7 @@ To put a dump back as the live database:
 ```bash
 docker compose stop api proxy
 docker compose exec -T postgres pg_restore -U screentail -d screentail --clean --if-exists \
-    < ~/screentrail-backups/backup-YYYY-MM-DD.dump
+    < ~/screentrail-backups/backup-YYYYMMDDTHHMMSSZ.dump
 docker compose run --rm migrate     # brings an older dump up to this build's schema, and takes the
                                     # API's role's writes on the migration record back
 docker compose up -d
