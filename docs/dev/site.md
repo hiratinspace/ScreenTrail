@@ -98,7 +98,8 @@ Do these once, in order. Nothing deploys until step 6.
 ## Dependencies
 
 Dependabot opens one grouped pull request a week for `site/`'s npm packages, which the Site job builds
-and tests, and one for `site/deploy/` (Wrangler alone, see above). It does not update GitHub Actions:
+and tests. Wrangler has a pull request of its own that moves it in `site/` and `site/deploy/` together,
+because the deploy job's copy must stay the same version (see above). It does not update GitHub Actions:
 those updates would edit the laptop runner's workflows. `.github/dependabot.yml` lists the other
 folders it watches.
 
