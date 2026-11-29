@@ -13,6 +13,11 @@
 #     an invite, which writes rows as the API's own database role, and its token works;
 #   - X-Forwarded-For is the proxy's and only the proxy's: a client cannot choose its rate-limit
 #     partition, and a second client is counted apart from the first;
+#   - the kit beside it: backup.sh writes a dump only its owner can read and keeps as many as asked;
+#     restore-check.sh restores the newest into a scratch database, compares it with the live one and
+#     removes it, and fails on a damaged dump without touching the live database; health-check.sh is
+#     quiet while all is well, alerts once when the API stops and once when it is back, and alerts
+#     when no backup is recent;
 #   - the API refuses to start with ASPNETCORE_FORWARDEDHEADERS_ENABLED on.
 #
 # CI runs it in the Backend job. It needs Docker with compose, python3, curl, and ports 80 and 443 free
@@ -342,6 +347,107 @@ other=$(docker run --rm --network "${project}_edge" --read-only --cap-drop ALL -
     || fail "the second client could not reach the proxy (curl exit $?)"
 [ "$other" = 200 ] || fail "a second client was answered $other: the API is not reading the listed proxy's X-Forwarded-For"
 pass "a second client is counted as its own address, apart from the first and from the gateway"
+
+# --- Backups, a restore that is checked, and the health check's alert --------------------------------
+
+# The three scripts as the owner's scheduler would run them: from deploy/, finding the stack through
+# Compose's own variables (on a host that is deploy/.env and the default project name).
+kit() {
+    COMPOSE_PROJECT_NAME="$project" COMPOSE_FILE="$here/compose.yaml" COMPOSE_ENV_FILES="$scratch/compose.env" "$@"
+}
+count_rows() { psql_as screentail "SELECT count(*) FROM $1"; }
+devices_before=$(count_rows devices)
+[ "$devices_before" = 1 ] || fail "expected the one device activated above, found '$devices_before'"
+
+kit "$here/backup.sh" "$scratch/backups" > "$scratch/backup.out" 2>&1 || fail "backup.sh failed: $(cat "$scratch/backup.out")"
+first_backup=$(ls "$scratch/backups"/backup-*.dump)
+[ -s "$first_backup" ] || fail "backup.sh wrote no dump"
+python3 -I - "$scratch/backups" "$first_backup" <<'EOF' || fail "a backup or its directory is readable by others"
+import os, stat, sys
+directory, dump = sys.argv[1], sys.argv[2]
+bad = []
+if stat.S_IMODE(os.stat(directory).st_mode) != 0o700: bad.append(f"{directory} is not 0700")
+if stat.S_IMODE(os.stat(dump).st_mode) != 0o600: bad.append(f"{dump} is not 0600")
+left = [n for n in os.listdir(directory) if not (n.startswith("backup-") and n.endswith(".dump"))]
+if left: bad.append(f"left beside the dump: {left}")
+print("\n".join(bad))
+sys.exit(1 if bad else 0)
+EOF
+if kit "$here/backup.sh" "$here/backups-in-the-checkout" > "$scratch/backup.out" 2>&1; then
+    rm -rf "$here/backups-in-the-checkout"
+    fail "backup.sh wrote a dump inside the checkout"
+fi
+[ ! -e "$here/backups-in-the-checkout" ] || fail "backup.sh made a directory inside the checkout before refusing"
+sleep 1
+SCREENTRAIL_BACKUP_KEEP=1 kit "$here/backup.sh" "$scratch/backups" > "$scratch/backup.out" 2>&1 \
+    || fail "the second backup failed: $(cat "$scratch/backup.out")"
+# shellcheck disable=SC2012 # the names are the script's own: backup-<UTC time>.dump
+[ "$(ls "$scratch/backups" | wc -l | tr -d ' ')" = 1 ] || fail "SCREENTRAIL_BACKUP_KEEP=1 left more than one dump"
+[ ! -e "$first_backup" ] || fail "SCREENTRAIL_BACKUP_KEEP=1 kept the older dump and removed the newer"
+pass "backup.sh writes a dump only its owner can read, never inside the checkout, and keeps as many as asked"
+
+kit "$here/restore-check.sh" --compare-live "$scratch/backups" > "$scratch/restore.out" 2>&1 \
+    || fail "restore-check.sh failed on a fresh backup: $(cat "$scratch/restore.out")"
+grep -Eq '^rows +devices +1( |$)' "$scratch/restore.out" \
+    || fail "restore-check.sh did not count the device in the restored copy: $(cat "$scratch/restore.out")"
+grep -q '^restore check passed' "$scratch/restore.out" || fail "restore-check.sh did not say it passed"
+scratch_dbs() { psql_as screentail "SELECT count(*) FROM pg_database WHERE datname LIKE '%restore_check%'"; }
+[ "$(scratch_dbs)" = 0 ] || fail "restore-check.sh left its scratch database behind"
+
+# A dump cut in half: refused, the scratch database removed, the live database as it was.
+mkdir "$scratch/damaged"
+newest_backup=$(ls "$scratch/backups"/backup-*.dump)
+backup_bytes=$(wc -c < "$newest_backup")
+head -c $(( backup_bytes / 2 )) "$newest_backup" > "$scratch/damaged/backup-damaged.dump"
+if kit "$here/restore-check.sh" "$scratch/damaged" > "$scratch/restore.out" 2>&1; then
+    fail "restore-check.sh passed a dump cut in half"
+fi
+[ "$(scratch_dbs)" = 0 ] || fail "restore-check.sh left its scratch database behind after a failed restore"
+[ "$(count_rows devices)" = "$devices_before" ] || fail "restore-check.sh changed the live database"
+if kit "$here/restore-check.sh" "$scratch/no-such-directory" > "$scratch/restore.out" 2>&1; then
+    fail "restore-check.sh passed with no backup to restore"
+fi
+pass "restore-check.sh restores the newest backup into a scratch database, matches it to the live one, removes it, and fails on a damaged or missing dump"
+
+# The health check, with a stand-in for the owner's alert command that records what it was told.
+cat > "$scratch/alert.sh" <<'EOF'
+#!/bin/sh
+printf '%s %s\n' "$SCREENTRAIL_ALERT_STATUS" "$1" >> "$(dirname "$0")/alerts.log"
+EOF
+chmod 0755 "$scratch/alert.sh"
+: > "$scratch/alerts.log"
+health_backups="$scratch/backups"
+health() {
+    SCREENTRAIL_HEALTH_URL="$origin/health" SCREENTRAIL_HEALTH_CACERT="$scratch/root.crt" \
+    SCREENTRAIL_HEALTH_STATE_DIR="$scratch/health-state" SCREENTRAIL_ALERT_COMMAND="$scratch/alert.sh" \
+    SCREENTRAIL_BACKUP_DIR="$health_backups" SCREENTRAIL_BACKUP_MAX_AGE_HOURS=1 \
+        kit "$here/health-check.sh" > "$scratch/health.out" 2>&1
+}
+alerts() { wc -l < "$scratch/alerts.log" | tr -d ' '; }
+health || fail "health-check.sh failed on a healthy stack: $(cat "$scratch/health.out")"
+[ "$(alerts)" = 0 ] || fail "health-check.sh alerted on a healthy stack: $(cat "$scratch/alerts.log")"
+
+compose stop api >/dev/null 2>&1
+if health; then fail "health-check.sh passed with the API stopped"; fi
+[ "$(alerts)" = 1 ] || fail "health-check.sh sent $(alerts) alerts when the API stopped, not one"
+grep -q '^down ' "$scratch/alerts.log" || fail "the alert did not say down: $(cat "$scratch/alerts.log")"
+if health; then fail "health-check.sh passed with the API still stopped"; fi
+[ "$(alerts)" = 1 ] || fail "health-check.sh alerted again a moment later, for the same outage"
+compose up --detach --wait --wait-timeout 180 >/dev/null 2>&1
+for _ in $(seq 1 30); do
+    fetch --output /dev/null "$origin/health" 2>/dev/null && break
+    sleep 1
+done
+health || fail "health-check.sh failed after the API came back: $(cat "$scratch/health.out")"
+[ "$(alerts)" = 2 ] || fail "health-check.sh did not say the API was back"
+tail -n 1 "$scratch/alerts.log" | grep -q '^ok ' || fail "the second alert did not say ok: $(cat "$scratch/alerts.log")"
+
+mkdir "$scratch/no-backups"
+health_backups="$scratch/no-backups"
+if health; then fail "health-check.sh passed with no backup at all"; fi
+[ "$(alerts)" = 3 ] || fail "health-check.sh did not alert for a missing backup"
+tail -n 1 "$scratch/alerts.log" | grep -qi 'backup' || fail "the alert did not name the backup: $(cat "$scratch/alerts.log")"
+pass "health-check.sh is quiet while healthy, alerts once when the API stops and once when it is back, and alerts when no backup is recent"
 
 # --- The switch ADR-0009 says to leave unset -------------------------------------------------------
 
