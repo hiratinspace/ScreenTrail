@@ -18,6 +18,12 @@ public sealed class CardCueTests
     [InlineData("Card number: 4451-3588-9407-8463")]
     [InlineData("visa 4451.3588.9407.8463")]
     [InlineData("card no. 4451 3588 9407 8463")]
+    [InlineData("card 4451 3588 7686 476%")] // the last character misread as a sign
+    [InlineData("card 4451 3588 7686 476| next")]
+    [InlineData("card_number: 4451 3588 7686 8463")]
+    [InlineData("card-number: 4451 3588 7686 8463")]
+    [InlineData("cc_num=4451 3588 7686 8463")]
+    [InlineData("credit card 4451 3588 7686 8463")]
     public void AMisreadCardAfterACueIsMasked(string text)
     {
         var scrubbed = Engine.ScrubText(text).Text;
@@ -33,6 +39,9 @@ public sealed class CardCueTests
     [InlineData("card 47ab cdef 7686 4768")] // too few digits
     [InlineData("card 4451 3588 9407")] // three groups
     [InlineData("the card reader in room 12 is broken")]
+    [InlineData("Credit 1250 3400 2200 1800")] // a ledger's column heading and its row
+    [InlineData("Debit 2021 2022 2023 2024")]
+    [InlineData("card 4451 3588 9407 84631")] // a longer run is not four groups of four
     public void WithoutACueOrEnoughDigitsNothingIsMasked(string text) =>
         Assert.Equal(text, Engine.ScrubText(text).Text);
 
