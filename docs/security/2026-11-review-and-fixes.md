@@ -29,12 +29,11 @@ picture itself for text no word box covers and masks it as blocks, and a frame w
 checked is deleted and counted. The store has no method left that writes a frame without its redaction
 (INV-1).
 
-**Privacy settings cannot be loosened quietly.** A save that turns a redaction rule on or off, takes
+**A save that loosens a privacy setting is confirmed.** A save that turns a redaction rule on or off, takes
 away a custom pattern, an excluded app or local-only, or turns on "all windows" needs a one-use
 confirmation that the capture service issued to that same connection in the last 30 seconds. In an
 installed build the four built-in rules (social security numbers, cards, API keys, passwords) stay on,
-and Settings shows them on and read-only. Each change to a privacy or capture-scope setting, and each
-tenant policy that takes effect, is written to the audit log by the setting's name, never its value.
+and Settings shows them on and read-only. Each change to a privacy or capture-scope setting saved in Settings, and each tenant policy that takes effect, is written to the audit log by the setting's name, never its value.
 
 **The recording indicator's report is checked.** The UI tells the service that the recording pill is on
 screen. The service now believes that report only where the process it verified has a visible window
@@ -47,8 +46,7 @@ after a restart is answered with a reason and not cut short. A PC that is alread
 second activation without asking the backend. A capture service whose store will not open keeps
 running, captures nothing, and offers only a retry and "Delete everything" with its typed confirmation.
 
-**Credentials and keys.** No route returns any part of a stored credential, and nothing of one is kept
-outside the vault's envelope. The backend checks the vault's keys and the token signing key when it
+**Credentials and keys.** No route returns any part of a stored credential. The backend checks the vault's keys and the token signing key when it
 starts and refuses one that is not random data of the right length, naming the setting and never the
 key. The token signing key can be rotated with the previous key still accepted, so nobody is signed
 out (`key-rotation.md`), and the lifetime of a device's access token is held between 15 minutes and 24
@@ -62,8 +60,7 @@ a Hudu article is kept only when it points at the connected Hudu site.
 
 **Drafts are checked harder before a person relies on them.** A draft is handed back without format or
 bidirectional characters, and a rejected draft's reasons go back to the model as data, never as
-instructions. In Review, every sentence that tells the reader to do something or holds an address, a
-number to call or a command is marked "needs a look", and a Discussion note, which the customer reads,
+instructions. In Review, a sentence that reads as an instruction to the reader, or holds an address, a number to call or a command, is marked "needs a look", and a Discussion note, which the customer reads,
 waits for the technician's tick.
 
 **Less is left behind on the machine.** A "Draft ready" toast is taken away once its session is no
@@ -105,11 +102,10 @@ deploy tooling, the web admin, the shared schema, the client and backend package
 does not update the workflows. `scripts/ci/check_dependabot.py` holds the list. The first updates were
 merged on 2026-11-29 (#402, #404, #408, #411).
 
-**The website.** The site's deploy is two jobs: one installs, tests and builds with no secret, and the
+**The website** (built, not yet published). The site's deploy is two jobs: one installs, tests and builds with no secret, and the
 other, the only one that holds the deploy token, installs the deploy tool with install scripts off and
 runs nothing else (`scripts/ci/check_site_deploy.py`). The pilot form is rate-limited per visitor, with
-an IPv6 visitor counted by network block, and has a ceiling for all visitors together. Every page is
-sent with a two-year `Strict-Transport-Security` header that covers subdomains.
+an IPv6 visitor counted by network block, and has a ceiling for all visitors together. Every page is set to be sent with a two-year `Strict-Transport-Security` header that covers subdomains.
 
 ## Where the detail is
 
