@@ -16,7 +16,7 @@
          pool could lend one native handle to two open connections at once (dotnet/efcore#39008, fixed in
          10.0.13): CostCapTests' fifty requests at once failed CI with "unable to delete/modify collation
          sequence due to active statements" (2026-11-05). Test-only; production runs on Npgsql. -->
-    <PackageVersion Include="Microsoft.Data.Sqlite.Core" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Data.Sqlite.Core" Version="11.0.0" />
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.15" />
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />
     <!-- ST-063. The official Anthropic SDK, for drafting on Claude when Summarization:Provider is claude. -->
