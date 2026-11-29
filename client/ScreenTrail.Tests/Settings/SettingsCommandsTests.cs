@@ -314,7 +314,8 @@ public sealed class SettingsCommandsTests : IDisposable
         var before = new ClientSettings { CustomPatterns = ["ACME-[0-9]{6}"] };
         Save(before);
         var applied = new List<ClientSettings>();
-        var commands = Commands(TenantPolicy.Default, applied.Add, audit: new FailingAudit());
+        var told = 0;
+        var commands = Commands(TenantPolicy.Default, applied.Add, audit: new FailingAudit(), unrecorded: () => told++);
         var window = Guid.NewGuid();
         var token = commands.Confirm(new RequestConfirmationCommand { RequestId = 1, Action = SettingsCommands.ConfirmAction }, window)!.Token;
 
@@ -322,7 +323,9 @@ public sealed class SettingsCommandsTests : IDisposable
 
         Assert.False(result!.Ok);
         Assert.Equal("This change to what is masked could not be recorded in the audit log, so nothing was saved. Save again from Settings.", result.Error);
+        Assert.Equal(SettingsCommands.UnrecordedLine, result.Error);
         Assert.Empty(applied);
+        Assert.Equal(0, told); // the technician is told; nothing is owed to the next start
         var store = new ClientSettingsStore(Path.Combine(_dir, "settings.json"));
         Assert.True(store.Load().Passwords);
         Assert.True(store.LoadApplied()!.Passwords);
@@ -337,12 +340,14 @@ public sealed class SettingsCommandsTests : IDisposable
         Save(new ClientSettings());
         var applied = new List<ClientSettings>();
         var audit = new FailingAudit();
-        var commands = Commands(TenantPolicy.Default, applied.Add, audit: audit);
+        var told = 0;
+        var commands = Commands(TenantPolicy.Default, applied.Add, audit: audit, unrecorded: () => told++);
 
         var result = await commands.HandleAsync(new SetSettingsCommand { RequestId = 2, Settings = new ClientSettings { Telemetry = true } }, TestContext.Current.CancellationToken);
 
         Assert.True(result!.Ok, result.Error);
         Assert.True(Assert.Single(applied).Telemetry);
+        Assert.Equal(1, told); // the Application log, in the service
         var store = new ClientSettingsStore(Path.Combine(_dir, "settings.json"));
         Assert.True(store.Load().Telemetry);
         Assert.False(store.LoadApplied()!.Telemetry);
@@ -396,13 +401,15 @@ public sealed class SettingsCommandsTests : IDisposable
         var settingsPath = Path.Combine(_dir, "settings.json");
         var applied = new List<ClientSettings>();
         var audit = new FailingAudit { Failing = () => Directory.CreateDirectory(settingsPath + ".tmp") };
-        var commands = Commands(TenantPolicy.Default, applied.Add, audit: audit);
+        var told = 0;
+        var commands = Commands(TenantPolicy.Default, applied.Add, audit: audit, unrecorded: () => told++);
         var window = Guid.NewGuid();
         var token = commands.Confirm(new RequestConfirmationCommand { RequestId = 1, Action = SettingsCommands.ConfirmAction }, window)!.Token;
 
         var result = await commands.HandleAsync(new SetSettingsCommand { RequestId = 2, Settings = new ClientSettings { Passwords = false }, Confirmation = token }, window, TestContext.Current.CancellationToken);
 
         Assert.True(result!.Ok, result.Error);
+        Assert.Equal(1, told);
         var store = new ClientSettingsStore(settingsPath);
         Assert.False(store.Load().Passwords);
         Assert.False(applied[^1].Passwords);
@@ -416,9 +423,11 @@ public sealed class SettingsCommandsTests : IDisposable
     public void TheServiceWritesASaveItCouldNotRecordToTheApplicationLog()
     {
         // An installed build's standard error goes nowhere (ServiceStart.cs), so the log line alone reaches
-        // nobody. Both saves hand the service's Application log writer in, as the pipe's held name does.
+        // nobody. The save hands the service's Application log writer in, as the pipe's held name does.
         var host = File.ReadAllText(Repo.File("client", "ScreenTrail.Service", "Host", "CaptureHost.cs"));
-        Assert.Equal(2, host.Split("unrecorded: () => _ = Platform.Lifecycle.RefusalEventLog.WriteSettingsUnrecorded()").Length - 1);
+        var settings = host.IndexOf("new SettingsCommands(", StringComparison.Ordinal);
+        var wired = host.IndexOf("unrecorded: () => _ = Platform.Lifecycle.RefusalEventLog.WriteSettingsUnrecorded()", settings, StringComparison.Ordinal);
+        Assert.True(settings >= 0 && wired > settings && wired < host.IndexOf("new CaptureSettingsCommands(", settings, StringComparison.Ordinal), "the privacy save does not write to the Application log");
         var log = File.ReadAllText(Repo.File("client", "ScreenTrail.Platform", "Lifecycle", "RefusalEventLog.cs"));
         Assert.Contains("public static bool WriteSettingsUnrecorded() => Write(SettingsUnrecorded, SettingsUnrecordedEventId);", log, StringComparison.Ordinal);
     }
@@ -448,12 +457,13 @@ public sealed class SettingsCommandsTests : IDisposable
         Assert.Equal("The audit log could not be exported.", (await commands.HandleAsync(new ExportAuditCommand { RequestId = 6 }))!.Error);
     }
 
-    private SettingsCommands Commands(TenantPolicy policy, Action<ClientSettings>? apply = null, AuditExportResult? export = null, IAuditLog? audit = null) => new(
+    private SettingsCommands Commands(TenantPolicy policy, Action<ClientSettings>? apply = null, AuditExportResult? export = null, IAuditLog? audit = null, Action? unrecorded = null) => new(
         new ClientSettingsStore(Path.Combine(_dir, "settings.json")),
         () => policy,
         apply ?? (_ => { }),
         _ => Task.FromResult(export ?? new AuditExportResult("/data/exports/audit.json", 0, new AuditVerification(true, 0, 0, null), null)),
-        audit);
+        audit,
+        unrecorded: unrecorded);
 
     /// <summary>
     /// An audit log whose store refuses the rows <see cref="Refuses"/> names by their number, counted from 1,

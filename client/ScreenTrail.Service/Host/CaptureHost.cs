@@ -501,7 +501,9 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
                 new Core.Audit.AuditExporter(store.ReadAuditAsync, Path.Combine(paths.DataDirectory, Core.Audit.AuditExporter.DirectoryName)).ExportAsync,
                 audit: store,
                 builtInRulesLocked: installed,
-                log: logger),
+                log: logger,
+                // F-04: a save kept without its audit rows is said where an installed build keeps it.
+                unrecorded: () => _ = Platform.Lifecycle.RefusalEventLog.WriteSettingsUnrecorded()),
             new CaptureSettingsCommands(
                 captureStore,
                 () => [.. registry.Tools.Select(t => new ToolRow(t.Id, t.DisplayName)), .. registry.BrowserPatterns.Select(b => new ToolRow(b.Id, b.DisplayName))],

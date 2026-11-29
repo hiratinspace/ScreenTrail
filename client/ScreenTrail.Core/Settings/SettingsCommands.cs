@@ -31,7 +31,13 @@ namespace ScreenTrail.Core.Settings;
 /// An installed build (DEC-06): until the tenant's policy carries a floor that only a tenant admin can
 /// lower, the four built-in rules stay on, and a save that switches one off is refused.
 /// </param>
-/// <param name="log">Told, by the fault's type alone, of a saved change whose audit row could not be written.</param>
+/// <param name="log">Told, by the fault's type alone, of a save whose audit row could not be written.</param>
+/// <param name="unrecorded">
+/// Told when a change was saved and is in force but its audit rows could not be written, so the next start
+/// writes them (F-04). The service writes a fixed line to the Windows Application log, because an installed
+/// build's standard error goes nowhere (ADR-0007).
+/// </param>
+#pragma warning disable CA1001 // The semaphore never hands out its wait handle, so there is nothing for a Dispose to release.
 public sealed class SettingsCommands(
     ClientSettingsStore store,
     Func<TenantPolicy> policy,
@@ -39,13 +45,18 @@ public sealed class SettingsCommands(
     Func<CancellationToken, Task<AuditExportResult>> exportAudit,
     IAuditLog? audit = null,
     bool builtInRulesLocked = false,
-    ILogger? log = null)
+    ILogger? log = null,
+    Action? unrecorded = null)
+#pragma warning restore CA1001
 {
     /// <summary>The <c>request_confirmation</c> action whose token a privacy save carries (contract v17).</summary>
     public const string ConfirmAction = "change_settings";
 
     /// <summary>What a save that needed a token and had none, or a spent one, is told.</summary>
     public const string UnconfirmedLine = "This change to what is masked was not confirmed, so nothing was saved. Save again from Settings.";
+
+    /// <summary>What a save that needed a token is told when its audit row could not be written and the file was put back (F-04).</summary>
+    public const string UnrecordedLine = "This change to what is masked could not be recorded in the audit log, so nothing was saved. Save again from Settings.";
 
     private readonly ClientSettingsStore _store = store ?? throw new ArgumentNullException(nameof(store));
     private readonly Func<TenantPolicy> _policy = policy ?? throw new ArgumentNullException(nameof(policy));
@@ -55,9 +66,10 @@ public sealed class SettingsCommands(
     private readonly ConcurrentDictionary<int, string> _refusals = new();
     private readonly Confirmations _confirmations = new();
 
-    // A save writes the file and then applies, and the service keeps what was applied in memory. Two
-    // connections saving at once must not finish with the file saying one thing and the guard the other.
-    private readonly Lock _saving = new();
+    // A save writes the file, its audit rows and then applies, and the service keeps what was applied in
+    // memory. Two connections saving at once must not finish with the file saying one thing and the guard
+    // the other, nor one put a file back over the other's save. A semaphore, since the rows are awaited.
+    private readonly SemaphoreSlim _saving = new(1, 1);
 
     public async Task<IpcEvent?> ReplyToAsync(IpcCommand command, CancellationToken ct = default)
     {
@@ -150,50 +162,64 @@ public sealed class SettingsCommands(
                         return new CommandResult { RequestId = command.RequestId, Ok = false, Error = ClientSettingsRules.BuiltInRulesLockedLine };
                     }
 
-                    IReadOnlyList<(SettingChange Change, long? Count)> changed;
-                    lock (_saving)
+                    await _saving.WaitAsync(ct).ConfigureAwait(false);
+                    try
                     {
                         var before = _store.Load();
 
                         // A presented token is spent whether or not it was needed: single use.
                         var confirmed = _confirmations.Spend(set.Confirmation, DestructiveAction.ChangeSettings, caller);
-                        if (ClientSettingsRules.NeedsConfirmation(before, settings) && !confirmed)
+                        var lowers = ClientSettingsRules.NeedsConfirmation(before, settings);
+                        if (lowers && !confirmed)
                         {
                             return new CommandResult { RequestId = command.RequestId, Ok = false, Error = UnconfirmedLine };
                         }
 
-                        if (!_store.Save(settings))
+                        // The rows are worked out from the copy beside the file, which stays behind the file
+                        // while a change's rows are owed (F-04): from the file, a second save would hide the
+                        // first one's change.
+                        var existed = File.Exists(_store.Path);
+                        var recorded = _store.LoadApplied() ?? before;
+                        if (!_store.SaveFile(settings))
                         {
                             return new CommandResult { RequestId = command.RequestId, Ok = false, Error = "The settings could not be written to disk." };
                         }
 
+                        // Before the change is applied, so a change that lowers protection and cannot be
+                        // recorded is put back without having been in force. Every row is still a change
+                        // that is on disk and in force once the save is answered (ST-045).
+                        var fault = await SettingsRows.RecordAsync(_audit, SettingChanges.Between(recorded, settings), stopAtFirstFault: lowers, ct).ConfigureAwait(false);
+                        if (fault is null)
+                        {
+                            _apply(settings);
+                            _ = _store.RecordApplied(settings);
+                            return new CommandResult { RequestId = command.RequestId, Ok = true };
+                        }
+
+                        // The type, never the message: a store's words may quote what it held (INV-10).
+                        if (lowers && _store.PutBack(existed ? before : null))
+                        {
+                            Told(log, fault, SettingsRows.PutBack);
+                            return new CommandResult { RequestId = command.RequestId, Ok = false, Error = UnrecordedLine };
+                        }
+
+                        // Kept: any other change, or one whose file could not be put back, which is then on
+                        // disk and so is what is in force. The copy stays behind the file, so the next start
+                        // writes the rows; with no copy yet, it is the document the rows were worked out from.
                         _apply(settings);
-                        changed = SettingChanges.Between(before, settings);
-                    }
+                        if (_store.LoadApplied() is null)
+                        {
+                            _ = _store.RecordApplied(recorded);
+                        }
 
-                    // After the save took, so every row is a change that is in force (ST-045). A row that
-                    // cannot be written does not turn a saved change into a failure: the settings are on
-                    // disk and applied, as a publish's bookkeeping keeps its result (F-04).
-                    if (_audit is not null)
+                        Told(log, fault, SettingsRows.Kept);
+                        unrecorded?.Invoke();
+                        return new CommandResult { RequestId = command.RequestId, Ok = true };
+                    }
+                    finally
                     {
-                        try
-                        {
-                            foreach (var (change, count) in changed)
-                            {
-                                await _audit.RecordAsync(AuditTypes.SettingsChanged, null, count, AuditDetail.Of(change), ct).ConfigureAwait(false);
-                            }
-                        }
-                        catch (Exception error) when (error is not OperationCanceledException)
-                        {
-                            // The type, never the message: a store's words may quote what it held (INV-10).
-                            if (log is not null)
-                            {
-                                AuditFailed(log, error.GetType().Name, null);
-                            }
-                        }
+                        _ = _saving.Release();
                     }
-
-                    return new CommandResult { RequestId = command.RequestId, Ok = true };
                 }
 
             case GetSettingsCommand:
@@ -212,8 +238,61 @@ public sealed class SettingsCommands(
         }
     }
 
-    private static readonly Action<ILogger, string, Exception?> AuditFailed = LoggerMessage.Define<string>(
+    private static void Told(ILogger? log, string fault, string outcome)
+    {
+        if (log is not null)
+        {
+            AuditFailed(log, fault, outcome, null);
+        }
+    }
+
+    private static readonly Action<ILogger, string, string, Exception?> AuditFailed = LoggerMessage.Define<string, string>(
         LogLevel.Warning,
         new EventId(1, nameof(AuditFailed)),
-        "A settings save took, but its audit row failed with {Fault}; the save was answered as done");
+        "A settings save's audit row failed with {Fault}; {Outcome}");
+}
+
+/// <summary>The <c>settings_changed</c> rows of a save over the pipe (ST-045, F-04), shared by both settings saves.</summary>
+public static class SettingsRows
+{
+    /// <summary>What the log says of a save whose row failed and whose file was put back.</summary>
+    public const string PutBack = "the file was put back and the save answered as not saved";
+
+    /// <summary>What the log says of a save whose row failed and that was kept.</summary>
+    public const string Kept = "the save was kept and the next start records it";
+
+    /// <summary>
+    /// One row per change, the setting's fixed label and never its value (INV-10). Each row is tried on its
+    /// own, so one fault does not skip the rest, unless <paramref name="stopAtFirstFault"/>: a save that is
+    /// put back when a row fails gains nothing from rows for a change no longer in force. A cancellation is
+    /// a row not written, so the save still ends as one of its two outcomes.
+    /// </summary>
+    /// <returns>The type of the first fault, never its message; null when every row was written or there is no log.</returns>
+    public static async Task<string?> RecordAsync(IAuditLog? audit, IReadOnlyList<(SettingChange Change, long? Count)> changes, bool stopAtFirstFault, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(changes);
+        if (audit is null)
+        {
+            return null;
+        }
+
+        string? fault = null;
+        foreach (var (change, count) in changes)
+        {
+            try
+            {
+                await audit.RecordAsync(AuditTypes.SettingsChanged, null, count, AuditDetail.Of(change), ct).ConfigureAwait(false);
+            }
+            catch (Exception error)
+            {
+                fault ??= error.GetType().Name;
+                if (stopAtFirstFault)
+                {
+                    break;
+                }
+            }
+        }
+
+        return fault;
+    }
 }
