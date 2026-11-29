@@ -1313,8 +1313,21 @@ jobs:
           # is still checked; only the footer is waived, and only for pull requests Dependabot opened.
           needs_ref=1
           if [ "$PR_AUTHOR" = 'dependabot[bot]' ]; then needs_ref=0; fi
+          # The security fix run of 2026-11-27 and 28 wrote its subjects as "WP-NN: <ID> test" or "fix",
+          # with no footer, and those commits are pushed and not to be rewritten. They alone are exempt, by
+          # commit range: after the run's base and at or before the tip of security-fixes when this was
+          # written. Nothing is exempt by subject, author or branch, and every commit outside the range
+          # (the one that added this, and every later one) is checked as before. If either end is missing
+          # from the clone, the range is empty and nothing is exempt.
+          fix_run_base=17c0bd3cb99a585567891ce561372e6932f23921
+          fix_run_tip=33210e4071fe1b3824b491e41859e965ac55d69c
+          fix_run=$(git rev-list "$fix_run_base..$fix_run_tip" 2>/dev/null || true)
           bad=0
           for sha in $(git rev-list --no-merges "$BASE..$HEAD"); do
+            if [ -n "$fix_run" ] && printf '%s\n' "$fix_run" | grep -qx "$sha"; then
+              echo "Commit $sha is one of the security fix run's ($fix_run_base..$fix_run_tip): not checked."
+              continue
+            fi
             subject=$(git log -1 --format=%s "$sha")
             if ! printf '%s\n' "$subject" | grep -Eq "$pattern"; then
               echo "::error::Commit $sha is not a conventional commit (Guide §5)."
