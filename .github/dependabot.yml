@@ -8,8 +8,13 @@
 # holds this list.
 version: 2
 updates:
+  # The site and its deploy tooling are one entry, because the deploy job's wrangler must be the same
+  # version as the site's (scripts/ci/check_site_deploy.py, G-04). As two entries, each wrangler update
+  # moved one folder only and failed that check every time (#406, #407). The wrangler group moves it in
+  # both folders in one pull request; the rest of the site stays one group, as before. site/deploy holds
+  # wrangler alone, so the ignore rules below change nothing there.
   - package-ecosystem: npm
-    directory: /site
+    directories: ['/site', '/site/deploy']
     schedule:
       interval: weekly
       day: monday
@@ -24,20 +29,11 @@ updates:
       - dependency-name: 'typescript'
         update-types: ['version-update:semver-major']
     groups:
+      wrangler:
+        patterns: ['wrangler']
+        group-by: dependency-name
       site:
         patterns: ['*']
-    commit-message:
-      prefix: 'chore(site)'
-
-  - package-ecosystem: npm
-    directory: /site/deploy
-    schedule:
-      interval: weekly
-      day: monday
-    open-pull-requests-limit: 3
-    groups:
-      site-deploy:
-        update-types: ['minor', 'patch']
     commit-message:
       prefix: 'chore(site)'
 
