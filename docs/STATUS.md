@@ -253,8 +253,9 @@ stays private. In short:
 
 The owner's part of it is in §5.
 
-**A second internal review, in late November, was fixed in #401** (merged 2026-11-29; 223 commits).
-What it hardened, in short:
+**A second internal review, in late November, was fixed in #401** (merged 2026-11-29; 223 commits). The
+public summary, area by area, is **`docs/security/2026-11-review-and-fixes.md`**; the review itself
+stays private. What it hardened, in short:
 
 - **Masking:** more kinds of secret are recognised (ITINs, BitLocker recovery keys, an authenticator's
   setup key and `otpauth://` secret, passwords inside web addresses and on command lines, Wi-Fi keys, a
@@ -831,7 +832,7 @@ technicians, a pilot MSP and a security lead.
 | See which secrets the backend has, without retyping them | `dotnet user-secrets list --project backend/src/ScreenTrail.Api` (prints values: mind the shoulder) |
 | Render the component gallery | on Windows: `dotnet run --project client/ScreenTrail.UI -- --gallery` |
 | Render the note pane or the HUD | on Windows: `dotnet run --project client/ScreenTrail.UI -- --note --screenshot <dir>` or `-- --hud --screenshot <dir>` |
-| Read the security run's public summary | `docs/security/2026-11-hardening.md` |
+| Read the security runs' public summaries | `docs/security/2026-11-hardening.md` (2026-11-16) and `docs/security/2026-11-review-and-fixes.md` (#401) |
 | Read the closed weakness review | `docs/review/weaknesses.md`; the status block at the top says what is left |
 | See the market and the idea list | `docs/product/2026-09-15-market-scan-and-ideas.md`: §2.4 for the wedge, §4 for ideas |
 | Look at a fixture session | `research/fixtures/handcrafted/<name>/session.json` and its `frames/` |

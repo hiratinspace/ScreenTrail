@@ -23,6 +23,7 @@ to trust it and where to change it.
 | `security/threat-model.md`, `data-flow.md`, `questionnaire.md` | The privacy pack (ST-114). Brought into line with the code on 2026-09-28 and corrected again with the late-November security fixes (#401). Items marked ⚠ are not yet built or not yet switched on; the pack has not had a security-lead review and says so |
 | `security/redteam-01.md` | ST-115's first red-team round on the redaction pipeline at the text level (2026-09-25): every input and finding, each one a test |
 | `security/2026-11-hardening.md` | The public summary of the 2026-11-15 security review and its fixes (#321 to #327, #330 to #333): what is true now, area by area. The review itself stays private |
+| `security/2026-11-review-and-fixes.md` | The public summary of the second internal review, of late November 2026, and its fixes (#401): what was hardened, area by area. The review itself stays private |
 | `security/key-rotation.md` | Rotating the credential vault's master key (ST-009), step by step, the vault upgrade on first deploy, and rotating the token signing key with nobody signed out |
 | `integrations/connectwise.md`, `integrations/hudu.md` | How ScreenTrail talks to ConnectWise and Hudu, what a tenant supplies, and the real checks still owed before a pilot |
 | `legal/consent-guidance.md` | Technician scripts and the consent-law summary. Not reviewed by a lawyer |
