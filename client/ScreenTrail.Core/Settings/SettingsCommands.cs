@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Microsoft.Extensions.Logging;
 using ScreenTrail.Core.Audit;
 using ScreenTrail.Core.Ipc;
 using ScreenTrail.Core.Net;
@@ -30,13 +31,15 @@ namespace ScreenTrail.Core.Settings;
 /// An installed build (DEC-06): until the tenant's policy carries a floor that only a tenant admin can
 /// lower, the four built-in rules stay on, and a save that switches one off is refused.
 /// </param>
+/// <param name="log">Told, by the fault's type alone, of a saved change whose audit row could not be written.</param>
 public sealed class SettingsCommands(
     ClientSettingsStore store,
     Func<TenantPolicy> policy,
     Action<ClientSettings> apply,
     Func<CancellationToken, Task<AuditExportResult>> exportAudit,
     IAuditLog? audit = null,
-    bool builtInRulesLocked = false)
+    bool builtInRulesLocked = false,
+    ILogger? log = null)
 {
     /// <summary>The <c>request_confirmation</c> action whose token a privacy save carries (contract v17).</summary>
     public const string ConfirmAction = "change_settings";
@@ -168,12 +171,25 @@ public sealed class SettingsCommands(
                         changed = SettingChanges.Between(before, settings);
                     }
 
-                    // After the save took, so every row is a change that is in force (ST-045).
+                    // After the save took, so every row is a change that is in force (ST-045). A row that
+                    // cannot be written does not turn a saved change into a failure: the settings are on
+                    // disk and applied, as a publish's bookkeeping keeps its result (F-04).
                     if (_audit is not null)
                     {
-                        foreach (var (change, count) in changed)
+                        try
                         {
-                            await _audit.RecordAsync(AuditTypes.SettingsChanged, null, count, AuditDetail.Of(change), ct).ConfigureAwait(false);
+                            foreach (var (change, count) in changed)
+                            {
+                                await _audit.RecordAsync(AuditTypes.SettingsChanged, null, count, AuditDetail.Of(change), ct).ConfigureAwait(false);
+                            }
+                        }
+                        catch (Exception error) when (error is not OperationCanceledException)
+                        {
+                            // The type, never the message: a store's words may quote what it held (INV-10).
+                            if (log is not null)
+                            {
+                                AuditFailed(log, error.GetType().Name, null);
+                            }
                         }
                     }
 
@@ -195,4 +211,9 @@ public sealed class SettingsCommands(
                 return null;
         }
     }
+
+    private static readonly Action<ILogger, string, Exception?> AuditFailed = LoggerMessage.Define<string>(
+        LogLevel.Warning,
+        new EventId(1, nameof(AuditFailed)),
+        "A settings save took, but its audit row failed with {Fault}; the save was answered as done");
 }
