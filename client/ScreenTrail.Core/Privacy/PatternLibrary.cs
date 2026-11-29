@@ -1029,11 +1029,14 @@ internal static partial class PatternLibrary
     [GeneratedRegex(@"\b(?:\d{13,19}|(?<g>\d{3,6})(?:[ .-](?<g>\d{3,6})){2,})\b", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, BuiltInTimeoutMs)]
     private static partial Regex CardCandidate();
 
-    // Four groups of four after a card cue ("card", "visa", "Card number:", "paid by card"), each
-    // character a digit or one the OCR engine reads a digit as; LooksLikeMisreadCard asks how many are
-    // digits. The cue is a whole word, so "scorecard 2024 ..." and "access 1234 ..." are left alone.
+    // Four groups of four after a card cue ("card", "visa", "Card number:", "card_number:", "cc_num=",
+    // "paid by card"), each character a digit or one the OCR engine reads a digit as;
+    // LooksLikeMisreadCard asks how many are digits. The cue starts a word, so "scorecard 2024 ..." and
+    // "access 1234 ..." are left alone. "credit" and "debit" alone are not cues: they head the columns
+    // of every ledger, and "credit card" is caught by "card". The end is "no further such character"
+    // and not a word boundary, which a last character read as "%" or "|" would never meet.
     [GeneratedRegex(
-        @"(?<=\b(?i:card|visa|mastercard|amex|cc|debit|credit)(?:\s?(?i:no|number|#))?\.?\s{0,3}[:=#]?\s{0,3})[0-9A-Za-z%|]{4}(?:[ .-][0-9A-Za-z%|]{4}){3}\b",
+        @"(?<=(?<![0-9A-Za-z])(?i:card|visa|mastercard|amex|cc)(?:[\s_-]?(?i:no|num|number|#))?\.?\s{0,3}[:=#]?\s{0,3})[0-9A-Za-z%|]{4}(?:[ .-][0-9A-Za-z%|]{4}){3}(?![0-9A-Za-z%|])",
         RegexOptions.CultureInvariant,
         BuiltInTimeoutMs)]
     private static partial Regex CuedCard();

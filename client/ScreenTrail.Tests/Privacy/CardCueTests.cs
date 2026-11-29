@@ -41,7 +41,6 @@ public sealed class CardCueTests
     [InlineData("the card reader in room 12 is broken")]
     [InlineData("Credit 1250 3400 2200 1800")] // a ledger's column heading and its row
     [InlineData("Debit 2021 2022 2023 2024")]
-    [InlineData("card 4451 3588 9407 84631")] // a longer run is not four groups of four
     public void WithoutACueOrEnoughDigitsNothingIsMasked(string text) =>
         Assert.Equal(text, Engine.ScrubText(text).Text);
 

@@ -217,8 +217,9 @@ however well the rest was read:
   taken: it masked every GUID on the device tables, 12.9% of the page against 4.8% (44.3% of the ink
   against 15.4%), and the commit hashes on code pages, 3.0% against 2.6%. Such a value is masked when
   it follows a key cue ("api_key", "secret", "token") or a password cue.
-- A card number after a card cue ("card", "visa", "mastercard", "amex", "cc", "debit", "credit", with
-  "no", "number" or "#" after it) read with a character wrong (2026-11-24): four groups of four, each
+- A card number after a card cue ("card", "visa", "mastercard", "amex", "cc", with "no", "num",
+  "number" or "#" after it, joined by a space, "_" or "-") read with a character wrong (2026-11-24;
+  "credit" and "debit" alone are not cues, being the column headings of a ledger): four groups of four, each
   character a digit or one the engine reads a digit as, at least 14 of the 16 digits and two in every
   group, masked without the checksum. Through the viewer the engine read "4746 0407 ..." as "47a6
   0407 ...", "4746 e407 ..." and, a digit for a digit, "... 9407 0463" as "... 9407 8463", and the card
