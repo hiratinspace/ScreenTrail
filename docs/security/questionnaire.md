@@ -3,8 +3,7 @@
 For procurement and vendor-review forms. Every answer names what enforces it, so a reviewer can check
 rather than take our word for it.
 
-**Answers marked ⚠ describe something not yet built, or built and not yet switched on.** Brought into line with `main` on 2026-09-28
-(after #168); the review by an MSP security lead (7.4) has still not happened. They are written as "designed to" rather than
+**Answers marked ⚠ describe something not yet built, or built and not yet switched on.** Brought into line with `main` on 2026-09-28 (after #168) and again on 2026-11-29; the review by an MSP security lead (7.4) has still not happened. They are written as "designed to" rather than
 "does", because a questionnaire that overstates a shipped control is the one document that will be held
 against you later. Do not delete the marks before the tickets close.
 
@@ -201,7 +200,7 @@ can do that), drafts the session on its own instead. An installed client takes i
 from a machine-wide setting an administrator writes, which is defence in depth: it keeps the address out
 of the technician's reach, but it does not by itself stop the fetch being intercepted on the way.
 *(2026-11-15.)* The operator sets a policy with
-`--set-policy` until the web admin exists (ST-099). It changes only the fields it names, and lifting a
+`--set-policy` until the web admin is switched on (ST-099). It changes only the fields it names, and lifting a
 locked local-only takes an explicit `--confirm-unlock` *(security review D-02, 2026-11-28)*.
 
 ⚠ The policy has no redaction fields yet: it cannot require a rule on or add a pattern. In the meantime an
