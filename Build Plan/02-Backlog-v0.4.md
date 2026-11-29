@@ -2,7 +2,7 @@
 
 **Read first:** `00-Build-Agent-Guide.md` (invariants INV-1…INV-12, conventions) and `01-UX-Design-Spec.md` (referenced below as **Spec §x**).
 **Format:** every ticket has an ID, epic, priority, estimate, dependencies by ID, acceptance criteria, and an *Agent brief* (Read / Write / Verify).
-**Totals:** 85 tickets · 314 pts (v0.4 listed 81 and 293; ST-018, ST-048, ST-049 and ST-085 were added 2026-09-15). Ordered plan in Part C, amendments in Part D.
+**Totals:** 85 tickets · 314 pts (v0.4 listed 81 and 293; ST-018, ST-048, ST-049 and ST-085 were added 2026-09-15). Since then ST-124 (2026-11-18) and ST-125 to ST-144 (2026-11-26 and 27) were added: 106 tickets on 2026-11-29, points not recounted. Ordered plan in Part C, amendments in Part D.
 **State:** each ticket's **Status** line is the source of truth for whether it is done, partial or open. Update it in the PR that changes it. `docs/STATUS.md` summarises; it does not decide.
 
 Priority: `Urgent` = critical path to M1 or upstream of it · `High` = M2/M3 · `Medium` = M3 polish · `Low` = v1.1+
