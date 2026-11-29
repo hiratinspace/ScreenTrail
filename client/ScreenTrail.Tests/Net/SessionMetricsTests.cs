@@ -85,6 +85,22 @@ public sealed class SessionMetricsTests
     }
 
     [Fact]
+    public async Task ASessionAnotherDeviceReportedIsDoneAndNotRetried()
+    {
+        // D-05: the backend answers 409 when another PC of the tenant already reported this session id,
+        // and changes nothing. Asking again for a day changes nothing either.
+        using var handler = new RecordingHandler(new HttpResponseMessage(HttpStatusCode.Conflict)
+        {
+            Content = new StringContent("""{"error":"session_of_another_device","message":"Another PC reported this session."}""", Encoding.UTF8, "application/json"),
+        });
+        var sender = new MetricsSender(new HttpClient(handler) { BaseAddress = new Uri("https://api.screentrail.example/") }, () => "a-device-token");
+
+        var outcome = await sender.SendAsync(Item(SessionMetricWire.From(Session(draft: Draft(Step("one"))), published: false, editRatio: null)), TestContext.Current.CancellationToken);
+
+        Assert.Equal(OutboxState.Done, outcome.State);
+    }
+
+    [Fact]
     public async Task AnUnenrolledDeviceSendsNoMetricAndSaysNothingWasSent()
     {
         // Nothing left the machine, so it is not an attempt: the outbox must not use up the metric's
