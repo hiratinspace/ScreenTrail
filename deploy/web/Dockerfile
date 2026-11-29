@@ -18,7 +18,7 @@ ARG VITE_GOOGLE_CLIENT_ID=""
 RUN npm run build \
  && node /repo/deploy/web/page-headers.ts > /repo/page-headers.caddy
 
-FROM caddy:2.11.7-alpine@sha256:e70b164da81ef698b3ad19af799ea6086ce6d9e48ed4079eb9fe26f6fbf14ee5
+FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 # The image gives the binary a file capability to bind low ports. compose.yaml drops every capability,
 # and a binary that asks for one it cannot have does not start, so it is removed: Docker lets an
 # unprivileged process bind 80 and 443 inside its own network namespace (the sysctl in compose.yaml).
