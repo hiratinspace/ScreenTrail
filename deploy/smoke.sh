@@ -398,6 +398,14 @@ for name in os.listdir(directory):
 print("\n".join(bad))
 sys.exit(1 if bad else 0)
 EOF
+# One that others can write to is refused: they could plant or swap a dump there.
+mkdir "$scratch/open"
+chmod 0777 "$scratch/open"
+if kit "$here/backup.sh" "$scratch/open" > "$scratch/backup.out" 2>&1; then
+    fail "backup.sh wrote into a directory that others can write to"
+fi
+# shellcheck disable=SC2012 # counting, not parsing
+[ "$(ls -A "$scratch/open" | wc -l | tr -d ' ')" = 0 ] || fail "backup.sh left a file in a directory it refused"
 # A dump named for a later time (a clock that was ahead): tonight's dump is never the one removed.
 mkdir "$scratch/clock"
 : > "$scratch/clock/backup-29991231T000000Z.dump"
