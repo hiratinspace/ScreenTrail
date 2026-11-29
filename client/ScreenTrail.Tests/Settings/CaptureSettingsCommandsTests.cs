@@ -250,14 +250,149 @@ public sealed class CaptureSettingsCommandsTests : IDisposable
         Assert.True(stopped!.Ok);
     }
 
-    private CaptureSettingsCommands Commands(TenantPolicy policy, Action<CaptureSettings>? apply = null, MicrophoneMeter? meter = null) => new(
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASavedCaptureChangeLeavesARowOrARecordForTheNextStart(bool allWindows)
+    {
+        // C-62, as F-04 for Privacy: a change to the capture scope saved in Settings is in the audit log, or
+        // is not kept, or the copy beside the file still says what the rows were last written against.
+        Assert.True(new CaptureSettingsStore(Path.Combine(_dir, "capture.json")).Save(new CaptureSettings { CaptureAllWindows = !allWindows }));
+        var audit = new SettingsCommandsTests.FailingAudit();
+        var commands = Commands(TenantPolicy.Default, audit: audit);
+        var window = Guid.NewGuid();
+        var token = commands.Confirm(new RequestConfirmationCommand { RequestId = 1, Action = CaptureSettingsCommands.ConfirmAction }, window)!.Token;
+
+        var result = await commands.HandleAsync(new SetCaptureSettingsCommand { RequestId = 2, Settings = new CaptureSettings { CaptureAllWindows = allWindows }, Confirmation = token }, window, TestContext.Current.CancellationToken);
+
+        if (!result!.Ok)
+        {
+            Assert.Equal(!allWindows, new CaptureSettingsStore(Path.Combine(_dir, "capture.json")).Load().CaptureAllWindows);
+            return;
+        }
+
+        audit.Refuses = _ => false;
+        _ = await AtStartAsync(audit);
+        Assert.Contains(allWindows ? "AllWindowsOn" : "AllWindowsOff", audit.Rows);
+    }
+
+    [Fact]
+    public async Task AllWindowsOnIsPutBackAndNotSavedWhenItsAuditRowCannotBeWritten()
+    {
+        // Turning all windows on is the capture save that needs the confirmation (INV-5). When its row
+        // cannot be written the file and the copy beside it are as they were and nothing new was in force.
+        Assert.True(new CaptureSettingsStore(Path.Combine(_dir, "capture.json")).Save(new CaptureSettings()));
+        var applied = new List<CaptureSettings>();
+        var commands = Commands(TenantPolicy.Default, applied.Add, audit: new SettingsCommandsTests.FailingAudit());
+        var window = Guid.NewGuid();
+        var token = commands.Confirm(new RequestConfirmationCommand { RequestId = 1, Action = CaptureSettingsCommands.ConfirmAction }, window)!.Token;
+
+        var result = await commands.HandleAsync(new SetCaptureSettingsCommand { RequestId = 2, Settings = new CaptureSettings { CaptureAllWindows = true }, Confirmation = token }, window, TestContext.Current.CancellationToken);
+
+        Assert.False(result!.Ok);
+        Assert.Equal("Capturing every window could not be recorded in the audit log, so nothing was saved. Save again from Settings.", result.Error);
+        Assert.Empty(applied);
+        var store = new CaptureSettingsStore(Path.Combine(_dir, "capture.json"));
+        Assert.False(store.Load().CaptureAllWindows);
+        Assert.False(store.LoadApplied()!.CaptureAllWindows);
+    }
+
+    [Fact]
+    public async Task AllWindowsOffIsSavedAndItsRowIsWrittenAtTheNextStart()
+    {
+        Assert.True(new CaptureSettingsStore(Path.Combine(_dir, "capture.json")).Save(new CaptureSettings { CaptureAllWindows = true }));
+        var applied = new List<CaptureSettings>();
+        var audit = new SettingsCommandsTests.FailingAudit();
+        var commands = Commands(TenantPolicy.Default, applied.Add, audit: audit);
+
+        var result = await commands.HandleAsync(new SetCaptureSettingsCommand { RequestId = 2, Settings = new CaptureSettings() }, TestContext.Current.CancellationToken);
+
+        Assert.True(result!.Ok, result.Error);
+        Assert.False(Assert.Single(applied).CaptureAllWindows);
+        var store = new CaptureSettingsStore(Path.Combine(_dir, "capture.json"));
+        Assert.False(store.Load().CaptureAllWindows);
+        Assert.True(store.LoadApplied()!.CaptureAllWindows);
+
+        audit.Refuses = _ => false;
+        Assert.True(await AtStartAsync(audit));
+        Assert.Equal(["AllWindowsOff"], audit.Rows);
+    }
+
+    [Fact]
+    public async Task ALaterCaptureSaveAlsoRecordsWhatAnEarlierOneCouldNot()
+    {
+        Assert.True(new CaptureSettingsStore(Path.Combine(_dir, "capture.json")).Save(new CaptureSettings { CaptureAllWindows = true }));
+        var audit = new SettingsCommandsTests.FailingAudit();
+        var commands = Commands(TenantPolicy.Default, audit: audit);
+
+        Assert.True((await commands.HandleAsync(new SetCaptureSettingsCommand { RequestId = 2, Settings = new CaptureSettings() }, TestContext.Current.CancellationToken))!.Ok);
+        audit.Refuses = _ => false;
+        Assert.True((await commands.HandleAsync(new SetCaptureSettingsCommand { RequestId = 3, Settings = new CaptureSettings { AutoStart = false } }, TestContext.Current.CancellationToken))!.Ok);
+
+        Assert.Equal(["AllWindowsOff"], audit.Rows);
+        Assert.True(await AtStartAsync(audit));
+        Assert.Single(audit.Rows);
+    }
+
+    [Fact]
+    public async Task AllWindowsOnThatCannotBePutBackIsKeptAndRecordedAtTheNextStart()
+    {
+        var capturePath = Path.Combine(_dir, "capture.json");
+        Assert.True(new CaptureSettingsStore(capturePath).Save(new CaptureSettings()));
+        var applied = new List<CaptureSettings>();
+        var audit = new SettingsCommandsTests.FailingAudit { Failing = () => Directory.CreateDirectory(capturePath + ".tmp") };
+        var commands = Commands(TenantPolicy.Default, applied.Add, audit: audit);
+        var window = Guid.NewGuid();
+        var token = commands.Confirm(new RequestConfirmationCommand { RequestId = 1, Action = CaptureSettingsCommands.ConfirmAction }, window)!.Token;
+
+        var result = await commands.HandleAsync(new SetCaptureSettingsCommand { RequestId = 2, Settings = new CaptureSettings { CaptureAllWindows = true }, Confirmation = token }, window, TestContext.Current.CancellationToken);
+
+        Assert.True(result!.Ok, result.Error);
+        Assert.True(new CaptureSettingsStore(capturePath).Load().CaptureAllWindows);
+        Assert.True(applied[^1].CaptureAllWindows);
+        Directory.Delete(capturePath + ".tmp");
+        audit.Refuses = _ => false;
+        _ = await AtStartAsync(audit);
+        Assert.Contains("AllWindowsOn", audit.Rows);
+    }
+
+    [Fact]
+    public void TheServiceWritesACaptureSaveItCouldNotRecordToTheApplicationLog()
+    {
+        var host = File.ReadAllText(Path.Combine(Repository(), "client", "ScreenTrail.Service", "Host", "CaptureHost.cs"));
+        var capture = host.IndexOf("new CaptureSettingsCommands(", StringComparison.Ordinal);
+        var wired = host.IndexOf("unrecorded: () => _ = Platform.Lifecycle.RefusalEventLog.WriteSettingsUnrecorded()", capture, StringComparison.Ordinal);
+        Assert.True(capture >= 0 && wired > capture && wired < host.IndexOf("() => diagnostics()", capture, StringComparison.Ordinal), "the capture save does not write to the Application log");
+    }
+
+    /// <summary>The service's start over the files in this test's folder, as CaptureHost runs it.</summary>
+    private Task<bool> AtStartAsync(Core.Audit.IAuditLog audit)
+    {
+        var settings = new ClientSettingsStore(Path.Combine(_dir, "settings.json"));
+        var capture = new CaptureSettingsStore(Path.Combine(_dir, "capture.json"));
+        return SettingsAtStart.RecordAsync(audit, settings, settings.Load(), capture, capture.Load(), TestContext.Current.CancellationToken);
+    }
+
+    private static string Repository()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "client", "ScreenTrail.sln")))
+        {
+            directory = directory.Parent;
+        }
+
+        return directory?.FullName ?? throw new InvalidOperationException("Not inside the repository.");
+    }
+
+    private CaptureSettingsCommands Commands(TenantPolicy policy, Action<CaptureSettings>? apply = null, MicrophoneMeter? meter = null, Core.Audit.IAuditLog? audit = null) => new(
         new CaptureSettingsStore(Path.Combine(_dir, "capture.json")),
         () => [new ToolRow("rdp", "Remote Desktop")],
         () => [new MicrophoneDevice("{0.0.1.00000000}.{built-in}", "Built-in microphone", IsDefault: true)],
         () => policy,
         () => 120,
         apply ?? (_ => { }),
-        meter);
+        meter,
+        audit);
 
     public void Dispose()
     {
