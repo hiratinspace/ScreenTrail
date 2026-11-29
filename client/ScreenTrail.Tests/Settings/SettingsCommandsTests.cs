@@ -248,6 +248,26 @@ public sealed class SettingsCommandsTests : IDisposable
         Assert.True(reported.Settings.Emails);
     }
 
+    [Fact]
+    public async Task ASaveThatTookIsAnsweredAsSavedWhenItsAuditRowCannotBeWritten()
+    {
+        // F-04 follow-up: the rows are written after the save took. A store error then must not answer a
+        // failure for a change that is on disk and in force, as a publish's bookkeeping does not.
+        var applied = new List<ClientSettings>();
+        var commands = new SettingsCommands(
+            new ClientSettingsStore(Path.Combine(_dir, "settings.json")),
+            () => TenantPolicy.Default,
+            applied.Add,
+            _ => Task.FromResult(new AuditExportResult("/data/exports/audit.json", 0, new AuditVerification(true, 0, 0, null), null)),
+            audit: new Net.PsaGatewayTests.ThrowingAudit());
+
+        var saved = await commands.HandleAsync(new SetSettingsCommand { RequestId = 2, Settings = new ClientSettings { Telemetry = true } }, TestContext.Current.CancellationToken);
+
+        Assert.True(saved!.Ok, saved.Error);
+        Assert.True(Assert.Single(applied).Telemetry);
+        Assert.True(new ClientSettingsStore(Path.Combine(_dir, "settings.json")).Load().Telemetry);
+    }
+
     private void Save(ClientSettings settings) => Assert.True(new ClientSettingsStore(Path.Combine(_dir, "settings.json")).Save(settings));
 
     [Fact]
