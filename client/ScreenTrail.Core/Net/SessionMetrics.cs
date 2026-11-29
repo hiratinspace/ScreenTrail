@@ -124,6 +124,10 @@ public sealed class MetricsSender(HttpClient http, Func<string?> token, IAuditLo
             var outcome = response.StatusCode switch
             {
                 HttpStatusCode.NoContent or HttpStatusCode.OK => SendOutcome.Done(null),
+
+                // D-05: another PC of the tenant reported this session (`session_of_another_device`). The
+                // backend changed nothing and will answer the same to every retry, so there is nothing left to send.
+                HttpStatusCode.Conflict => SendOutcome.Done(null),
                 HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => SendOutcome.Failed("This device may not send metrics."),
                 HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity => SendOutcome.Failed("The backend refused the metric."),
                 _ => SendOutcome.Retry($"The backend answered {(int)response.StatusCode}."),
