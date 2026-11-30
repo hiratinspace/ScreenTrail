@@ -132,8 +132,7 @@ a malformed value is refused. Turning `locked` or `local-only` off where it is o
 ## 7. Updating
 
 ```bash
-(umask 077 && mkdir -p ~/screentrail-backups && docker compose exec -T postgres \
-    pg_dump -U screentail -Fc screentail > ~/screentrail-backups/backup-$(date +%F).dump)
+./backup.sh          # one dump into ~/screentrail-backups before anything changes (section 8)
 git pull
 docker compose build
 docker compose run --rm migrate
@@ -156,16 +155,131 @@ docker compose exec -T postgres psql -U screentail -d screentail -v ON_ERROR_STO
 Running them again changes nothing. `deploy/smoke.sh` checks both on a new volume. To move an image to a newer patch, change its tag and digest together in the
 Dockerfile or `compose.yaml`.
 
-## 8. Backups and restore
+## 8. Backups, restore and the health check
 
-The database is the volume `screentail_postgres-data`. Back it up with `pg_dump` (above) as often as
-you can afford to lose. Write dumps **outside the checkout** with `umask 077`, as above (git also
-ignores `deploy/*.dump`), keep copies off the host, and restore one now and then to know it works:
+The database is the volume `screentail_postgres-data`. Three scripts in `deploy/` look after it. None
+of them chooses a host, a place to copy backups to, or a way to send an alert: those are the owner's
+(section 10), and each has a setting.
+
+### A backup, on a schedule
+
+```bash
+./backup.sh                              # one dump into ~/screentrail-backups
+./backup.sh /mnt/backups/screentrail     # or another directory
+```
+
+`backup.sh` runs `pg_dump` inside the postgres container as the schema's owner and writes
+`backup-<UTC time>.dump` (for example `backup-20261129T021500Z.dump`). A directory it makes is 0700,
+and the file is 0600, so only the account that ran it can read the dump; a directory that already
+exists keeps its mode, and is refused if its group or everyone can write to it. The dump is written under another name and read back from end to end by
+`pg_restore` before it takes its place, so a dump that stopped half way is never left looking like a
+backup. It refuses a directory inside the checkout. `SCREENTRAIL_BACKUP_KEEP=14` keeps the newest fourteen and removes older
+ones after a good backup; without it nothing is ever removed, so set it once you have decided how long
+to keep them, or the disk fills.
+
+Run it as often as you can afford to lose. An example for the crontab of the account that runs Docker
+(`crontab -e`), every night at 02:15, keeping fourteen; the path is wherever the checkout is. Cron
+runs with a short `PATH`: if `docker` is not in `/usr/bin` or `/bin` on the host (`command -v docker`
+says where), put a `PATH=` line naming its directory at the top of the crontab, or the scripts say
+"docker was not found".
+
+```
+PATH=/usr/local/bin:/usr/bin:/bin
+15 2 * * * SCREENTRAIL_BACKUP_KEEP=14 /srv/screentrail/deploy/backup.sh >> $HOME/screentrail-backup.log 2>&1
+```
+
+A dump holds every tenant's rows, the sealed credentials included. **Keep copies off the host** (a
+backup that lives only beside the database is lost with it), readable by their owner only, and apart
+from the copy of `secrets/`. Copying them elsewhere is not done by the script, because where they go is
+not chosen yet.
+
+### A restore that is checked
+
+```bash
+./restore-check.sh                       # the newest dump in ~/screentrail-backups
+./restore-check.sh /mnt/backups/screentrail
+```
+
+A backup nobody has restored is a hope. `restore-check.sh` restores the newest dump into a scratch
+database, `screentail_restore_check`, beside the live one, and checks that `pg_restore` finished without
+an error, that every table the dump lists arrived, and that the record of applied migrations is there.
+It prints each table's row count beside the live database's count now (names and counts only, never a
+row), then removes the scratch database, whether the check passed or not (if the script is killed
+outright, the next run removes what it left). When `pg_restore` fails it names the table it stopped
+at and nothing more, because `pg_restore`'s own message can quote a row; run `pg_restore` by hand to
+read it. A pass means the dump restores and holds its tables and its migration record: it does not
+know how many rows there should be, so read the counts. The live database is only
+read. The scratch copy is closed to every role but the schema's owner and is restored without the API
+role's grants. It needs as much free space on the data volume as the database itself. Exit status 0
+means the backup restored. With `--compare-live` it also fails when any count differs from the live
+database, which is right only for a backup taken a moment ago with nothing writing (CI does this); on a
+working host the counts differ by whatever was written since the backup.
+
+Run it after the first backup on a new host, and then on a schedule too, for example weekly:
+
+```
+45 2 * * 0 /srv/screentrail/deploy/restore-check.sh >> $HOME/screentrail-backup.log 2>&1 || /usr/local/bin/screentrail-alert "ScreenTrail: the weekly restore check failed"
+```
+
+### The health check and its alert
+
+```bash
+SCREENTRAIL_HEALTH_URL=https://admin.example.com/health ./health-check.sh
+```
+
+`health-check.sh` checks that the address answers `{"status":"ok"}` over HTTPS within ten seconds, that
+the postgres, api and proxy containers are running and healthy, and, when
+`SCREENTRAIL_BACKUP_MAX_AGE_HOURS` is set, that a backup newer than that exists in
+`SCREENTRAIL_BACKUP_DIR`. Without `SCREENTRAIL_HEALTH_URL` it asks `https://<SCREENTRAIL_DOMAIN>/health`
+from `deploy/.env`. It prints a line per check and a verdict on every run, so a log of it grows: send
+its output to a file you rotate, or to `/dev/null`. Exit status 0 is healthy, 1 is not, 2 means it
+could not check. A container that has just been restarted, as an update does, counts as healthy while
+Docker's first probe is still to come, provided the address already answers.
+
+It alerts by running a program you name in `SCREENTRAIL_ALERT_COMMAND`, with one argument, a one-line
+message such as `ScreenTrail on host1 is DOWN: the api container is not running`, and with
+`SCREENTRAIL_ALERT_STATUS` set to `down` or `ok`. It runs it once when something fails, again when
+what is failing changes, again every `SCREENTRAIL_ALERT_REPEAT_MINUTES` (60) while nothing changes, and
+once when all is well again, so an outage is one message and not one every few minutes. A backup that
+is too old, with everything else well, is sent as "needs attention", not as "DOWN". One failed run is
+enough for a message: a ten-second blip that a run happens to meet is one "down" and one "ok". The
+program must exit non-zero when it could not send, so that the next run tries again. The message names the check and the host and
+nothing else (INV-10). No way of sending is chosen here. The program can be three lines; two examples,
+with placeholders:
+
+```sh
+#!/bin/sh
+# /usr/local/bin/screentrail-alert, by mail (needs a working `mail` on the host):
+printf '%s\n' "$1" | mail -s "$1" you@example.com
+```
+
+```sh
+#!/bin/sh
+# or to a chat or paging service that takes a web request; keep its address out of the checkout:
+curl --silent --fail --max-time 10 --data-urlencode "message=$1" "$(cat /etc/screentrail-alert-url)" >/dev/null
+```
+
+Every five minutes, with the backup's age checked against a nightly schedule:
+
+```
+*/5 * * * * SCREENTRAIL_ALERT_COMMAND=/usr/local/bin/screentrail-alert SCREENTRAIL_BACKUP_MAX_AGE_HOURS=26 /srv/screentrail/deploy/health-check.sh >> $HOME/screentrail-health.log 2>&1
+```
+
+**A check on the host cannot tell you the host is down.** Run it from a second machine as well, with
+`--remote`: that needs only `health-check.sh`, `sh` and `curl`, and checks the address alone.
+
+```
+*/5 * * * * SCREENTRAIL_HEALTH_URL=https://admin.example.com/health SCREENTRAIL_ALERT_COMMAND=/usr/local/bin/screentrail-alert /opt/health-check.sh --remote >/dev/null 2>&1
+```
+
+### Restoring for real
+
+To put a dump back as the live database:
 
 ```bash
 docker compose stop api proxy
 docker compose exec -T postgres pg_restore -U screentail -d screentail --clean --if-exists \
-    < ~/screentrail-backups/backup-YYYY-MM-DD.dump
+    < ~/screentrail-backups/backup-YYYYMMDDTHHMMSSZ.dump
 docker compose run --rm migrate     # brings an older dump up to this build's schema, and takes the
                                     # API's role's writes on the migration record back
 docker compose up -d
@@ -254,7 +368,9 @@ secret file with target `Summarization__FallbackApiKey`, never in `api.env`.
   two for an office behind one address (17), IPv6 width (18), binding the nonce to the browser (19),
   more than one API instance (20; this layout runs one).
 - **HSTS beyond `max-age=31536000`** (`includeSubDomains`, `preload`), which reaches other names.
-- **Backups**: where they go, how often, and who restores one to check.
+- **Backups**: the scripts exist (section 8). Still to choose: where copies go off the host, how often
+  to back up and how many to keep, how the alert is sent, which second machine runs the remote health
+  check, and who reads the restore check's result.
 - **Full IPv6**: an IPv6 subnet on the edge network with a fixed IPv6 address for the proxy, listed as
   `ForwardedHeaders__KnownProxies__1`, then publishing on `[::]` and adding the `AAAA` record.
 - **A superuser as the schema owner.** `POSTGRES_USER` (`screentail`), which migrations and backups use,
@@ -291,8 +407,12 @@ logs tersely; nobody is root, writable or capable), that nothing answers on IPv6
 headers against `web/security-headers.ts` plus HSTS, that `/health` and `/v1` reach the API and
 `/swagger` and `/dev/demo-psa` do not, the migration twice, a device activating through the proxy with
 an invite (rows written as `screentail_app`), that a client's own `X-Forwarded-For` is ignored while a
-second client is counted as its own address rather than the gateway's, and that the forwarded-headers
-switch is refused. CI runs it in the
+second client is counted as its own address rather than the gateway's, the three scripts of section 8
+(a backup only its owner can read, never inside the checkout, with older ones removed as asked; the
+newest backup restored into a scratch database, matched table by table to the live one and removed; a
+dump cut in half refused with the live database untouched; the health check quiet while all is well,
+alerting once when the API is stopped and once when it is back, and alerting when no backup is
+recent), and that the forwarded-headers switch is refused. CI runs it in the
 Backend job whenever `deploy/`, the backend or the page's headers change. The proxy's header snippet is
 generated from `web/security-headers.ts` when the image is built (`deploy/web/page-headers.ts`, tested
 by `web/src/deployHeaders.test.ts`), so the two cannot drift, and `DeploymentSurfaceTests` holds the
