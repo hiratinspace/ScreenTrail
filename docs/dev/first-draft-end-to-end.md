@@ -1,14 +1,19 @@
 # Getting one real session to produce one real note
 
-**What this is for.** ScreenTrail has never drafted a note from a session. Every piece exists and is
-tested (capture, redaction, the bundle, the sender, the endpoint, the model call), and the whole of it
-has never run in one go. This is the step list for the first time, and for every time after that until
-there is an installer.
+**What this is for.** Getting a note drafted from a session by hand, one step at a time. When this was
+first written ScreenTrail had never drafted a note from a session: every piece existed and was tested
+(capture, redaction, the bundle, the sender, the endpoint, the model call), and the whole of it had
+never run in one go. It first did on 2026-11-13, on the demo laptop (`docs/STATUS.md`, §1). This stays
+the step list for doing it by hand from a clone. An installer is built (`docs/dev/installer.md`), but it
+is unsigned and there is no deployed backend to point it at.
 
 **What it proves, and what it does not.** At the end of this you will have a note in the store, written
-by a model, from a session you recorded. That is M1. It does not prove the note is any *good* (that is
-the eval corpus (ST-062) and a technician's judgement), and it does not prove any of it is publishable,
-because there is nowhere to publish to yet (ST-077, ST-078).
+by a model, from a session you recorded. That is the first half of M1's exit in the backlog (a real
+draft from a real session); the other half is the eval harness reporting edit rate (ST-062), and the
+project scope's test for M1, two technicians' judgement and an edit rate under 25% on 20 sessions, is
+stricter still. It does not prove the note is any *good* (that is the eval corpus (ST-062) and a
+technician's judgement), and it does not exercise publishing: the publish path is built (ST-077, ST-078,
+ST-091 to ST-097) and has not yet run against a real ConnectWise or Hudu.
 
 **The short way (2026-10-27).** `scripts\windows\demo\setup.cmd` once, then `scripts\windows\demo\start.cmd`
 each time, does every step below and checks each one; `stop.cmd` undoes the second. `docs/dev/demo.md`
@@ -256,7 +261,8 @@ The first run is evidence, so record it: how long the model took, what it cost (
 how many frames went, and (the only question that matters) **whether the note describes what you
 did**. That answer is the first row of the eval corpus.
 
-If it does, that is M1, and the next thing is the eval corpus rather than more plumbing.
+If it does, that is the first half of M1 (see the top of this page), and the next thing is the eval
+corpus rather than more plumbing.
 
 ---
 
@@ -265,13 +271,17 @@ If it does, that is M1, and the next thing is the eval corpus rather than more p
 - **Hosting** (ST-007). The backend runs on the laptop; Phase D deploys it, and the certificate question
   above goes away with a real hostname.
 - **Sign-up and mail** (ST-010's owner half). Invites are issued by the operator with `--invite` and
-  handed on; there is no web admin and no mail provider yet.
+  handed on. The web admin is built (the owner signs in with Google, creates the tenant and issues
+  invites there; `docs/dev/web-admin.md`) and stays off until a Google client id is set, so this runbook
+  does not use it. There is no mail provider yet.
 - **A real PSA** (ST-091–097 are built against recorded shapes). Publishing to one works once the owner
   connects a ConnectWise sandbox or a Hudu key in the web admin, under Integrations; nothing in this
   runbook exercises it.
   For a demonstration without one, `docs/dev/demo-psa.md` switches on a clearly labelled in-memory demo
   PSA in Development and shows the published note on its ticket.
-- **Signing** (ST-112). Fresh service builds have tripped the laptop's Application Control policy.
+- **Signing** (ST-112). The signing job is built and stays off until there is a code-signing certificate
+  (`docs/dev/installer.md`), so the builds here are unsigned. Fresh service builds have tripped the
+  laptop's Application Control policy.
 
 Each of those is a ticket rather than an oversight, and this document should shrink as they land.
 

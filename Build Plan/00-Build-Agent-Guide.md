@@ -106,7 +106,7 @@ An agent that finds a ticket seemingly requiring one of these to be broken must 
 Work follows the **ordered plan in `02-Backlog-v0.4.md` Part C** (phases A–E, replacing the v0.4 sprint plan on 2026-09-15). Work a phase top to bottom; when a ticket is waiting on the owner, take the next unblocked one, in the same phase first. Part D records every amendment to the v0.4 dependencies and why. Two agents/engineers split as:
 
 - **Agent A (capture, privacy, intelligence):** ST-020–ST-049, ST-060–ST-069
-- **Agent B (infra, design, UI, integrations, release):** ST-001–ST-019, ST-050–ST-059, ST-070–ST-129
+- **Agent B (infra, design, UI, integrations, release, design review):** ST-001–ST-019, ST-050–ST-059, ST-070–ST-144
 
 Milestone gates:
 - **M1** at the end of Phase B: real Review UI shows real drafts from real sessions; eval harness reports quality
@@ -126,3 +126,15 @@ Agents building UI are held to these, in this order of priority:
 4. **Calm density.** Compact layouts, no marketing gloss, no motion longer than 180 ms, no modal during recording.
 5. **Consistency over novelty.** Use tokens and components; do not invent a new control if one exists.
 6. **Accessible by default.** WCAG 2.1 AA contrast, full keyboard path, automation names on every interactive element.
+
+---
+
+## 8. Standing rules for an agent run
+
+The rules for how an agent run is conducted (what to read first, when to stop, what may be merged) are the owner's and live in a private file on the owner's machine, `stocktake/AGENT-RULES.md`. It is kept out of git on the owner's machine and never committed; `CLAUDE.md` points a session at `stocktake/START-HERE.md` when that folder exists. The few that matter to anyone reading this repository:
+
+- **Stop for the owner's review after each ticket.** One ticket, one branch, one pull request. When the pull request's checks are green, report what changed, what the checks showed and what they could not show, and stop. The owner merges, or says for that pull request that the agent may.
+- **Know what each machine can verify** (`docs/dev/windows-test-loop.md`). The Mac compiles everything and runs the platform-neutral tests; it cannot run the Windows-only code. The hosted Windows runner builds and runs every test on each pull request, and its performance numbers do not count. The spare laptop runs the hardware checks (real capture, input, timing) for a pull request that touches them, once the owner has put the `run-on-laptop` label on it. What needs a person at a Windows machine (UAC prompts, Narrator, real remote-support tools, how a screen looks) is handed to the owner as a short guided script, and is never reported as passed by an agent.
+- **The repository is public.** A commit, a pull request, a comment or a document describes what the code now does.
+
+Where those rules and this guide speak to the same thing, **this guide wins on engineering conventions**: the invariants, the Definition of Done, the coding conventions and the execution order above.

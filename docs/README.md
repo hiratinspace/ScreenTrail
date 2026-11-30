@@ -16,14 +16,15 @@ to trust it and where to change it.
 
 | File | Read it for |
 |---|---|
-| `STATUS.md` | One page: what exists, what's decided, what's open, what's next. A summary of the backlog's status lines, refreshed after each stretch, with the decisions still waiting for the owner. Last refreshed 2026-11-16 |
+| `STATUS.md` | One page: what exists, what's decided, what's open, what's next. A summary of the backlog's status lines, refreshed after each stretch, with the decisions still waiting for the owner. Last refreshed 2026-11-29, of `main` at #419; the date and commit it describes are at its top |
 | `ipc-contract.md` | The service–UI pipe contract, versioned. Kept at the root because three source files and the backlog cite it by this path |
 | `adr/000N-*.md` | Architecture decisions. 0001 to 0006 are Accepted; 0007 (the Windows installer), 0008 (auto-update) and 0009 (owner sign-in to the web admin, with Google) are Proposed. `adr/evidence/` holds the measurements they rest on, with its own README |
 | `review/weaknesses.md` | The 2026-09-15 adversarial review, closed 2026-09-22: every finding says what fixed it, and the one still open says where it is tracked. Kept because code comments cite its numbers |
-| `security/threat-model.md`, `data-flow.md`, `questionnaire.md` | The privacy pack (ST-114). Brought into line with the code on 2026-09-28. Items marked ⚠ are not yet built; the pack has not had a security-lead review and says so |
+| `security/threat-model.md`, `data-flow.md`, `questionnaire.md` | The privacy pack (ST-114). Brought into line with the code on 2026-09-28 and corrected again with the late-November security fixes (#401). Items marked ⚠ are not yet built or not yet switched on; the pack has not had a security-lead review and says so |
 | `security/redteam-01.md` | ST-115's first red-team round on the redaction pipeline at the text level (2026-09-25): every input and finding, each one a test |
 | `security/2026-11-hardening.md` | The public summary of the 2026-11-15 security review and its fixes (#321 to #327, #330 to #333): what is true now, area by area. The review itself stays private |
-| `security/key-rotation.md` | Rotating the credential vault's master key (ST-009), step by step, and the vault upgrade on first deploy |
+| `security/2026-11-review-and-fixes.md` | The public summary of the second internal review, of late November 2026, and its fixes (#401): what was hardened, area by area. The review itself stays private |
+| `security/key-rotation.md` | Rotating the credential vault's master key (ST-009), step by step, the vault upgrade on first deploy, and rotating the token signing key with nobody signed out |
 | `integrations/connectwise.md`, `integrations/hudu.md` | How ScreenTrail talks to ConnectWise and Hudu, what a tenant supplies, and the real checks still owed before a pilot |
 | `legal/consent-guidance.md` | Technician scripts and the consent-law summary. Not reviewed by a lawyer |
 | `product/` | Market scans and idea lists. Reference only; nothing here is a ticket until it is in the backlog |
@@ -33,7 +34,7 @@ to trust it and where to change it.
 | `dev/demo-psa.md` | The demo PSA that stands in for ConnectWise in Development, what the technician sees, and what it does not prove |
 | `dev/installer.md` | Building the Windows installer, switching signing on, deploying it silently as an MSP, and what an uninstall removes (ST-112) |
 | `dev/performance.md` | ST-031's budgets: how each is measured on the laptop, whether CI enforces it, the latest numbers, and what still wakes at idle |
-| `dev/windows-test-loop.md` | How Windows-bound work is verified from a Mac dev box, getting the laptop ready for a CI run, and what keeps strangers' code off the laptop |
+| `dev/windows-test-loop.md` | How Windows-bound work is verified from a Mac dev box, getting the laptop ready for a CI run, the `run-on-laptop` label a pull request needs, and what keeps strangers' code off the laptop |
 | `dev/web-admin.md` | Running the web admin locally, creating the Google OAuth client id, and the admin configuration keys (ST-099) |
 | `dev/site.md` | The public website in `site/`: why it is built as it is, working on it, and the owner's first deploy (domain, DNS hardening, the form's email, the GitHub environment) (ST-124) |
 | `dev/deploy.md` | Running the backend, PostgreSQL and the web admin on one Linux host with Docker from one HTTPS origin: setup, the first tenant, updates, backups, and what not to do (ST-007) |
@@ -42,14 +43,19 @@ to trust it and where to change it.
 
 | Where | What |
 |---|---|
-| `adr/evidence/0001/` | ST-001 spike runs: hosted runner, laptop, load, legibility. `README.md` there says which folder is which run |
+| `adr/evidence/0001/` | ST-001 spike runs: hosted runner, laptop, load, legibility. `README.md` there says which folder is which run. The spike's own code is in `spike/` (`spike/README.md`), disposable |
 | `ux/wireframes/` | ST-014 low-fi wireframes for S1–S8 with PNG exports; the technician-session sheet is still empty |
 | `ux/a11y-audit.md` | ST-084's accessibility audit: what CI holds on every run, what it found and fixed on 2026-11-01, the Narrator checklist that needs a person, and the owner decisions |
 | `ux/review-hifi/` | ST-015 hi-fi Review screen, 8 states × 2 themes, contrast report. CI's contrast check reads from here |
 | `research/fixtures/` | Hand-drawn session bundles (ST-006) and the empty audio folder that needs a human recording (ST-027) |
 | `research/prompts/` | The note prompt, its post-condition checks and the hardening cases both the Python and the C# validators run |
-| `research/eval/` | The WER script; the redaction and draft-quality harnesses arrive with ST-030 and ST-062 |
-| `shared/contracts/` | The wire contracts (summarize request, publish request, session metric, tenant policy, invite code), each tested from both the client and the backend |
+| `research/eval/` | The WER script and the draft-quality harness (`draft_quality.py`, ST-062; its corpus arrives with ST-030), described in `research/eval/README.md` |
+| `research/eval/real_speech/RESULTS.md`, `research/eval/voice_gate/RESULTS.md` | Two speech measurements on public recordings: the sized encoder context on and off (#359), and the voicing check that keeps typing and clicks out of the transcript (#369) |
+| `research/fixtures/README.md`, `research/prompts/README.md` | What the fixture bundles are and are not, and how the note prompts (`note_v1.md` kept, `note_v2.md` current) and their checks fit together |
+| `shared/contracts/` | The wire contracts (summarize request and response, publish request, session metric, tenant policy, invite code), each tested from both the client and the backend |
+| `shared/schema/README.md`, `shared/design/README.md`, `shared/design/brand/README.md` | The session schema and its code generation, the design tokens and theirs, and the logo files (Iris) |
+| `shared/release/update-trust.json` | The update feed and the public keys a client accepts on an update manifest, one per channel (ST-113). Empty until the owner creates the keys, so no build checks for updates |
+| `backend/README.md`, `backend/src/ScreenTrail.Api/Providers/README.md` | Running the backend locally, and how it talks to a PSA and a documentation platform (ST-090) |
 
 ## Conventions
 

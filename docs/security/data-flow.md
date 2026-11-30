@@ -587,10 +587,12 @@ This document describes what is enforced today. These are named here rather than
   call connects. The ConnectWise sandbox check and a Hudu key are the owner's.
 - **The hosted backend** is built and runs locally on Postgres; it is not deployed (ST-007; `deploy/` is ready for a host, with TLS at the proxy and the database on an internal network). INV-7 is
   asserted by its tests, which count every row in every table before and after a draft.
-- **Enrolment is built on both sides** (ST-010): an invite code, issued by the operator, activates the
-  device; the service keeps the refresh token under DPAPI and renews access tokens; Settings → This
-  device takes the code. Owner sign-up and SSO, and the invite email, wait for the web admin and a mail
-  provider.
+- **Enrolment is built on both sides** (ST-010): an invite code, issued by the operator or by the owner
+  in the web admin, activates the device; the service keeps the refresh token under DPAPI and renews
+  access tokens; Settings → This device takes the code. Owner sign-up and sign-in with Google are built
+  in the web admin (ST-099) and not yet switched on: they stay off until the deployment is given a
+  Google client id. The invite email is not built; it waits for a mail provider, so a code is handed on
+  by the person who issued it.
 - **Tenant policy sync is built** (ST-047; see the questionnaire's 3.4). Exclusions, redaction patterns
   and telemetry are not yet fields of the policy.
 - **The egress allowlist** (INV-8) is in the path: every HTTP client the service builds goes through it,
