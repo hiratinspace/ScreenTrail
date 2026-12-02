@@ -38,6 +38,11 @@ $DataDir = Join-Path $env:LOCALAPPDATA 'ScreenTrail'
 # --- Output ------------------------------------------------------------------------------------------
 
 function Write-Line([string]$Text) {
+    # The drafting key is in the backend's environment: no line this script writes may carry it, whatever
+    # an error message quotes. The job log and the uploaded text are public.
+    if ($script:DemoKeyForScrub) { $Text = $Text.Replace($script:DemoKeyForScrub, '[drafting key]') }
+    $Text = [regex]::Replace($Text, 'sk-ant-[A-Za-z0-9_\-]+', '[drafting key]')
+    $Text = [regex]::Replace($Text, 'AIza[0-9A-Za-z_\-]{20,}', '[drafting key]')
     Write-Host $Text
     [IO.File]::AppendAllText($script:Log, $Text + "`r`n", (New-Object Text.UTF8Encoding $false))
 }
@@ -254,6 +259,7 @@ if (-not (Test-Path -LiteralPath $noUserSecrets)) { New-Item -ItemType Directory
 $demoSecrets = Read-UserSecrets
 $demoProvider = [string]$demoSecrets[$script:KeyProvider]
 $demoKey = [string]$demoSecrets[$script:KeyDrafting]
+$script:DemoKeyForScrub = $demoKey
 if (-not $demoProvider) { $demoProvider = 'claude' }
 if (-not $demoKey) { Write-Line 'FAIL setup: no drafting key in the demo user secrets; run scripts\windows\demo\setup.cmd'; throw $script:AbortMarker }
 Write-Line "Drafting with: $demoProvider (key from the demo's user secrets, not shown)"
@@ -276,7 +282,7 @@ if (-not (Step 'setup' 'backend' "the backend to answer /health over a trusted c
     $script:backend = Start-Logged -Role 'backend' -FilePath 'dotnet' -Arguments @("`"$apiDll`"") -WorkingDirectory $script:DemoApiDir -Environment $backendEnvironment
     $deadline = (Get-Date).AddSeconds(90)
     while ((Get-Date) -lt $deadline) {
-        if ($script:backend.HasExited) { throw ('The backend stopped while starting: ' + ((Get-Tail -Lines (Read-Logs 'backend') -Count 6 -Secrets @($signingKey)) -join ' | ')) }
+        if ($script:backend.HasExited) { throw ('The backend stopped while starting: ' + ((Get-Tail -Lines (Read-Logs 'backend') -Count 6 -Secrets @($signingKey, $demoKey)) -join ' | ')) }
         $probe = Invoke-Probe -Url "$BackendUrl/health" -TimeoutSeconds 3
         if ($probe.Status -eq 200) { return "pid $($script:backend.Id), Development, demo PSA and scripted drafting on." }
         if ($probe.Failure -eq 'TrustFailure') { throw 'The backend answered and Windows does not trust its certificate.' }
@@ -297,7 +303,7 @@ if (-not (Step 'setup' 'enrol' 'a development device token the backend accepts' 
         $match = [regex]::Match($line, '^SCREENTRAIL_DEVICE_TOKEN=(\S+)\s*$')
         if ($match.Success) { $script:token = $match.Groups[1].Value }
     }
-    if ($enrol.ExitCode -ne 0 -or -not $script:token) { throw ('Enrolment failed: ' + ((Get-Tail -Lines $enrol.Lines -Count 4 -Secrets @($signingKey)) -join ' | ')) }
+    if ($enrol.ExitCode -ne 0 -or -not $script:token) { throw ('Enrolment failed: ' + ((Get-Tail -Lines $enrol.Lines -Count 4 -Secrets @($signingKey, $demoKey)) -join ' | ')) }
     $me = Invoke-Probe -Url "$BackendUrl/v1/me" -Headers @{ 'Authorization' = "Bearer $script:token" }
     if ($me.Status -ne 200) { throw "The backend answered /v1/me with $($me.Status)." }
     'Enrolled; the backend accepts the token (value not shown).'
@@ -385,7 +391,7 @@ $driverCode = Invoke-WithEnvironment -Variables @{ 'SCREENTRAIL_E2E_SECRET' = $s
     try {
         # The secret is not scrubbed from the driver's lines: the driver never prints it, and the log
         # check below is how a line that did would be caught.
-        & (Join-Path $AppDir 'ScreenTrail.E2E.exe') @driverArgs 2>&1 | ForEach-Object { Write-Line (Protect-Text -Text "$_" -Secrets @($token, $signingKey)) }
+        & (Join-Path $AppDir 'ScreenTrail.E2E.exe') @driverArgs 2>&1 | ForEach-Object { Write-Line (Protect-Text -Text "$_" -Secrets @($token, $signingKey, $demoKey)) }
         $LASTEXITCODE
     }
     finally {
