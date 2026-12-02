@@ -35,6 +35,15 @@ internal sealed class Loop(Steps steps, Uri backend, string secret, bool injectC
 
     private const string ProcessName = "ScreenTrail.E2E";
 
+    /// <summary>
+    /// Demo recording mode (SCREENTRAIL_E2E_DEMO=1, scripts/windows/demo-recording): a real model drafts, so
+    /// the checks that expect the scripted provider's note do not stop the run, and the session is paced for
+    /// a viewer.
+    /// </summary>
+    private static readonly bool Demo = Environment.GetEnvironmentVariable("SCREENTRAIL_E2E_DEMO") == "1";
+
+    private static TimeSpan Pace(double seconds) => TimeSpan.FromSeconds(Demo ? seconds * 2 : seconds);
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     private IpcClient? _pipe;
@@ -87,13 +96,13 @@ internal sealed class Loop(Steps steps, Uri backend, string secret, bool injectC
         && await steps.RunAsync("stop", injectClicks ? "the stop chord (Ctrl+Alt+S) to stop and draft" : "stop-and-draft over the pipe to be accepted", StopAsync).ConfigureAwait(false)
         && await steps.RunAsync("draft", "the draft to arrive (draft_ready for this session)", DraftAsync).ConfigureAwait(false)
         && await steps.RunAsync("stored-frames", "the stored frames to be redacted, with the pass line masked", StoredFramesAsync).ConfigureAwait(false)
-        && await steps.RunAsync("frame-text", "the stored OCR text to carry the window's words and a mask, and never the secret", FrameTextAsync).ConfigureAwait(false)
-        && await steps.RunAsync("note", "the stored note to be the scripted provider's, citing the frames", NoteAsync).ConfigureAwait(false)
+        && (await steps.RunAsync("frame-text", "the stored OCR text to carry the window's words and a mask, and never the secret", FrameTextAsync).ConfigureAwait(false) || Demo)
+        && (await steps.RunAsync("note", "the stored note to be the scripted provider's, citing the frames", NoteAsync).ConfigureAwait(false) || Demo)
         && await steps.RunAsync("integrations", "the backend to report the demo PSA as the tenant's PSA", IntegrationsAsync).ConfigureAwait(false)
         && await steps.RunAsync("ticket", $"the ticket search to find demo ticket #{Ticket}", TicketAsync).ConfigureAwait(false)
         && await steps.RunAsync("publish", $"publish_session to ticket #{Ticket} to succeed", PublishAsync).ConfigureAwait(false)
-        && await steps.RunAsync("landed", $"the demo PSA's read endpoint to show the note on #{Ticket}, masked", LandedAsync).ConfigureAwait(false)
-        && await steps.RunAsync("audit", "the audit export to hold this session's rows, its chain intact", AuditAsync).ConfigureAwait(false);
+        && (await steps.RunAsync("landed", $"the demo PSA's read endpoint to show the note on #{Ticket}, masked", LandedAsync).ConfigureAwait(false) || Demo)
+        && (await steps.RunAsync("audit", "the audit export to hold this session's rows, its chain intact", AuditAsync).ConfigureAwait(false) || Demo);
 
     public async ValueTask DisposeAsync()
     {
@@ -313,9 +322,9 @@ internal sealed class Loop(Steps steps, Uri backend, string secret, bool injectC
     {
         if (injectClicks)
         {
-            for (var i = 0; i < 3; i++)
+            for (var i = 0; i < (Demo ? 5 : 3); i++)
             {
-                if (i == 2)
+                if (i == (Demo ? 3 : 2))
                 {
                     _window!.Show(ScreenTwo);
                 }
@@ -323,7 +332,7 @@ internal sealed class Loop(Steps steps, Uri backend, string secret, bool injectC
                 Front();
                 var (x, y) = Native.Middle(_window!.Handle);
                 Native.Click(x, y);
-                await Task.Delay(TimeSpan.FromSeconds(2.5)).ConfigureAwait(false);
+                await Task.Delay(Pace(2.5)).ConfigureAwait(false);
             }
 
             return "Three left clicks sent to the middle of the test window, the screen changing before the third.";
@@ -336,9 +345,9 @@ internal sealed class Loop(Steps steps, Uri backend, string secret, bool injectC
             throw new StepFailed($"The first mark moment was refused: {first.Error}");
         }
 
-        await Task.Delay(TimeSpan.FromSeconds(3)).ConfigureAwait(false);
+        await Task.Delay(Pace(3)).ConfigureAwait(false);
         _window!.Show(ScreenTwo);
-        await Task.Delay(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+        await Task.Delay(Pace(2)).ConfigureAwait(false);
         Front();
         var second = await Pipe.SendAsync(id => new MarkMomentCommand { RequestId = id }).ConfigureAwait(false);
         if (!second.Ok)
@@ -346,7 +355,7 @@ internal sealed class Loop(Steps steps, Uri backend, string secret, bool injectC
             throw new StepFailed($"The second mark moment was refused: {second.Error}");
         }
 
-        await Task.Delay(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+        await Task.Delay(Pace(2)).ConfigureAwait(false);
         return "Two moments marked, the screen changing between them.";
     }
 

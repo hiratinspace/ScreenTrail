@@ -1,0 +1,111 @@
+name: demo-recording
+
+# Records a demo video of ScreenTrail on the spare laptop: the whole loop with the real drafting model,
+# then a tour of the app. The MP4 stays on the laptop, in the signed-in user's Videos folder; nothing but
+# text leaves the machine. Takes over the keyboard, mouse and screen for about ten minutes.
+
+on:
+  push:
+    branches: [demo-recording]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo-recording
+  cancel-in-progress: true
+
+jobs:
+  record:
+    name: Spare laptop - record the demo video
+    if: vars.HW_RUNNER == 'true'
+    runs-on: [self-hosted, Windows, screentrail-win]
+    timeout-minutes: 35
+    env:
+      SCREENTRAIL_ALLOW_INPUT_INJECTION: '1'
+      DOTNET_NOLOGO: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+    defaults:
+      run:
+        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command ". '{0}'"
+    steps:
+      - name: Start from an empty work folder
+        working-directory: ${{ runner.temp }}
+        run: |
+          $workspace = $env:GITHUB_WORKSPACE
+          if (Test-Path -LiteralPath $workspace) {
+            cmd.exe /d /c rmdir /s /q "$workspace"
+            if (Test-Path -LiteralPath $workspace) { throw "Could not empty $workspace." }
+          }
+          New-Item -ItemType Directory -Path $workspace | Out-Null
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: The demo is not running
+        run: ./scripts/windows/check-demo-stopped.ps1
+
+      - name: Use the preinstalled .NET SDK
+        run: |
+          if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
+            $installed = Join-Path $env:ProgramFiles 'dotnet'
+            if (-not (Test-Path (Join-Path $installed 'dotnet.exe'))) { throw 'No .NET SDK on this runner.' }
+            [System.IO.File]::AppendAllText($env:GITHUB_PATH, "$installed`r`n")
+          }
+
+      # Pinned ffmpeg (gyan.dev essentials 7.1.1), checked by hash, kept outside the work folder.
+      - name: ffmpeg
+        run: |
+          $dir = Join-Path $env:LOCALAPPDATA 'ScreenTrail.Dev\tools\ffmpeg-7.1.1'
+          $exe = Join-Path $dir 'ffmpeg-7.1.1-essentials_build\bin\ffmpeg.exe'
+          if (-not (Test-Path -LiteralPath $exe)) {
+            $zip = Join-Path $env:RUNNER_TEMP 'ffmpeg.zip'
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+            $ProgressPreference = 'SilentlyContinue'
+            Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/GyanD/codexffmpeg/releases/download/7.1.1/ffmpeg-7.1.1-essentials_build.zip' -OutFile $zip
+            $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant()
+            if ($hash -ne '04861d3339c5ebe38b56c19a15cf2c0cc97f5de4fa8910e4d47e5e6404e4a2d4') { throw "ffmpeg zip hash mismatch: $hash" }
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
+            Remove-Item -LiteralPath $zip -Force
+          }
+          "FFMPEG_DIR=$(Split-Path $exe -Parent)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Record the demo
+        timeout-minutes: 25
+        run: |
+          $videos = Join-Path $env:USERPROFILE 'Videos'
+          New-Item -ItemType Directory -Force -Path $videos | Out-Null
+          $video = Join-Path $videos ("ScreenTrail-demo-{0}.mp4" -f (Get-Date -Format 'yyyyMMdd-HHmm'))
+          "DEMO_VIDEO=$video" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          ./scripts/windows/demo-recording/record-demo.ps1 -InjectClicks -DraftTimeout 300 -FfmpegDir $env:FFMPEG_DIR -VideoPath $video -OutDir (Join-Path $env:RUNNER_TEMP 'demo-recording')
+          exit 0
+
+      - name: Only text leaves this machine
+        if: always()
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'demo-outbox'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $log = Join-Path $env:RUNNER_TEMP 'demo-recording\e2e.log'
+          if (Test-Path -LiteralPath $log) { Copy-Item -LiteralPath $log -Destination (Join-Path $out 'record.txt') }
+          $info = Join-Path $out 'video.txt'
+          if ($env:DEMO_VIDEO -and (Test-Path -LiteralPath $env:DEMO_VIDEO)) {
+            $size = (Get-Item -LiteralPath $env:DEMO_VIDEO).Length
+            $probe = Join-Path $env:FFMPEG_DIR 'ffprobe.exe'
+            $duration = & $probe -v error -show_entries format=duration -of default=nw=1:nk=1 $env:DEMO_VIDEO 2>&1
+            "path: $env:DEMO_VIDEO`r`nbytes: $size`r`nduration_seconds: $duration" | Set-Content -LiteralPath $info -Encoding utf8
+          } else {
+            "no video at '$env:DEMO_VIDEO'" | Set-Content -LiteralPath $info -Encoding utf8
+          }
+          Get-Content -LiteralPath $info
+
+      - name: Upload text
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: demo-recording-text
+          path: ${{ runner.temp }}/demo-outbox/*.txt
+          if-no-files-found: warn
+          retention-days: 3
