@@ -20,7 +20,7 @@ RUN dotnet publish backend/src/ScreenTrail.Api/ScreenTrail.Api.csproj -c Release
 # Ubuntu chiseled: the .NET runtime and nothing else. No shell, no package manager, and a non-root user
 # by default. The app runs with InvariantGlobalization, so it needs no ICU. The container's health check
 # is the app itself (`--health-probe`), since there is no curl to run.
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.15-noble-chiseled@sha256:bcdfe6b8e923ad3d05f01dfa805ab97c99d742823ce030856002a6db38122712
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.15-noble-chiseled@sha256:9ff147edbb811d8943cef69d05ede5b54f1420e90e3485e2a09150b7ebc0a832
 WORKDIR /app
 COPY --from=build /app .
 USER $APP_UID
