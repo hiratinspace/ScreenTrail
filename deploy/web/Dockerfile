@@ -6,7 +6,7 @@
 # Both images are pinned by version and digest; change the tag and the digest together. The Node major
 # version is the one in .nvmrc (deployHeaders.test.ts checks).
 
-FROM node:24.22.2-alpine3.24@sha256:8a32c8cf649a49915a66e81e7a609223c708d0adabf288ee3f4077d765542f85 AS build
+FROM node:26.14.0-alpine3.24@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f AS build
 WORKDIR /repo/web
 COPY web/package.json web/package-lock.json ./
 # Exactly the lockfile, and no package's install scripts.
