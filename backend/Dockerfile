@@ -7,7 +7,7 @@
 # There is no `# syntax=` line, so the builder's own front end reads this file and nothing is fetched
 # by tag before the build; scripts/ci/check_images.py holds both rules (H-9).
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0.404-noble@sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0.404-noble@sha256:cf3f65c82e25016f002204a1940137934f5a368b4fa7084b6b744b08a4832eff AS build
 WORKDIR /repo
 COPY Directory.Build.props global.json .editorconfig ./
 COPY backend/Directory.Build.props backend/Directory.Packages.props backend/
