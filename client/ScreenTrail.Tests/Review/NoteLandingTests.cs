@@ -101,18 +101,4 @@ public sealed class NoteLandingTests
         Frames = [Frame("f1", 0) with { TsMs = 4_200 }, Frame("f2", 0) with { TsMs = 120_400 }],
         Transcript = [new TranscriptSegment { Id = "t1", TsMs = 61_000, EndMs = 64_000, Speaker = Speaker.Tech, Text = "Started it again." }],
     };
-
-    private static Frame Frame(string id, int masked) => new()
-    {
-        Id = id,
-        TsMs = 0,
-        Trigger = FrameTrigger.Click,
-        Image = $"{id}.png",
-        Width = 1920,
-        Height = 1080,
-        RedactionPending = false,
-        MaskedRegions = [.. Enumerable.Range(0, masked).Select(_ => new MaskedRegion { X = 0, Y = 0, Width = 10, Height = 10, Kind = MaskKind.Password })],
-        SensitiveContext = false,
-        ExcludedByUser = false,
-    };
 }

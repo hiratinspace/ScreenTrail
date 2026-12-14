@@ -44,4 +44,19 @@ internal static class ReviewFixture
             Transcript = [],
             Draft = draft,
         };
+
+    /// <summary>A frame with <paramref name="masked"/> password masks on it, for the tests that count masks.</summary>
+    public static Frame Frame(string id, int masked) => new()
+    {
+        Id = id,
+        TsMs = 0,
+        Trigger = FrameTrigger.Click,
+        Image = $"{id}.png",
+        Width = 1920,
+        Height = 1080,
+        RedactionPending = false,
+        MaskedRegions = [.. Enumerable.Range(0, masked).Select(_ => new MaskedRegion { X = 0, Y = 0, Width = 10, Height = 10, Kind = MaskKind.Password })],
+        SensitiveContext = false,
+        ExcludedByUser = false,
+    };
 }
