@@ -2400,7 +2400,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC4 No new warnings.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** In progress (2026-12-13), branch `st-145-share-test-helpers`.
+- **Status:** Built (2026-12-13), draft pull request #442, not merged. Eleven helpers shared (27 test files, 500 lines removed); the Mac run is 5807 tests before and after with the same names. Left alone because the copies differ: the three Diagnostics builders and the contrast parser in `RenderHarnessTests`.
 
 ---
 
