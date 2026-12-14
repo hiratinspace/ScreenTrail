@@ -307,7 +307,7 @@ public sealed class DiscardFollowUpTests : IAsyncDisposable
     {
         // Finalize writes the draft's outcome over the row. A row that was published, or discarded, in the
         // meantime keeps saying so: neither is a state drafting may undo.
-        var drafter = new Drafter { Outcome = drafted ? DraftOutcome.Success(Draft()) : DraftOutcome.Failure("The backend could not draft it.") };
+        var drafter = new ScriptedDrafter { Outcome = drafted ? DraftOutcome.Success(Draft()) : DraftOutcome.Failure("The backend could not draft it.") };
         _harness = await MachineHarness.StartAsync(drafter: drafter);
         var store = _harness.Store;
         var machine = _harness.Machine;
@@ -325,7 +325,7 @@ public sealed class DiscardFollowUpTests : IAsyncDisposable
     {
         // Second review of #243: the row said published and the tray went on saying "Draft ready", with
         // the count still counting it, and the tray's Discard still able to delete a session in the PSA.
-        var drafter = new Drafter { Outcome = DraftOutcome.Success(Draft()) };
+        var drafter = new ScriptedDrafter { Outcome = DraftOutcome.Success(Draft()) };
         _harness = await MachineHarness.StartAsync(drafter: drafter);
         var store = _harness.Store;
         var machine = _harness.Machine;
@@ -351,7 +351,7 @@ public sealed class DiscardFollowUpTests : IAsyncDisposable
     [Fact]
     public async Task PublishingAnOlderDraftChangesTheCountAndNothingElse()
     {
-        var drafter = new Drafter { Outcome = DraftOutcome.Success(Draft()) };
+        var drafter = new ScriptedDrafter { Outcome = DraftOutcome.Success(Draft()) };
         _harness = await MachineHarness.StartAsync(drafter: drafter);
         var store = _harness.Store;
         var machine = _harness.Machine;
@@ -417,7 +417,7 @@ public sealed class DiscardFollowUpTests : IAsyncDisposable
         // The machine moves off a session only when it is resting on it. A publish of the last session's
         // note while the next one records moves the count, and the recording, the pill and its session
         // stay exactly as they were (INV-4).
-        var drafter = new Drafter { Outcome = DraftOutcome.Success(Draft()) };
+        var drafter = new ScriptedDrafter { Outcome = DraftOutcome.Success(Draft()) };
         _harness = await MachineHarness.StartAsync(drafter: drafter);
         var store = _harness.Store;
         var machine = _harness.Machine;
@@ -558,24 +558,6 @@ public sealed class DiscardFollowUpTests : IAsyncDisposable
     /// a store as slow as one with secure delete and a thousand screenshots, for as long as the test needs.
     /// Not sealed, because DispatchProxy derives from it.
     /// </summary>
-    /// <summary>Drafts as told, and can do something to the store while it is drafting.</summary>
-    private sealed class Drafter : IDrafter
-    {
-        public DraftOutcome Outcome { get; set; } = DraftOutcome.Failure("not drafted");
-
-        public Func<string, Task<bool>>? Drafting { get; set; }
-
-        public async Task<DraftOutcome> DraftAsync(string sessionId, CancellationToken ct = default)
-        {
-            if (Drafting is { } drafting)
-            {
-                _ = await drafting(sessionId);
-            }
-
-            return Outcome;
-        }
-    }
-
     /// <summary>The real store, whose deleting of a discarded session's content fails, as a full disk's would.</summary>
     public class FailingPurge : DispatchProxy
     {

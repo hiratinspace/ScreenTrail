@@ -415,21 +415,4 @@ public sealed class NamedDiscardTests : IAsyncDisposable
 
         public Task MarkMomentAsync(CancellationToken ct = default) => Task.CompletedTask;
     }
-
-    private sealed class ScriptedDrafter : IDrafter
-    {
-        public DraftOutcome Outcome { get; set; } = DraftOutcome.Failure("not drafted");
-
-        public Func<string, Task<bool>>? Drafting { get; set; }
-
-        public async Task<DraftOutcome> DraftAsync(string sessionId, CancellationToken ct = default)
-        {
-            if (Drafting is { } drafting)
-            {
-                _ = await drafting(sessionId);
-            }
-
-            return Outcome;
-        }
-    }
 }
