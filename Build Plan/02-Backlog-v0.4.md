@@ -2391,6 +2391,17 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** Yes
 - **Status:** Built (2026-11-27), merged (#399, landed on main by #400). All eight findings: ReadyToRun and one theme at start (D-28), idle timers and cached preferences (D-29), the session opening before the PSA answers (D-19), the pane kept while the next loads (D-20 a), persistent pane hosts with a fade (D-26), the motion helper and DS 9.5 reduce motion (D-32), Text size (D-14), the taskbar overlay (D-15). Not done: the jump list, the draft filled in place (D-20 b), hiding the window on close, the per-template hover and popup motion, rows as minimums. Laptop: the Windows checks in spec v0.7.24.
 
+### **ST-145 · Client tests: share the helpers that are exact copies**
+- **Why:** Several test files in `client/ScreenTrail.Tests` carry private copies of the same small fake or helper. One shared copy each is less code to keep in step. No product code changes.
+- **Acceptance criteria:**
+  - AC1 Each helper that existed as exact copies exists once; the private copies are gone.
+  - AC2 The Mac test run reports the same 5807 tests, all passing; the list of test names is unchanged.
+  - AC3 No assertion is removed or weakened; a guard test file changes nothing but the shared fake it uses.
+  - AC4 No new warnings.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** In progress (2026-12-13), branch `st-145-share-test-helpers`.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
