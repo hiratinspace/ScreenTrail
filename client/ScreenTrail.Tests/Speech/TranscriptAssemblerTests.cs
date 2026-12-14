@@ -1,5 +1,6 @@
 using ScreenTrail.Core.Speech;
 using ScreenTrail.Shared.Schema;
+using ScreenTrail.Tests.Review;
 
 namespace ScreenTrail.Tests.Speech;
 
@@ -176,17 +177,8 @@ public sealed class TranscriptAssemblerTests
         Assert.Empty(SessionValidator.Validate(session));
     }
 
-    private static Session ReviewFixtureSession(TranscriptAssembler assembler) => new()
+    private static Session ReviewFixtureSession(TranscriptAssembler assembler) => ReviewFixture.Session() with
     {
-        SchemaVersion = "session.v1",
-        SessionId = "s-1",
-        StartedAt = DateTimeOffset.UnixEpoch,
-        RemoteTool = new RemoteTool { Kind = RemoteToolKind.Screenconnect },
-        PartialCapture = false,
-        FramesPurgedUnredacted = 0,
-        LocalOnly = false,
-        Events = [],
-        Frames = [],
         Transcript =
         [
             assembler.Add(Heard("Found the spooler stopped.", 3000, 0.9, startMs: 1000))!,

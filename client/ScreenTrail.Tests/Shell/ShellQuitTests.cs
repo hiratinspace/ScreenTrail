@@ -17,7 +17,7 @@ public sealed class ShellQuitTests
     [Fact]
     public async Task APaneThatFinishesLetsQuitShutDownAtOnce()
     {
-        var clock = new HandClock();
+        var clock = new TickingTime(DateTimeOffset.UnixEpoch);
         var quit = new ShellQuit(clock, Bound);
         var released = new TaskCompletionSource();
         var shutdowns = 0;
@@ -34,7 +34,7 @@ public sealed class ShellQuitTests
     [Fact]
     public async Task APaneThatNeverFinishesIsGivenUpOnAtTheBound()
     {
-        var clock = new HandClock();
+        var clock = new TickingTime(DateTimeOffset.UnixEpoch);
         var quit = new ShellQuit(clock, Bound);
         var shutdowns = 0;
 
@@ -52,7 +52,7 @@ public sealed class ShellQuitTests
     [Fact]
     public async Task ShutdownRunsWhenThePaneFails()
     {
-        var quit = new ShellQuit(new HandClock(), Bound);
+        var quit = new ShellQuit(new TickingTime(DateTimeOffset.UnixEpoch), Bound);
         var shutdowns = 0;
 
         await quit.QuitAsync(() => quit.WindowClosed(Task.FromException(new IOException("the pipe went"))), () => shutdowns++);
@@ -64,7 +64,7 @@ public sealed class ShellQuitTests
     public async Task ShutdownRunsWhenClosingTheWindowFails()
     {
         // The service down, or the window already half gone: Quit is still Quit.
-        var quit = new ShellQuit(new HandClock(), Bound);
+        var quit = new ShellQuit(new TickingTime(DateTimeOffset.UnixEpoch), Bound);
         var shutdowns = 0;
 
         await quit.QuitAsync(() => throw new InvalidOperationException("the window is closing already"), () => shutdowns++);
@@ -77,7 +77,7 @@ public sealed class ShellQuitTests
     {
         // The shell window closed by its X, then Quit from the tray a moment later, with no window open.
         // The closed window's pane was still writing, and Quit used to shut down without it.
-        var quit = new ShellQuit(new HandClock(), Bound);
+        var quit = new ShellQuit(new TickingTime(DateTimeOffset.UnixEpoch), Bound);
         var earlier = new TaskCompletionSource();
         quit.WindowClosed(earlier.Task);
         var shutdowns = 0;
@@ -94,7 +94,7 @@ public sealed class ShellQuitTests
     [Fact]
     public async Task TheEarlierWindowAndTheOpenOneAreBothWaitedFor()
     {
-        var quit = new ShellQuit(new HandClock(), Bound);
+        var quit = new ShellQuit(new TickingTime(DateTimeOffset.UnixEpoch), Bound);
         var earlier = new TaskCompletionSource();
         var open = new TaskCompletionSource();
         quit.WindowClosed(earlier.Task);
@@ -113,7 +113,7 @@ public sealed class ShellQuitTests
     [Fact]
     public async Task ASecondQuitWaitsOnTheFirstRatherThanShuttingDownAtOnce()
     {
-        var quit = new ShellQuit(new HandClock(), Bound);
+        var quit = new ShellQuit(new TickingTime(DateTimeOffset.UnixEpoch), Bound);
         var released = new TaskCompletionSource();
         var closes = 0;
         var shutdowns = 0;
@@ -129,78 +129,5 @@ public sealed class ShellQuitTests
 
         Assert.Equal(1, closes);
         Assert.Equal(1, shutdowns);
-    }
-
-    /// <summary>A clock whose timers fire only when the test moves it.</summary>
-    private sealed class HandClock : TimeProvider
-    {
-        private readonly List<HandTimer> _timers = [];
-        private long _ticks = DateTimeOffset.UnixEpoch.UtcTicks;
-
-        public override DateTimeOffset GetUtcNow() => new(_ticks, TimeSpan.Zero);
-
-        public override long GetTimestamp() => _ticks;
-
-        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-        {
-            var timer = new HandTimer(this, callback, state);
-            _ = timer.Change(dueTime, period);
-            lock (_timers)
-            {
-                _timers.Add(timer);
-            }
-
-            return timer;
-        }
-
-        public void Advance(TimeSpan by)
-        {
-            var until = _ticks + by.Ticks;
-            while (true)
-            {
-                HandTimer? next;
-                lock (_timers)
-                {
-                    next = _timers.Where(t => t.DueAt is { } due && due <= until).OrderBy(t => t.DueAt).FirstOrDefault();
-                }
-
-                if (next is null)
-                {
-                    break;
-                }
-
-                _ticks = next.DueAt!.Value;
-                next.Fire();
-            }
-
-            _ticks = until;
-        }
-
-        private sealed class HandTimer(HandClock clock, TimerCallback callback, object? state) : ITimer
-        {
-            public long? DueAt { get; private set; }
-
-            public bool Change(TimeSpan dueTime, TimeSpan period)
-            {
-                DueAt = dueTime == Timeout.InfiniteTimeSpan ? null : clock._ticks + dueTime.Ticks;
-                return true;
-            }
-
-            public void Fire()
-            {
-                DueAt = null;
-                callback(state);
-            }
-
-            public void Dispose() => DueAt = null;
-
-            public ValueTask DisposeAsync()
-            {
-                Dispose();
-                return ValueTask.CompletedTask;
-            }
-        }
     }
 }

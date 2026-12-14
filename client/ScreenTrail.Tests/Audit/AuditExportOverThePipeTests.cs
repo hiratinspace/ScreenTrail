@@ -228,11 +228,6 @@ public sealed class AuditExportOverThePipeTests : IAsyncDisposable
         public Task<IpcEvent?> ReplyToAsync(IpcCommand command, Guid caller, CancellationToken ct = default) => settings.ReplyToAsync(command, ct);
     }
 
-    private sealed class AnyClient : IClientVerifier
-    {
-        public ValueTask<string?> VerifyAsync(System.IO.Pipes.PipeStream connection, CancellationToken ct = default) => ValueTask.FromResult<string?>(null);
-    }
-
     private sealed class NoAudit : IAuditLog
     {
         public Task RecordAsync(string type, string? sessionId = null, long? count = null, string? detail = null, CancellationToken ct = default) => Task.CompletedTask;

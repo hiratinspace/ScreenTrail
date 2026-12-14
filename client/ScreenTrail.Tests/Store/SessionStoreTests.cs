@@ -4,6 +4,7 @@ using System.Text;
 using Microsoft.Data.Sqlite;
 using ScreenTrail.Core.Store;
 using ScreenTrail.Shared.Schema;
+using ScreenTrail.Tests.Review;
 
 namespace ScreenTrail.Tests.Store;
 
@@ -385,7 +386,7 @@ public sealed class SessionStoreTests : IAsyncDisposable
         await store.SaveRedactedFrameAsync("s1", Staged("f1", 1000, Bytes(0xAA, 2000)), Outcome(Bytes(0xBB, 1500), "Service status: Stopped"));
         await store.AppendEventAsync("s1", new ClickEvent { TsMs = 990, X = 1, Y = 1, Button = MouseButton.Left });
         await store.AppendTranscriptAsync("s1", new TranscriptSegment { Id = "t1", TsMs = 995, EndMs = 1200, Speaker = Speaker.Tech, Text = "hi" });
-        await store.SaveDraftAsync("s1", Note());
+        await store.SaveDraftAsync("s1", ReviewFixture.Draft());
 
         Assert.Equal(1, await store.DiscardSessionAsync("s1"));
 
@@ -413,20 +414,6 @@ public sealed class SessionStoreTests : IAsyncDisposable
         Assert.Equal(0, await store.DiscardSessionAsync("never-existed"));
         Assert.Empty(await store.GetAuditAsync("never-existed"));
     }
-
-    private static DraftNote Note() => new()
-    {
-        Problem = "Nothing printed.",
-        Steps = [new DraftStep { Text = "Started the spooler.", Confidence = StepConfidence.High, FrameRefs = [] }],
-        Result = "It prints.",
-        FollowUps = [],
-        SuggestedTitle = "Printer offline",
-        SuggestedTimeMinutes = 30,
-        KbCandidate = false,
-        KbReason = "one-off",
-        Source = DraftSource.Cloud,
-        PromptVersion = "note_v2",
-    };
 
     [Fact]
     public async Task BlurringAFrameLeavesTheStoreHoldingOnlyTheBlurredImage()

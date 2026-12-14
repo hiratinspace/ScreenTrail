@@ -1,4 +1,3 @@
-using System.IO.Pipes;
 using ScreenTrail.Core.Audit;
 using ScreenTrail.Core.Capabilities;
 using ScreenTrail.Core.Ipc;
@@ -371,11 +370,6 @@ public sealed class PipeSettingsGatewaysTests : IAsyncDisposable
 
             return Task.FromResult(Reply(command));
         }
-    }
-
-    private sealed class AnyClient : IClientVerifier
-    {
-        public ValueTask<string?> VerifyAsync(PipeStream connection, CancellationToken ct = default) => ValueTask.FromResult<string?>(null);
     }
 
     private sealed class NoAudit : IAuditLog

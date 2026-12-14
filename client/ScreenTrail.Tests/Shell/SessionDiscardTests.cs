@@ -1,4 +1,3 @@
-using System.IO.Pipes;
 using ScreenTrail.Core.History;
 using ScreenTrail.Core.Ipc;
 using ScreenTrail.Core.Outbox;
@@ -385,7 +384,7 @@ public sealed class SessionDiscardTests : IAsyncDisposable
     {
         _harness = await MachineHarness.StartAsync();
         var handler = new DiscardsOnly(_harness.Machine, new DiscardCommands(_harness.Machine));
-        _server = new IpcServer(IpcServer.DefaultPipeFactory(_pipeName), _token, new AcceptAll(), handler, _harness.Store, "0.0.1-test");
+        _server = new IpcServer(IpcServer.DefaultPipeFactory(_pipeName), _token, new AnyClient(), handler, _harness.Store, "0.0.1-test");
         _server.Start();
         _connection = new CaptureConnection(
             _state,
@@ -448,10 +447,5 @@ public sealed class SessionDiscardTests : IAsyncDisposable
 
         public Task<IpcEvent?> ReplyToAsync(IpcCommand command, Guid caller, CancellationToken ct = default) =>
             Task.FromResult<IpcEvent?>(command is RequestConfirmationCommand request ? discards.Confirm(request, caller) : null);
-    }
-
-    private sealed class AcceptAll : IClientVerifier
-    {
-        public ValueTask<string?> VerifyAsync(PipeStream connection, CancellationToken ct = default) => ValueTask.FromResult<string?>(null);
     }
 }
