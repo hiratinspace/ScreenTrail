@@ -219,11 +219,6 @@ public sealed class StoreUnavailableTests : IAsyncDisposable
         }
     }
 
-    private sealed class AnyClient : IClientVerifier
-    {
-        public ValueTask<string?> VerifyAsync(System.IO.Pipes.PipeStream connection, CancellationToken ct = default) => ValueTask.FromResult<string?>(null);
-    }
-
     private sealed class FixedKey(byte[] key) : IStoreKeyProvider
     {
         public byte[] GetKey() => (byte[])key.Clone();
