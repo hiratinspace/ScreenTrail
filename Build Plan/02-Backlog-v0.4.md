@@ -2400,7 +2400,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC4 No new warnings.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** In progress (2026-12-13), branch `st-146-backend-test-helpers`.
+- **Status:** Built (2026-12-13), draft pull request #443, not merged. Nine seeding copies now call `ApiFixture.SeedTechnicianAsync()`, one `WebApplicationFactoryHost`, two shared sample notes in `Publish/PublishNotes.cs` (17 test files, 299 lines removed, 142 added); 1830 tests before and after with the same names. Copies that differ were left alone.
 
 ---
 
