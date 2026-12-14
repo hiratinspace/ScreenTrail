@@ -2391,6 +2391,17 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** Yes
 - **Status:** Built (2026-11-27), merged (#399, landed on main by #400). All eight findings: ReadyToRun and one theme at start (D-28), idle timers and cached preferences (D-29), the session opening before the PSA answers (D-19), the pane kept while the next loads (D-20 a), persistent pane hosts with a fade (D-26), the motion helper and DS 9.5 reduce motion (D-32), Text size (D-14), the taskbar overlay (D-15). Not done: the jump list, the draft filled in place (D-20 b), hiding the window on close, the per-template hover and popup motion, rows as minimums. Laptop: the Windows checks in spec v0.7.24.
 
+### **ST-147 · Backend: one in-flight gate behind the publish and drafting limits**
+- **Why:** The limit on publishes in flight and the limit on drafts in flight are the same counting logic written twice. One shared gate, with each limiter keeping its own numbers and words, is less code to keep in step. No behavior changes.
+- **Acceptance criteria:**
+  - AC1 Both limiters keep their own limits, wait times, codes and sentences, each pinned by a test.
+  - AC2 A refused request gets exactly the same status, headers and body as before (test).
+  - AC3 The backend test run reports the 1830 existing tests, same names, all passing, plus any added.
+  - AC4 No new warnings; no route, setting name or response shape changes.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-13), draft pull request #444, not merged. The counting, the lease and the middleware live once in `Endpoints/InFlightGate.cs`; `PublishConcurrency` and `DraftingConcurrency` keep their names, limits, wait time, codes and sentences (364 product lines became 301). Seven tests written first in `InFlightLimitsTests` pin the exact sentences, the limits, the drafting refusal over HTTP, that the two count apart, and that a draft gives its place back after a failure or a cancel; 1830 tests became 1837, all passing.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
