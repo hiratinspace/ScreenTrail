@@ -1,5 +1,4 @@
 using ScreenTrail.Api.Publish;
-using ScreenTrail.Api.Summarize;
 
 namespace ScreenTrail.Api.Tests.Publish;
 
@@ -9,7 +8,7 @@ public sealed class KbArticleFormatterTests
     [Fact]
     public void TheNoteBecomesHeadingsListsAndParagraphsWithTheTicketNamed()
     {
-        var html = KbArticleFormatter.Html(Note(), ticketId: "48213", frameCount: 2);
+        var html = KbArticleFormatter.Html(PublishNotes.Recurring(), ticketId: "48213", frameCount: 2);
 
         Assert.Contains("<h3>Problem</h3><p>Printer offline in reception.</p>", html, StringComparison.Ordinal);
         Assert.Contains("<h3>Steps</h3><ol><li>Checked the spooler service; it was stopped.</li></ol>", html, StringComparison.Ordinal);
@@ -21,25 +20,11 @@ public sealed class KbArticleFormatterTests
     public void TextIsEscapedSoAScreenCannotWriteHtmlIntoTheKnowledgeBase()
     {
         // T7: text on a customer's screen steers the note. In a knowledge base it would also render.
-        var note = Note() with { Problem = "Run <script>alert(1)</script> & see" };
+        var note = PublishNotes.Recurring() with { Problem = "Run <script>alert(1)</script> & see" };
 
         var html = KbArticleFormatter.Html(note, "1", 0);
 
         Assert.DoesNotContain("<script>", html, StringComparison.Ordinal);
         Assert.Contains("&lt;script&gt;alert(1)&lt;/script&gt; &amp; see", html, StringComparison.Ordinal);
     }
-
-    private static DraftJson Note() => new()
-    {
-        Problem = "Printer offline in reception.",
-        Steps = [new DraftStepJson { Text = "Checked the spooler service; it was stopped.", Confidence = "high" }],
-        Result = "Printing works again.",
-        FollowUps = [],
-        SuggestedTitle = "Printer offline: Acme Dental",
-        SuggestedTimeMinutes = 23,
-        KbCandidate = true,
-        KbReason = "Recurring",
-        Source = "cloud",
-        PromptVersion = "note_v2",
-    };
 }

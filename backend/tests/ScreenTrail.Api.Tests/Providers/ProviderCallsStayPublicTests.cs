@@ -4,8 +4,6 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using ScreenTrail.Api.Auth;
-using ScreenTrail.Api.Data;
 using ScreenTrail.Api.Endpoints;
 using ScreenTrail.Api.Vault;
 
@@ -67,7 +65,7 @@ public sealed class ProviderCallsStayPublicTests(ApiFixture api) : IClassFixture
     public async Task DevelopmentMayStoreALocalSiteWhenItSaysSoOutLoud()
     {
         using var service = Host(allowPrivate: true);
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(service, api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
 
         using var put = await client.StoreIntegrationAsOwnerAsync(api, "hudu", new StoreIntegrationRequest("https://localhost:8443", "hudu-api-key-0001"));
@@ -102,7 +100,7 @@ public sealed class ProviderCallsStayPublicTests(ApiFixture api) : IClassFixture
     /// <summary>Straight into the vault, past the endpoint's own check: a row from before it, or one a public name now answers for with a private address.</summary>
     private async Task<string> StoreAsync(WebApplicationFactory<Program> service, string provider, string site)
     {
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var scope = service.Services.CreateScope();
         await scope.ServiceProvider.GetRequiredService<IIntegrationVault>().StoreAsync(tenantId, provider, site, "acme+PUB:PRIV-0001", TestContext.Current.CancellationToken);
         return api.Issuer.ForDevice(tenantId, userId, deviceId).Token;
@@ -113,20 +111,5 @@ public sealed class ProviderCallsStayPublicTests(ApiFixture api) : IClassFixture
         var client = service.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return client;
-    }
-
-    private async Task<(Guid TenantId, Guid UserId, Guid DeviceId)> SeedAsync()
-    {
-        var tenantId = Guid.NewGuid();
-        var userId = Guid.NewGuid();
-        var deviceId = Guid.NewGuid();
-        _ = await api.UseAsync(async db =>
-        {
-            db.Tenants.Add(new Tenant { Id = tenantId, Name = "Acme IT", Seats = 5, CreatedAt = DateTimeOffset.UtcNow });
-            db.Users.Add(new User { Id = userId, TenantId = tenantId, Email = $"{userId:N}@acme.example", DisplayName = "A Technician", CreatedAt = DateTimeOffset.UtcNow });
-            db.Devices.Add(new Device { Id = deviceId, TenantId = tenantId, UserId = userId, Name = "TECH-LAPTOP", TokenHash = DeviceTokens.Hash(DeviceTokens.Create()), ActivatedAt = DateTimeOffset.UtcNow });
-            return await db.SaveChangesAsync();
-        });
-        return (tenantId, userId, deviceId);
     }
 }

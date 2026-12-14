@@ -1,13 +1,10 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http;
-using ScreenTrail.Api.Auth;
-using ScreenTrail.Api.Data;
 using ScreenTrail.Api.Endpoints;
 using ScreenTrail.Api.Providers.ConnectWise;
 using ScreenTrail.Api.Providers.Hudu;
@@ -28,7 +25,7 @@ public sealed class IntegrationCheckTests(ApiFixture api) : IClassFixture<ApiFix
     {
         var cw = new ScriptedConnectWise();
         using var host = HostWith(cw, new ScriptedHudu());
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(host, api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
         using var put = await client.StoreIntegrationAsOwnerAsync(api, "connectwise", new StoreIntegrationRequest("https://na.myconnectwise.net", "acme+PUB:PRIV-1234"));
 
@@ -50,7 +47,7 @@ public sealed class IntegrationCheckTests(ApiFixture api) : IClassFixture<ApiFix
     {
         var cw = new ScriptedConnectWise { Failing = HttpStatusCode.Unauthorized };
         using var host = HostWith(cw, new ScriptedHudu());
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(host, api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
         using var put = await client.StoreIntegrationAsOwnerAsync(api, "connectwise", new StoreIntegrationRequest("https://na.myconnectwise.net", "acme+PUB:WRONG-0000"));
 
@@ -75,7 +72,7 @@ public sealed class IntegrationCheckTests(ApiFixture api) : IClassFixture<ApiFix
         var cw = new ScriptedConnectWise { Failing = HttpStatusCode.Unauthorized };
         var hudu = new ScriptedHudu { Failing = HttpStatusCode.Unauthorized };
         using var host = HostWith(cw, hudu);
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(host, api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
         using var put = provider == "connectwise"
             ? await client.StoreIntegrationAsOwnerAsync(api, provider, new StoreIntegrationRequest("https://na.myconnectwise.net", "acme+PUB:WRONG-0000"))
@@ -101,7 +98,7 @@ public sealed class IntegrationCheckTests(ApiFixture api) : IClassFixture<ApiFix
         // the ScreenTrail owner to finish the ConnectWise setup; the owner, on the card, is told the setting.
         var cw = new ScriptedConnectWise();
         using var host = HostWith(cw, new ScriptedHudu(), clientId: string.Empty);
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(host, api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
         using var put = await client.StoreIntegrationAsOwnerAsync(api, "connectwise", new StoreIntegrationRequest("https://na.myconnectwise.net", "acme+PUB:PRIV-1234"));
         using var owner = await host.Factory.OwnerClientAsync(api, tenantId);
@@ -134,7 +131,7 @@ public sealed class IntegrationCheckTests(ApiFixture api) : IClassFixture<ApiFix
         var cw = new ScriptedConnectWise();
         var hudu = new ScriptedHudu();
         using var host = HostWith(cw, hudu);
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(host, api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
         using var storedCw = await client.StoreIntegrationAsOwnerAsync(api, "connectwise", new StoreIntegrationRequest("https://na.myconnectwise.net", "acme+PUB:PRIV-1234"));
         using var storedHudu = await client.StoreIntegrationAsOwnerAsync(api, "hudu", new StoreIntegrationRequest("https://acme.huducloud.com", "hudu-api-key-5678"));
@@ -172,7 +169,7 @@ public sealed class IntegrationCheckTests(ApiFixture api) : IClassFixture<ApiFix
     {
         var hudu = new ScriptedHudu();
         using var host = HostWith(new ScriptedConnectWise(), hudu);
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(host, api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
         using var put = await client.StoreIntegrationAsOwnerAsync(api, "hudu", new StoreIntegrationRequest("https://acme.huducloud.com", "hudu-api-key-5678"));
 
@@ -187,7 +184,7 @@ public sealed class IntegrationCheckTests(ApiFixture api) : IClassFixture<ApiFix
     public async Task NothingConnectedIsNotFound()
     {
         using var host = HostWith(new ScriptedConnectWise(), new ScriptedHudu());
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(host, api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
 
         using var response = await client.PostAsync(new Uri("/v1/integrations/connectwise/check", UriKind.Relative), null, TestContext.Current.CancellationToken);
@@ -210,27 +207,5 @@ public sealed class IntegrationCheckTests(ApiFixture api) : IClassFixture<ApiFix
         var client = host.Factory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return client;
-    }
-
-    private async Task<(Guid TenantId, Guid UserId, Guid DeviceId)> SeedAsync()
-    {
-        var tenantId = Guid.NewGuid();
-        var userId = Guid.NewGuid();
-        var deviceId = Guid.NewGuid();
-        _ = await api.UseAsync(async db =>
-        {
-            db.Tenants.Add(new Tenant { Id = tenantId, Name = "Acme IT", Seats = 5, CreatedAt = DateTimeOffset.UtcNow });
-            db.Users.Add(new User { Id = userId, TenantId = tenantId, Email = $"{userId:N}@acme.example", DisplayName = "A Technician", CreatedAt = DateTimeOffset.UtcNow });
-            db.Devices.Add(new Device { Id = deviceId, TenantId = tenantId, UserId = userId, Name = "TECH-LAPTOP", TokenHash = DeviceTokens.Hash(DeviceTokens.Create()), ActivatedAt = DateTimeOffset.UtcNow });
-            return await db.SaveChangesAsync();
-        });
-        return (tenantId, userId, deviceId);
-    }
-
-    private sealed class WebApplicationFactoryHost(WebApplicationFactory<Program> factory) : IDisposable
-    {
-        public WebApplicationFactory<Program> Factory { get; } = factory;
-
-        public void Dispose() => Factory.Dispose();
     }
 }

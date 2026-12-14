@@ -5,7 +5,7 @@ using System.Text.Json;
 using ScreenTrail.Api.Providers;
 using ScreenTrail.Api.Providers.ConnectWise;
 using ScreenTrail.Api.Publish;
-using ScreenTrail.Api.Summarize;
+using ScreenTrail.Api.Tests.Publish;
 
 namespace ScreenTrail.Api.Tests.Providers.ConnectWise;
 
@@ -439,19 +439,7 @@ public sealed class ConnectWiseProviderTests : IDisposable
             Minutes = 30,
             StartedAt = DateTimeOffset.MaxValue.AddMinutes(-1),
             Destinations = ["time_entry"],
-            Note = new DraftJson
-            {
-                Problem = "Printer offline in reception.",
-                Steps = [new DraftStepJson { Text = "Restarted the spooler.", Confidence = "high", FrameRefs = [] }],
-                Result = "Printing works again.",
-                FollowUps = [],
-                SuggestedTitle = "Printer offline",
-                SuggestedTimeMinutes = 23,
-                KbCandidate = false,
-                KbReason = "One-off fix",
-                Source = "cloud",
-                PromptVersion = "note_v2",
-            },
+            Note = PublishNotes.OneOff(),
         };
 
         var response = await Publisher.PublishAsync(Provider(), bundle, ct: TestContext.Current.CancellationToken);

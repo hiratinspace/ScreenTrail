@@ -14,7 +14,6 @@ using ScreenTrail.Api.Endpoints;
 using ScreenTrail.Api.Providers.ConnectWise;
 using ScreenTrail.Api.Providers.Hudu;
 using ScreenTrail.Api.Publish;
-using ScreenTrail.Api.Summarize;
 using ScreenTrail.Api.Tests.Providers.ConnectWise;
 using ScreenTrail.Api.Tests.Providers.Hudu;
 
@@ -175,19 +174,7 @@ public sealed class PublishTrustTests(ApiFixture api) : IClassFixture<ApiFixture
         Billable = true,
         Footer = true,
         Destinations = ["ticket_note", "time_entry"],
-        Note = new DraftJson
-        {
-            Problem = "Printer offline in reception.",
-            Steps = [new DraftStepJson { Text = "Checked the spooler service; it was stopped.", Confidence = "high" }],
-            Result = "Printing works again.",
-            FollowUps = [],
-            SuggestedTitle = "Printer offline: Acme Dental",
-            SuggestedTimeMinutes = 23,
-            KbCandidate = true,
-            KbReason = "Recurring",
-            Source = "cloud",
-            PromptVersion = "note_v2",
-        },
+        Note = PublishNotes.Recurring(),
         Frames = [],
     };
 
