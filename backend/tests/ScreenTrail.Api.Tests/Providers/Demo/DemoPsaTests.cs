@@ -15,7 +15,6 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using ScreenTrail.Api.Auth;
 using ScreenTrail.Api.Data;
 using ScreenTrail.Api.Endpoints;
 using ScreenTrail.Api.Providers;
@@ -70,7 +69,7 @@ public sealed class DemoPsaTests(ApiFixture api) : IClassFixture<ApiFixture>
         // publish reaches, so it is all the list says: a ConnectWise row would put a real product's name
         // on a note that went to the demo.
         using var host = Demo();
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using (var scope = host.Services.CreateScope())
         {
             await scope.ServiceProvider.GetRequiredService<IIntegrationVault>().StoreAsync(tenantId, "connectwise", "https://na.myconnectwise.net", "acme+PUB:PRIV-0001", TestContext.Current.CancellationToken);
@@ -94,7 +93,7 @@ public sealed class DemoPsaTests(ApiFixture api) : IClassFixture<ApiFixture>
         // In any environment: a row stored as demo-psa would make a real tenant's integration look like
         // the demo in the client. Only connectwise and hudu are provider names now (2026-11-15 review),
         // so a demo name is refused as any other name is, on the owner's route and the device's.
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(api, Token(tenantId, userId, deviceId));
 
         using var put = await client.StoreIntegrationAsOwnerAsync(api, provider, new StoreIntegrationRequest("https://example.com", "key-0001"));
@@ -110,7 +109,7 @@ public sealed class DemoPsaTests(ApiFixture api) : IClassFixture<ApiFixture>
     public async Task TicketSearchFindsTheDentalPrinterTicket()
     {
         using var host = Demo();
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(host, Token(tenantId, userId, deviceId));
 
         var found = await client.GetFromJsonAsync<TicketSearchResponse>(new Uri("/v1/psa/tickets?q=printer", UriKind.Relative), TestContext.Current.CancellationToken);
@@ -127,7 +126,7 @@ public sealed class DemoPsaTests(ApiFixture api) : IClassFixture<ApiFixture>
     public async Task APublishLandsOnTheDemoTicketAndTheReadEndpointShowsIt()
     {
         using var host = Demo(from: IPAddress.Loopback);
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(host, Token(tenantId, userId, deviceId));
         var request = JsonNode.Parse(Contract())!;
         request["destinations"] = new JsonArray("ticket_note", "time_entry", "kb_article");
@@ -308,7 +307,7 @@ public sealed class DemoPsaTests(ApiFixture api) : IClassFixture<ApiFixture>
         // demo's company, so the publish found it stale and deleted it. The demo matches in memory and
         // leaves the table as it was.
         using var host = Demo();
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         _ = await MapByHandAsync(tenantId);
         var before = await MappingsOfAsync(tenantId);
         using var client = Client(host, Token(tenantId, userId, deviceId));
@@ -333,7 +332,7 @@ public sealed class DemoPsaTests(ApiFixture api) : IClassFixture<ApiFixture>
         // E-02: the device names a company the demo does not have; the demo's ticket is Acme Dental's,
         // so the article is filed there, and the tenant's own mappings are neither read nor written.
         using var host = Demo();
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(host, Token(tenantId, userId, deviceId));
         var request = JsonNode.Parse(Contract())!;
         request["destinations"] = new JsonArray("kb_article");
@@ -356,7 +355,7 @@ public sealed class DemoPsaTests(ApiFixture api) : IClassFixture<ApiFixture>
         // The demo is what Settings shows while it is on, so a change made there would land on the
         // tenant's real rows unseen: a demo company over a real mapping, or a mapping or credential gone.
         using var host = Demo();
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         _ = await MapByHandAsync(tenantId);
         using (var scope = host.Services.CreateScope())
         {
@@ -479,21 +478,6 @@ public sealed class DemoPsaTests(ApiFixture api) : IClassFixture<ApiFixture>
     }
 
     private string Token(Guid tenantId, Guid userId, Guid deviceId) => api.Issuer.ForDevice(tenantId, userId, deviceId).Token;
-
-    private async Task<(Guid TenantId, Guid UserId, Guid DeviceId)> SeedAsync()
-    {
-        var tenantId = Guid.NewGuid();
-        var userId = Guid.NewGuid();
-        var deviceId = Guid.NewGuid();
-        _ = await api.UseAsync(async db =>
-        {
-            db.Tenants.Add(new Tenant { Id = tenantId, Name = "Acme IT", Seats = 5, CreatedAt = DateTimeOffset.UtcNow });
-            db.Users.Add(new User { Id = userId, TenantId = tenantId, Email = $"{userId:N}@acme.example", DisplayName = "A Technician", CreatedAt = DateTimeOffset.UtcNow });
-            db.Devices.Add(new Device { Id = deviceId, TenantId = tenantId, UserId = userId, Name = "TECH-LAPTOP", TokenHash = DeviceTokens.Hash(DeviceTokens.Create()), ActivatedAt = DateTimeOffset.UtcNow });
-            return await db.SaveChangesAsync();
-        });
-        return (tenantId, userId, deviceId);
-    }
 
     /// <summary>The publish contract's own request: what the client posts, for the dental printer ticket.</summary>
     private static string Contract()

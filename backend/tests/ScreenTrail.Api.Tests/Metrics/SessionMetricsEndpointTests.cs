@@ -22,7 +22,7 @@ public sealed class SessionMetricsEndpointTests(ApiFixture api) : IClassFixture<
     [Fact]
     public async Task TheContractIsWhatMetricsAcceptAndARetryReplacesTheRow()
     {
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
 
         using var first = await client.PostAsync(new Uri("/v1/metrics/sessions", UriKind.Relative), new StringContent(Contract("request"), Encoding.UTF8, "application/json"), TestContext.Current.CancellationToken);
@@ -52,7 +52,7 @@ public sealed class SessionMetricsEndpointTests(ApiFixture api) : IClassFixture<
     [Fact]
     public async Task AMetricWithoutASessionIdIsRefused()
     {
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
 
         using var response = await client.PostAsync(new Uri("/v1/metrics/sessions", UriKind.Relative), new StringContent("{\"session_id\":\"\",\"started_at\":\"2026-09-25T14:02:00+00:00\",\"duration_ms\":1,\"frames\":0,\"transcript_segments\":0,\"frames_purged_unredacted\":0,\"edit_ratio\":null,\"published\":false}", Encoding.UTF8, "application/json"), TestContext.Current.CancellationToken);
@@ -65,7 +65,7 @@ public sealed class SessionMetricsEndpointTests(ApiFixture api) : IClassFixture<
     {
         // D-05. Device A reports a session with three frames purged; device B of the same tenant posts
         // the same session id with zeros. The row stays A's, with A's numbers.
-        var (tenantId, userId, first) = await SeedAsync();
+        var (tenantId, userId, first) = await api.SeedTechnicianAsync();
         var second = await SeedDeviceAsync(tenantId, userId);
         using var a = Client(api.Issuer.ForDevice(tenantId, userId, first).Token);
         using var b = Client(api.Issuer.ForDevice(tenantId, userId, second).Token);
@@ -87,7 +87,7 @@ public sealed class SessionMetricsEndpointTests(ApiFixture api) : IClassFixture<
     public async Task ASessionIdWiderThanItsColumnIsRefused(int length)
     {
         // D-05. The column is 64 characters, as drafting's and publishing's rule says (BundleLimits).
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
         var column = await api.UseAsync(db => Task.FromResult(db.Model.FindEntityType(typeof(SessionMetric))!.FindProperty(nameof(SessionMetric.SessionId))!.GetMaxLength()));
         Assert.Equal(64, column);
@@ -104,7 +104,7 @@ public sealed class SessionMetricsEndpointTests(ApiFixture api) : IClassFixture<
     [InlineData("../s-0001")]
     public async Task ASessionIdThatIsNotAnIdentifierIsRefused(string sessionId)
     {
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
 
         using var response = await client.PostAsync(Metrics, Metric(sessionId, 1, 0), TestContext.Current.CancellationToken);
@@ -117,7 +117,7 @@ public sealed class SessionMetricsEndpointTests(ApiFixture api) : IClassFixture<
     {
         // D-05. New rows are counted per device per day; a retry or the published update of a session
         // already recorded is not a new row and still lands.
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
         using var kept = await client.PostAsync(Metrics, Metric("kept", 1, 0), TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NoContent, kept.StatusCode);
@@ -171,21 +171,6 @@ public sealed class SessionMetricsEndpointTests(ApiFixture api) : IClassFixture<
         var client = api.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return client;
-    }
-
-    private async Task<(Guid TenantId, Guid UserId, Guid DeviceId)> SeedAsync()
-    {
-        var tenantId = Guid.NewGuid();
-        var userId = Guid.NewGuid();
-        var deviceId = Guid.NewGuid();
-        _ = await api.UseAsync(async db =>
-        {
-            db.Tenants.Add(new Tenant { Id = tenantId, Name = "Acme IT", Seats = 5, CreatedAt = DateTimeOffset.UtcNow });
-            db.Users.Add(new User { Id = userId, TenantId = tenantId, Email = $"{userId:N}@acme.example", DisplayName = "A Technician", CreatedAt = DateTimeOffset.UtcNow });
-            db.Devices.Add(new Device { Id = deviceId, TenantId = tenantId, UserId = userId, Name = "TECH-LAPTOP", TokenHash = DeviceTokens.Hash(DeviceTokens.Create()), ActivatedAt = DateTimeOffset.UtcNow });
-            return await db.SaveChangesAsync();
-        });
-        return (tenantId, userId, deviceId);
     }
 
     private static string Contract(string property)
