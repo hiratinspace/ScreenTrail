@@ -7,7 +7,7 @@
 # There is no `# syntax=` line, so the builder's own front end reads this file and nothing is fetched
 # by tag before the build; scripts/ci/check_images.py holds both rules (H-9).
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0.404-noble@sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0.405-noble@sha256:aff8e56307cc2389d1b07d60a2d9512402361d445be6e24630e1edf89ae50bcd AS build
 WORKDIR /repo
 COPY Directory.Build.props global.json .editorconfig ./
 COPY backend/Directory.Build.props backend/Directory.Packages.props backend/
@@ -20,7 +20,7 @@ RUN dotnet publish backend/src/ScreenTrail.Api/ScreenTrail.Api.csproj -c Release
 # Ubuntu chiseled: the .NET runtime and nothing else. No shell, no package manager, and a non-root user
 # by default. The app runs with InvariantGlobalization, so it needs no ICU. The container's health check
 # is the app itself (`--health-probe`), since there is no curl to run.
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.15-noble-chiseled@sha256:bcdfe6b8e923ad3d05f01dfa805ab97c99d742823ce030856002a6db38122712
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16-noble-chiseled@sha256:2721816bf06e13da5a162a9e3ee759ae475697f75730e25cca647976034896e0
 WORKDIR /app
 COPY --from=build /app .
 USER $APP_UID
