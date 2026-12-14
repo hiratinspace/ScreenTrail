@@ -66,6 +66,22 @@ internal sealed class SyntheticScreen
         return new SyntheticScreen(pixels, width, height, scale);
     }
 
+    /// <summary>
+    /// A scene grid that brightens to the right and downwards, or its opposite when <paramref name="rising"/> is
+    /// false: two looks that differ in every cell.
+    /// </summary>
+    public static byte[] Ramp(bool rising)
+    {
+        var grid = new byte[PerceptualHash.GridLength];
+        for (var i = 0; i < grid.Length; i++)
+        {
+            var value = ((i % PerceptualHash.Columns) * 10) + ((i / PerceptualHash.Columns) * 5);
+            grid[i] = (byte)(rising ? value : 255 - value);
+        }
+
+        return grid;
+    }
+
     /// <summary>Paints a window: a light panel with a dark title strip and a line of text.</summary>
     public SyntheticScreen Window(int x0, int y0, int width, int height)
     {

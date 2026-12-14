@@ -184,20 +184,8 @@ public sealed class ThrottledSamplingTests
     /// <summary>No quiet period, so every changed look is kept and the tests need no clock.</summary>
     private static SceneSampler EagerSampler() => new(options: new SceneSamplerOptions { MinimumGap = TimeSpan.Zero });
 
-    private static readonly byte[] Rising = Ramp(rising: true);
-    private static readonly byte[] Falling = Ramp(rising: false);
-
-    private static byte[] Ramp(bool rising)
-    {
-        var grid = new byte[PerceptualHash.GridLength];
-        for (var i = 0; i < grid.Length; i++)
-        {
-            var value = ((i % PerceptualHash.Columns) * 10) + ((i / PerceptualHash.Columns) * 5);
-            grid[i] = (byte)(rising ? value : 255 - value);
-        }
-
-        return grid;
-    }
+    private static readonly byte[] Rising = SyntheticScreen.Ramp(rising: true);
+    private static readonly byte[] Falling = SyntheticScreen.Ramp(rising: false);
 
     /// <summary>A scene grid that flips between two opposite ramps on every look, so every look after the first is a change.</summary>
     private sealed class FlippingCapturer() : ScriptedCapturer((grids, _) => grids % 2 == 0 ? Rising : Falling);
