@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -208,12 +207,5 @@ public sealed class IntegrationCheckTests(ApiFixture api) : IClassFixture<ApiFix
         var client = host.Factory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return client;
-    }
-
-    private sealed class WebApplicationFactoryHost(WebApplicationFactory<Program> factory) : IDisposable
-    {
-        public WebApplicationFactory<Program> Factory { get; } = factory;
-
-        public void Dispose() => Factory.Dispose();
     }
 }

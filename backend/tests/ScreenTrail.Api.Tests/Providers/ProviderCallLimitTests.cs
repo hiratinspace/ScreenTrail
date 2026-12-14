@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Headers;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http;
@@ -210,12 +209,5 @@ public sealed class ProviderCallLimitTests(ApiFixture api) : IClassFixture<ApiFi
             return await db.SaveChangesAsync();
         });
         return (tenantId, first, second);
-    }
-
-    private sealed class WebApplicationFactoryHost(WebApplicationFactory<Program> factory) : IDisposable
-    {
-        public WebApplicationFactory<Program> Factory { get; } = factory;
-
-        public void Dispose() => Factory.Dispose();
     }
 }

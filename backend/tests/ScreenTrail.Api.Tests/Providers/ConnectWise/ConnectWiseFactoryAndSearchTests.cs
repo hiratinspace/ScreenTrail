@@ -246,12 +246,4 @@ public sealed class TicketSearchEndpointTests(ApiFixture api) : IClassFixture<Ap
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return client;
     }
-
-    /// <summary>Owns the derived factory so each test's handler is disposed with it.</summary>
-    private sealed class WebApplicationFactoryHost(Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> factory) : IDisposable
-    {
-        public Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> Factory { get; } = factory;
-
-        public void Dispose() => Factory.Dispose();
-    }
 }
