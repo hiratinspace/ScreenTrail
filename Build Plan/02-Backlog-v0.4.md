@@ -2400,7 +2400,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC4 No new warnings; no route, setting name or response shape changes.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** In progress (2026-12-13), branch `st-147-one-inflight-gate`.
+- **Status:** Built (2026-12-13), draft pull request open, not merged. The counting, the lease and the middleware live once in `Endpoints/InFlightGate.cs`; `PublishConcurrency` and `DraftingConcurrency` keep their names, limits, wait time, codes and sentences (364 product lines became 301). Seven tests written first in `InFlightLimitsTests` pin the exact sentences, the limits, the drafting refusal over HTTP, that the two count apart, and that a draft gives its place back after a failure or a cancel; 1830 tests became 1837, all passing.
 
 ---
 
