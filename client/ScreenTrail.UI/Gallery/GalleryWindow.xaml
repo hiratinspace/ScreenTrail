@@ -19,14 +19,14 @@
             <StackPanel Orientation="Horizontal">
                 <TextBlock Style="{StaticResource Text.ScreenTitle}" Text="Component gallery" VerticalAlignment="Center" />
                 <TextBlock Margin="16,0,8,0" Style="{StaticResource Text.Secondary}" Text="Theme" VerticalAlignment="Center" />
-                <Button x:Name="DarkButton" Click="OnTheme" Content="Dark" Style="{StaticResource Button.Secondary}" Tag="Dark" />
-                <Button x:Name="LightButton" Margin="8,0,0,0" Click="OnTheme" Content="Light" Style="{StaticResource Button.Secondary}" Tag="Light" />
-                <Button x:Name="HighContrastButton" Margin="8,0,0,0" Click="OnTheme" Content="High contrast" Style="{StaticResource Button.Secondary}" Tag="HighContrast" />
+                <Button Click="OnTheme" Content="Dark" Style="{StaticResource Button.Secondary}" Tag="Dark" />
+                <Button Margin="8,0,0,0" Click="OnTheme" Content="Light" Style="{StaticResource Button.Secondary}" Tag="Light" />
+                <Button Margin="8,0,0,0" Click="OnTheme" Content="High contrast" Style="{StaticResource Button.Secondary}" Tag="HighContrast" />
             </StackPanel>
         </Border>
 
         <ScrollViewer VerticalScrollBarVisibility="Auto">
-            <StackPanel x:Name="Sections" Margin="24">
+            <StackPanel Margin="24">
                 <StackPanel.Resources>
                     <Style TargetType="StackPanel" x:Key="Row">
                         <Setter Property="Orientation" Value="Horizontal" />
@@ -115,7 +115,7 @@
                         <TextBlock Style="{StaticResource Text.Secondary}" Text="Note pane" />
                     </Border>
                     <GridSplitter Grid.Column="1" Style="{StaticResource SplitPane.Splitter}" />
-                    <ListBox x:Name="Strip" Grid.Column="2" Margin="12,0,0,0" Style="{StaticResource Filmstrip}">
+                    <ListBox Grid.Column="2" Margin="12,0,0,0" Style="{StaticResource Filmstrip}">
                         <ListBoxItem>
                             <TextBlock Margin="8" Style="{StaticResource Text.Muted}" Text="1 · Services list" />
                         </ListBoxItem>
