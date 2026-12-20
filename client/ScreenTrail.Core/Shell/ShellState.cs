@@ -61,7 +61,7 @@ public sealed record ShellSnapshot(
 /// who sees "recording" in one window and "idle" in another has no way to know which is true.
 ///
 /// It holds no capture state of its own: the service owns that (ADR-0003), and this is the last thing the
-/// service said. That is why <see cref="Capture"/> keeps its last value when the connection drops rather
+/// service said. That is why <see cref="ShellSnapshot.Capture"/> keeps its last value when the connection drops rather
 /// than resetting: the session did not stop because the UI lost the pipe, and showing "idle" would be a
 /// lie about someone's recording.
 ///
@@ -91,31 +91,10 @@ public sealed class ShellState
         }
     }
 
-    /// <summary>The last thing the service said, whether or not it is still connected.</summary>
-    public CaptureStateSnapshot? Capture
-    {
-        get
-        {
-            lock (_gate)
-            {
-                return _capture;
-            }
-        }
-    }
-
     public void Connecting() => Set(() => _connection = ServiceConnection.Connecting);
 
     /// <param name="state">The state the handshake returned, so the first paint is the real one.</param>
-    public void Connected(CaptureStateSnapshot state)
-    {
-        ArgumentNullException.ThrowIfNull(state);
-        Set(() =>
-        {
-            _connection = ServiceConnection.Connected;
-            _capture = state;
-            NoticeDraft(state);
-        });
-    }
+    public void Connected(CaptureStateSnapshot state) => Observe(state);
 
     public void Observe(CaptureStateSnapshot state)
     {
