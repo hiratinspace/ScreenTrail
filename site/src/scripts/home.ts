@@ -249,10 +249,14 @@ if (sceneEl && wall && stageEl && tallyEl && noteEl && playhead && phLabel) {
   let to = { x: 0, y: 0, s: 1 };
   let lastBeat = -1;
   let lastLabel = '';
+  // The progress last drawn. Everything the scene writes follows from it and from what measure() found,
+  // so a frame with the same progress (scrolling above or below the scene) writes nothing.
+  let lastP = -1;
   let pinned = false;
   // A window too short to hold the scene (a phone on its side) gets the still layout instead.
   const short = matchMedia('(max-height: 600px)');
   const measure = () => {
+    lastP = -1;
     wall.style.transform = '';
     noteEl.style.transform = '';
     // The wall and the note are scaled down to the room the stage has, so on any screen the whole
@@ -288,6 +292,8 @@ if (sceneEl && wall && stageEl && tallyEl && noteEl && playhead && phLabel) {
   };
   const tick = () => read()?.();
   const write = (p: number) => {
+    if (p === lastP) return;
+    lastP = p;
     // The three captions after the first hold for an even share of the scroll. The last is also read
     // while the section scrolls away (about an eighth of the pin), so .38 and .75 give each a third.
     const beat = p < 0.02 ? 0 : p < 0.38 ? 1 : p < 0.75 ? 2 : 3;
