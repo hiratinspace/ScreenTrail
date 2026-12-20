@@ -54,17 +54,10 @@ public sealed class MarkAsPublished(
     /// Why the technician cannot be asked right now, or null when they can. Not connected counts: the
     /// last thing the service said may be that it was recording.
     /// </summary>
-    public string? BlockedBecause()
-    {
-        if (_state.Snapshot.KnownCapture is not { } capture)
-        {
-            return ConfirmedAction.NotConnected;
-        }
-
-        return capture.State is CaptureStates.Recording or CaptureStates.Paused or CaptureStates.Suppressed or CaptureStates.Finalizing
-            ? WhileCapturing
-            : null;
-    }
+    public string? BlockedBecause() =>
+        _state.Snapshot.KnownCapture is not { } capture
+            ? ConfirmedAction.NotConnected
+            : SessionDiscard.Capturing(capture) ? WhileCapturing : null;
 
     /// <param name="confirmed">Shows the dialog, worded by <see cref="ConfirmCopy.MarkAsPublished"/>, and says whether the technician agreed.</param>
     public async Task<ConfirmedResult> RunAsync(string sessionId, Func<Task<bool>> confirmed, CancellationToken ct = default)
