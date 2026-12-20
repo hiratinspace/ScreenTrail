@@ -240,7 +240,6 @@ if (sceneEl && wall && stageEl && tallyEl && noteEl && playhead && phLabel) {
   place();
   // Without the scroll scene (reduced motion) the calendar still follows a resize.
   if (reduce) addEventListener('resize', place);
-  const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(Math.floor(m % 60)).padStart(2, '0')}`;
   const caps = Array.from(document.querySelectorAll<HTMLElement>('.cap'));
   const noteParts = Array.from(noteEl.querySelectorAll<HTMLElement>('.sn-body h3, .sn-body .ln'));
   const stamp = noteEl.querySelector<HTMLElement>('.sn-stamp');
@@ -325,7 +324,7 @@ if (sceneEl && wall && stageEl && tallyEl && noteEl && playhead && phLabel) {
       if (healed || !t.classList.contains('bad')) written++;
       t.style.opacity = t === target ? '' : back ? String(1 - 0.82 * back) : '';
     });
-    const label = hhmm(minute);
+    const label = fmt(minute);
     if (label !== lastLabel) { lastLabel = label; phLabel.textContent = label; }
     tallyEl.textContent = String(written);
     tallyEl.classList.toggle('full', written === tiles.length);
