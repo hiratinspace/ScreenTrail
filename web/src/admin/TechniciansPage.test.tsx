@@ -144,4 +144,50 @@ describe('TechniciansPage', () => {
       vi.useRealTimers();
     }
   });
+
+  const refusals = [
+    {
+      what: 'a revoke',
+      call: 'revokeDevice',
+      open: 'Revoke TECH-LAPTOP (Tomas Ortiz)',
+      confirm: 'Confirm revoke TECH-LAPTOP',
+      done: 'TECH-LAPTOP is revoked. Its seat is free.',
+    },
+    {
+      what: 'a switch off',
+      call: 'disableTechnician',
+      open: 'Switch off Tomas Ortiz',
+      confirm: 'Confirm switch off Tomas Ortiz',
+      done: 'Tomas Ortiz is switched off. Their devices are revoked and their unused invites withdrawn.',
+    },
+    {
+      what: 'a withdraw',
+      call: 'withdrawInvite',
+      open: 'Withdraw the invite for new@acme.example',
+      confirm: 'Confirm withdraw',
+      done: 'The invite for new@acme.example is withdrawn. Its code no longer works.',
+    },
+  ] as const;
+
+  it.each(refusals)('shows why $what was refused, keeps the question open, and clears the error once it works', async (c) => {
+    const api = fakeApi();
+    api[c.call].mockRejectedValueOnce(new Error('The server answered 500. Try again.'));
+    render(<TechniciansPage api={api} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: c.open }));
+    fireEvent.click(screen.getByRole('button', { name: c.confirm }));
+
+    expect((await screen.findByRole('alert')).textContent).toBe('The server answered 500. Try again.');
+    expect(screen.queryByText(c.done)).toBeNull();
+    expect(api.technicians).toHaveBeenCalledTimes(1);
+    const again = screen.getByRole('button', { name: c.confirm });
+    await waitFor(() => expect(again.hasAttribute('disabled')).toBe(false));
+
+    fireEvent.click(again);
+
+    expect(await screen.findByText(c.done)).toBeDefined();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('button', { name: c.confirm })).toBeNull();
+    await waitFor(() => expect(api.technicians).toHaveBeenCalledTimes(2));
+  });
 });
