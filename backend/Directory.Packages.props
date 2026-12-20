@@ -1,6 +1,8 @@
 <Project>
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <!-- ST-148. Lets a version below also apply to a package that only arrives through another package. -->
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
 
   <ItemGroup>
@@ -19,6 +21,10 @@
     <PackageVersion Include="Microsoft.Data.Sqlite.Core" Version="10.0.15" />
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.15" />
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />
+    <!-- ST-148. No project names this one: JwtBearer brings it through Microsoft.IdentityModel.Tokens, which
+         asks only for 10.0.2 or later. Held at the current servicing release so restore's package audit
+         passes. Remove the line once IdentityModel asks for this version or later by itself. -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <!-- ST-063. The official Anthropic SDK, for drafting on Claude when Summarization:Provider is claude. -->
     <PackageVersion Include="Anthropic" Version="13.14.0" />
     <!-- xUnit v3 runs on Microsoft.Testing.Platform (global.json "test.runner"); no VSTest packages needed. -->
