@@ -92,6 +92,30 @@ public sealed class InboxRailTests
         Assert.Equal("ScreenConnect session, Partial capture, 14 min ago, started Thu 12 Nov 14:46, 12 min · 7 screenshots", item.Spoken);
     }
 
+    [Theory]
+    [InlineData("1", "1")]
+    [InlineData("archived", "Archived")]
+    public void AStatusThisBuildDoesNotKnowWaitsToBeCheckedUnderItsOwnWord(string status, string word)
+    {
+        // A bare number is not a status, though the enum parser would read "1" as Draft.
+        var row = Row("s", status, 72);
+
+        Assert.Equal(InboxGroup.ToCheck, InboxRail.GroupOf(row, Now, Utc));
+        Assert.Equal(word, InboxRail.Badge(row, InboxGroup.ToCheck));
+        Assert.Equal(word, StatusBadges.Of(status).Word);
+        Assert.Equal("Neutral", StatusBadges.Of(status).Tone);
+    }
+
+    [Fact]
+    public void AStatusIsKnownWhateverItsCase()
+    {
+        var row = Row("s", "DISCARDED", 1);
+
+        Assert.Equal(InboxGroup.Earlier, InboxRail.GroupOf(row, Now, Utc));
+        Assert.Equal("Discarded", InboxRail.Badge(row, InboxGroup.Earlier));
+        Assert.Equal(StatusBadges.Discarded, StatusBadges.Of("DISCARDED"));
+    }
+
     [Fact]
     public void OneScreenshotIsSingular() =>
         Assert.Equal("1 min · 1 screenshot", InboxRail.Item(Row("s", "draft", 1, frames: 1, durationMs: 60_000), Now, Utc).Meta);
