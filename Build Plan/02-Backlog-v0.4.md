@@ -2400,7 +2400,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC4 Nothing else in the installer changes.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** In progress (2026-12-20), branch `st-153-installer-runtime-pin`.
+- **Status:** Built (2026-12-20), draft pull request #458, not merged. `installer/tools.json` pins both runtime packages at 10.0.16 with their SHA-256 (hashed from NuGet); the checker's self-test passes (246 bad samples rejected). Waiting on the hosted Installer (Windows) check, whose log prints the hashes to compare.
 
 ---
 
