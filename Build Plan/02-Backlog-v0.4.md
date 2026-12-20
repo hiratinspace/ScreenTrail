@@ -2400,7 +2400,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC4 By hand (owner): the home page looks the same.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** In progress (2026-12-20), branch `st-159-site-unused-styles`.
+- **Status:** Built (2026-12-20), draft pull request #465, not merged. The home page's repeated screenshot block and window bar are two components; unused and doubled style rules are gone (built CSS 82,369 to 81,025 bytes). All 16 page screenshots (8 pages, desktop and phone) are byte-identical before and after; end-to-end 78 passed, 4 skipped, unchanged. Waiting on the owner's look at the home page (AC4).
 
 ---
 
