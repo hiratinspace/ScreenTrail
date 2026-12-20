@@ -1,5 +1,3 @@
-using System.Globalization;
-
 namespace ScreenTrail.Core.History;
 
 /// <summary>
@@ -41,9 +39,7 @@ public static class StatusBadges
     /// <summary>The badge for a wire status (<c>draft</c>, <c>published</c>, <c>partial</c>, <c>pending</c>, <c>discarded</c>).</summary>
     public static StatusBadge Of(string? status)
     {
-        if (Enum.TryParse<SessionStatus>(status, ignoreCase: true, out var known)
-            && Enum.IsDefined(known)
-            && !int.TryParse(status, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
+        if (SessionHistory.KnownStatus(status) is { } known)
         {
             return Of(known);
         }

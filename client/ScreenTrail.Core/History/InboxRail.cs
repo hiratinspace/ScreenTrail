@@ -75,7 +75,7 @@ public static class InboxRail
     {
         ArgumentNullException.ThrowIfNull(row);
         ArgumentNullException.ThrowIfNull(zone);
-        var status = Status(row);
+        var status = SessionHistory.KnownStatus(row.Status);
         if (status == SessionStatus.Discarded)
         {
             return InboxGroup.Earlier;
@@ -104,7 +104,7 @@ public static class InboxRail
     public static string? Badge(SessionRow row, InboxGroup group)
     {
         ArgumentNullException.ThrowIfNull(row);
-        return Status(row) switch
+        return SessionHistory.KnownStatus(row.Status) switch
         {
             SessionStatus.Discarded or SessionStatus.Partial or SessionStatus.Pending => StatusBadges.Of(row.Status).Word,
             SessionStatus.Published when group == InboxGroup.Earlier => StatusBadges.Published.Word,
@@ -297,13 +297,6 @@ public static class InboxRail
     /// <summary>A group's heading as a screen reader hears it: "To check, 2 sessions".</summary>
     public static string Heading(InboxGroup group, int count) =>
         count == 1 ? $"{Name(group)}, 1 session" : string.Create(CultureInfo.InvariantCulture, $"{Name(group)}, {count} sessions");
-
-    private static SessionStatus? Status(SessionRow row) =>
-        Enum.TryParse<SessionStatus>(row.Status, ignoreCase: true, out var status)
-        && Enum.IsDefined(status)
-        && !int.TryParse(row.Status, NumberStyles.Integer, CultureInfo.InvariantCulture, out _)
-            ? status
-            : null;
 
     private static DateTime Day(DateTimeOffset at, TimeZoneInfo zone) => TimeZoneInfo.ConvertTime(at, zone).Date;
 }

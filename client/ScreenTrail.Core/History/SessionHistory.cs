@@ -206,11 +206,19 @@ public static class SessionHistory
     public static IReadOnlyList<Shared.Ipc.SessionRow> Discardable(IEnumerable<Shared.Ipc.SessionRow> selected)
     {
         ArgumentNullException.ThrowIfNull(selected);
-        return [.. selected.Where(row => Enum.TryParse<SessionStatus>(row.Status, ignoreCase: true, out var status)
-            && Enum.IsDefined(status)
-            && !int.TryParse(row.Status, NumberStyles.Integer, CultureInfo.InvariantCulture, out _)
-            && MayDiscard(status))];
+        return [.. selected.Where(row => KnownStatus(row.Status) is { } status && MayDiscard(status))];
     }
+
+    /// <summary>
+    /// A wire status as one this build knows, case ignored, or null: an unknown word, a blank and a bare
+    /// number (which the enum parser would otherwise accept) are not statuses.
+    /// </summary>
+    internal static SessionStatus? KnownStatus(string? status) =>
+        Enum.TryParse<SessionStatus>(status, ignoreCase: true, out var known)
+        && Enum.IsDefined(known)
+        && !int.TryParse(status, NumberStyles.Integer, CultureInfo.InvariantCulture, out _)
+            ? known
+            : null;
 
     /// <summary>Whether a session with this status is one a discard may still take.</summary>
     public static bool MayDiscard(SessionStatus status) => status is not (SessionStatus.Discarded or SessionStatus.Published);
