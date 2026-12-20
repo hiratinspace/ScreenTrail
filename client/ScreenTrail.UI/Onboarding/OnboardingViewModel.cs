@@ -94,9 +94,6 @@ public sealed partial class OnboardingViewModel : ObservableObject
     [ObservableProperty]
     public partial bool CanContinue { get; set; }
 
-    [ObservableProperty]
-    public partial bool CanGoBack { get; set; }
-
     /// <summary>Review finding C-O7: Back is not there where it cannot act (Welcome, Done), rather than a dead control.</summary>
     [ObservableProperty]
     public partial Visibility BackVisibility { get; set; } = Visibility.Collapsed;
@@ -109,12 +106,6 @@ public sealed partial class OnboardingViewModel : ObservableObject
 
     [ObservableProperty]
     public partial Visibility FinishVisibility { get; set; } = Visibility.Collapsed;
-
-    [ObservableProperty]
-    public partial bool TestRunning { get; set; }
-
-    [ObservableProperty]
-    public partial bool CanStartTest { get; set; }
 
     /// <summary>
     /// Review finding C-O6: one filled button per state of the test. Before it, Start test session; while
@@ -355,13 +346,10 @@ public sealed partial class OnboardingViewModel : ObservableObject
         // Done's note is the step itself: the page says it in full, so the foot does not say it again.
         NoteVisibility = Note.Length == 0 || Step == OnboardingStep.Done ? Visibility.Collapsed : Visibility.Visible;
         CanContinue = _wizard.CanContinue;
-        CanGoBack = _wizard.CanGoBack;
-        BackVisibility = CanGoBack ? Visibility.Visible : Visibility.Collapsed;
+        BackVisibility = _wizard.CanGoBack ? Visibility.Visible : Visibility.Collapsed;
         SkipVisibility = _wizard.CanSkip ? Visibility.Visible : Visibility.Collapsed;
         ContinueVisibility = Step == OnboardingStep.Done ? Visibility.Collapsed : Visibility.Visible;
         FinishVisibility = Step == OnboardingStep.Done ? Visibility.Visible : Visibility.Collapsed;
-        TestRunning = _wizard.TestRunning;
-        CanStartTest = !_wizard.TestRunning;
         FollowTheTest();
         FollowTheService();
         OnPropertyChanged(nameof(WelcomeVisibility));
