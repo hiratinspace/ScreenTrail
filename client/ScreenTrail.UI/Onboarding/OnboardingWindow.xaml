@@ -297,7 +297,7 @@
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <controls:Glyph Grid.Column="0" Margin="0,2,8,0" VerticalAlignment="Top" Style="{StaticResource Icon}" Foreground="{DynamicResource Brush.state.published}" Text="{StaticResource Icon.Check}" />
-                                    <TextBlock Grid.Column="1" Style="{StaticResource Text.Body}" Text="{x:Static local:OnboardingViewModel.TestDrafting}" controls:LiveRegion.Setting="Polite" />
+                                    <TextBlock Grid.Column="1" Style="{StaticResource Text.Body}" Text="{x:Static core:OnboardingWizard.TestDrafting}" controls:LiveRegion.Setting="Polite" />
                                 </Grid>
                                 <StackPanel Orientation="Horizontal">
                                     <Button x:Name="StartTest" Style="{StaticResource Button.Primary}" Content="Start _test session" AutomationProperties.Name="Start test session" Command="{Binding StartTestCommand}" Visibility="{Binding StartTestVisibility}" />
@@ -328,7 +328,7 @@
                         <!-- Review finding C-T8: between sessions the tray icon is the indicator (INV-4), and Windows 11
                              puts a new icon in the overflow; the button opens the page that pins it. -->
                         <StackPanel x:Name="TrayHint" Margin="0,24,0,0">
-                            <TextBlock Style="{StaticResource Text.Body}" TextWrapping="Wrap" Text="{x:Static local:OnboardingViewModel.TrayHint}" />
+                            <TextBlock Style="{StaticResource Text.Body}" TextWrapping="Wrap" Text="{x:Static core:OnboardingWizard.TrayHint}" />
                             <Button x:Name="ShowTrayIcon"
                                     Margin="0,8,0,0"
                                     HorizontalAlignment="Left"
@@ -337,7 +337,7 @@
                                     AutomationProperties.Name="Show the tray icon on the taskbar"
                                     AutomationProperties.HelpText="Opens the taskbar page of Windows Settings."
                                     Command="{Binding OpenFixCommand}"
-                                    CommandParameter="{x:Static local:OnboardingViewModel.TaskbarSettings}" />
+                                    CommandParameter="{x:Static core:OnboardingWizard.TaskbarSettings}" />
                         </StackPanel>
                         <TextBlock Margin="0,8,0,0" Style="{StaticResource Text.Secondary}" TextWrapping="Wrap" Text="Everything here can be changed in Settings, and this setup can be run again from the tray." />
                     </StackPanel>
