@@ -26,11 +26,6 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
     private readonly Action<string> _copy;
     private readonly TimeProvider _time;
 
-    public DiagnosticsViewModel(CoreShell.Diagnostics diagnostics, Action<string>? copy = null, TimeProvider? time = null)
-        : this(CoreShell.DiagnosticsPanel.From(diagnostics ?? throw new ArgumentNullException(nameof(diagnostics))), copy, time)
-    {
-    }
-
     /// <param name="panel">The rows, answered by the service or saying unknown on every one when it could not be asked (T-152).</param>
     public DiagnosticsViewModel(CoreShell.DiagnosticsPanel panel, Action<string>? copy = null, TimeProvider? time = null)
     {
