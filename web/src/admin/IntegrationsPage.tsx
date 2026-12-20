@@ -10,6 +10,7 @@ import {
   type IntegrationProvider,
   type Integrations,
 } from '../api';
+import { ErrorBanner } from './ErrorBanner';
 import { absoluteDate, absoluteTime, messageOf } from './format';
 import { Time } from './Time';
 
@@ -61,11 +62,7 @@ export function IntegrationsPage({ api }: { api: AdminApi }) {
         Integrations, but cannot change it, and they choose company mappings when they publish. Keys are stored
         encrypted and are never shown again, not even in part.
       </p>
-      {error && (
-        <div className="banner danger" role="alert">
-          <p>{error}</p>
-        </div>
-      )}
+      {error && <ErrorBanner message={error} />}
       {!data && !error && <p role="status">Loading integrations</p>}
       <div className="grid">
         {data?.integrations.map((row) => <IntegrationCard key={row.provider} row={row} api={api} onChanged={load} />)}
@@ -207,11 +204,7 @@ function IntegrationCard({ row, api, onChanged }: { row: Integration; api: Admin
         </div>
       )}
 
-      {error && (
-        <div className="banner danger" role="alert">
-          <p>{error}</p>
-        </div>
-      )}
+      {error && <ErrorBanner message={error} />}
       <div role="status" className="outcome">
         {outcome && (
           <p className="state">
@@ -421,11 +414,7 @@ function ConnectForm({
         {row.connected ? `Replace the ${row.name} key` : `Connect ${row.name}`}
       </p>
       {row.connected && <p className="hint">The key you enter takes the place of the stored one, which is never shown.</p>}
-      {error && (
-        <div className="banner danger" role="alert">
-          <p>{error}</p>
-        </div>
-      )}
+      {error && <ErrorBanner message={error} />}
       <div className="field">
         <label htmlFor={id('site')}>Site</label>
         <input

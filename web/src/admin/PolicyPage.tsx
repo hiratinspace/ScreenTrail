@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { AdminApi, Policy, PolicyChange } from '../api';
+import { ErrorBanner } from './ErrorBanner';
 import { messageOf } from './format';
 
 interface Props {
@@ -34,13 +35,7 @@ export function PolicyPage({ api }: Props) {
   }, [api]);
 
   if (!draft || !saved) {
-    return error ? (
-      <div className="banner danger" role="alert">
-        <p>{error}</p>
-      </div>
-    ) : (
-      <p role="status">Loading the policy</p>
-    );
+    return error ? <ErrorBanner message={error} /> : <p role="status">Loading the policy</p>;
   }
 
   const turningOnAllWindows = draft.captureAllWindows && !saved.captureAllWindows;
@@ -212,11 +207,7 @@ export function PolicyPage({ api }: Props) {
         Exclusion defaults, redaction patterns and telemetry are not policy fields yet. They are set on each PC for now.
       </p>
 
-      {error && (
-        <div className="banner danger" role="alert">
-          <p>{error}</p>
-        </div>
-      )}
+      {error && <ErrorBanner message={error} />}
       <div className="actions">
         <button type="submit" className="button primary" disabled={busy}>
           {busy ? 'Saving policy' : 'Save policy'}

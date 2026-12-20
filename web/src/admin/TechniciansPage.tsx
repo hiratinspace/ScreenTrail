@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { AdminApi, CreatedInvite, Technicians } from '../api';
+import { ErrorBanner } from './ErrorBanner';
 import { absoluteTime, messageOf } from './format';
 import { Time } from './Time';
 
@@ -54,11 +55,7 @@ export function TechniciansPage({ api }: Props) {
         </button>
       </div>
 
-      {error && (
-        <div className="banner danger" role="alert">
-          <p>{error}</p>
-        </div>
-      )}
+      {error && <ErrorBanner message={error} />}
       <p role="status" className="visually-hidden">
         {status}
       </p>
@@ -164,11 +161,7 @@ function InviteForm({ api, full, onInvited }: { api: AdminApi; full: boolean; on
           Every seat is in use. The code still works once a seat is free: revoke a device you no longer use.
         </p>
       )}
-      {error && (
-        <div className="banner danger" role="alert">
-          <p>{error}</p>
-        </div>
-      )}
+      {error && <ErrorBanner message={error} />}
     </section>
   );
 }

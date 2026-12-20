@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AdminApi, SignedIn } from '../api';
 import { DownloadPage } from './DownloadPage';
+import { ErrorBanner } from './ErrorBanner';
 import { IntegrationsPage } from './IntegrationsPage';
 import { PolicyPage } from './PolicyPage';
 import { TechniciansPage } from './TechniciansPage';
@@ -82,11 +83,7 @@ export function Shell({ api, session, notice, onSignOut }: ShellProps) {
         <h1 ref={heading} tabIndex={-1} className="title">
           {current.label}
         </h1>
-        {notice && (
-          <div className="banner danger" role="alert">
-            <p>{notice}</p>
-          </div>
-        )}
+        {notice && <ErrorBanner message={notice} />}
         {section === 'technicians' && <TechniciansPage api={api} />}
         {section === 'policy' && <PolicyPage api={api} />}
         {section === 'integrations' && <IntegrationsPage api={api} />}

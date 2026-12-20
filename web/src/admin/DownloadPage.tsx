@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { AdminApi, Download } from '../api';
+import { ErrorBanner } from './ErrorBanner';
 import { messageOf } from './format';
 
 /** Download client (Spec §5 S9): the deployment's link, or a plain statement that there is none yet. */
@@ -20,11 +21,7 @@ export function DownloadPage({ api }: { api: AdminApi }) {
 
   return (
     <section className="card" aria-label="Windows client">
-      {error && (
-        <div className="banner danger" role="alert">
-          <p>{error}</p>
-        </div>
-      )}
+      {error && <ErrorBanner message={error} />}
       {!download && !error && <p role="status">Loading the download link</p>}
       {download && (
         <>
