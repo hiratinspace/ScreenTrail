@@ -2400,7 +2400,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC4 `package.json` and the lock file are not changed.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** In progress (2026-12-20), branch `st-158-web-error-banner-and-leftovers`.
+- **Status:** Built (2026-12-20), draft pull request #464, not merged. One `ErrorBanner` component replaces eleven copies of the same markup (pinned by tests written first); revoke, switch off and withdraw share one helper; an unused parameter, three exports and an end-to-end setting are gone. Unit tests 70 became 85, end-to-end 5 of 5. AC3 is open for the owner: the script is 763 bytes smaller as built and 23 bytes larger compressed.
 
 ---
 
