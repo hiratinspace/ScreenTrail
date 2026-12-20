@@ -3,7 +3,6 @@ export const env = {
   api: 'SCREENTRAIL_E2E_API_URL',
   configured: 'SCREENTRAIL_E2E_CONFIGURED_URL',
   unconfigured: 'SCREENTRAIL_E2E_UNCONFIGURED_URL',
-  clientId: 'SCREENTRAIL_E2E_CLIENT_ID',
   run: 'SCREENTRAIL_E2E_RUN',
   keyId: 'SCREENTRAIL_E2E_KEY_ID',
   // A path, never the key: the browser is started with the workers' environment.
