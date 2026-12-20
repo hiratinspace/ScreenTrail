@@ -22,19 +22,6 @@ public enum SessionStatus
     Partial,
 }
 
-public sealed record HistoryFilter
-{
-    public DateTimeOffset? From { get; init; }
-
-    public DateTimeOffset? To { get; init; }
-
-    /// <summary>Empty means every status, which is what the screen opens with.</summary>
-    public IReadOnlySet<SessionStatus> Statuses { get; init; } = new HashSet<SessionStatus>();
-
-    /// <summary>Remote-tool kinds as they appear in the schema; empty means all.</summary>
-    public IReadOnlySet<string> Tools { get; init; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-}
-
 /// <param name="Captured">Sessions ScreenTrail recorded, brief pass-throughs left out.</param>
 /// <param name="Total">Remote sessions the device saw, captured or not, brief pass-throughs left out.</param>
 /// <param name="Missed">The ones not captured, by reason, most first.</param>
@@ -165,25 +152,6 @@ public static class SessionHistory
     {
         ArgumentNullException.ThrowIfNull(row);
         return row.PublishUnconfirmed && !string.Equals(row.Status, nameof(SessionStatus.Discarded), StringComparison.OrdinalIgnoreCase);
-    }
-
-    /// <summary>Newest first, filtered. The store already returns them in order; this preserves it.</summary>
-    public static IReadOnlyList<SessionSummary> Filter(IEnumerable<SessionSummary> sessions, HistoryFilter? filter = null)
-    {
-        ArgumentNullException.ThrowIfNull(sessions);
-        filter ??= new HistoryFilter();
-
-        return
-        [
-            .. sessions.Where(session =>
-                (filter.From is not { } from || session.StartedAt >= from)
-
-                // Inclusive of the end day's sessions: a technician picking "to Friday" means Friday, and
-                // a range that silently excluded Friday's work would look like the history losing rows.
-                && (filter.To is not { } to || session.StartedAt <= to)
-                && (filter.Statuses.Count == 0 || filter.Statuses.Contains(StatusOf(session)))
-                && (filter.Tools.Count == 0 || filter.Tools.Contains(session.RemoteTool))),
-        ];
     }
 
     /// <summary>
