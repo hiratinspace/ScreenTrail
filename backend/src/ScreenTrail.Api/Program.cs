@@ -129,7 +129,6 @@ builder.Services.AddOwnerPolicy();
 // anything checks it. Sign-out is not counted (ADR-0009).
 var rateLimits = builder.Configuration.GetSection(RateLimitOptions.Section).Get<RateLimitOptions>() ?? new RateLimitOptions();
 rateLimits.Validate();
-builder.Services.AddSingleton(rateLimits);
 builder.Services.AddAnonymousRateLimit(rateLimits);
 
 // ST-010 follow-up (ADR-0009 decision 16). Activations refused for their code are counted across every
