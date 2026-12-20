@@ -4,10 +4,6 @@ using CoreShell = ScreenTrail.Core.Shell;
 
 namespace ScreenTrail.UI.Diagnostics;
 
-/// <param name="Label">The left column. Fixed wording, never derived from anything captured.</param>
-/// <param name="Kind">What the value is (review finding B-54): words, a count in tabular figures, or an identifier in mono.</param>
-public sealed record DiagnosticsRow(string Label, string Value, CoreShell.DiagnosticsValue Kind = CoreShell.DiagnosticsValue.Words);
-
 /// <summary>
 /// The "What's being captured right now?" panel (ST-071, Spec §5 S1).
 ///
@@ -34,7 +30,7 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
         _time = time ?? TimeProvider.System;
 
         Headline = _panel.Headline;
-        Rows = RowsOf(_panel);
+        Rows = _panel.Rows;
         State = _panel.State;
         LocalOnlyVisibility = VisibilityOf(_panel);
         InPlaceOfRows = _panel.InPlaceOfRows ?? string.Empty;
@@ -56,7 +52,7 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
     public partial string Headline { get; private set; }
 
     [ObservableProperty]
-    public partial IReadOnlyList<DiagnosticsRow> Rows { get; private set; }
+    public partial IReadOnlyList<CoreShell.DiagnosticsLine> Rows { get; private set; }
 
     /// <summary>The headline's state, which picks its glyph and colour (Spec §1.1): Capturing, Paused, NotCapturing or Unknown.</summary>
     [ObservableProperty]
@@ -79,15 +75,11 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
         LocalOnlyVisibility = VisibilityOf(panel);
         InPlaceOfRows = panel.InPlaceOfRows ?? string.Empty;
         RowsVisibility = RowsVisibilityOf(panel);
-        var rows = RowsOf(panel);
-        if (!rows.SequenceEqual(Rows))
+        if (!panel.Rows.SequenceEqual(Rows))
         {
-            Rows = rows;
+            Rows = panel.Rows;
         }
     }
-
-    private static IReadOnlyList<DiagnosticsRow> RowsOf(CoreShell.DiagnosticsPanel panel) =>
-        [.. panel.Rows.Select(line => new DiagnosticsRow(line.Label, line.Value, line.Kind))];
 
     private static System.Windows.Visibility VisibilityOf(CoreShell.DiagnosticsPanel panel) =>
         panel.LocalOnly == true ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
