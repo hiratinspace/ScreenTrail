@@ -5,7 +5,7 @@ import { absoluteTime, messageOf } from './format';
 import { Time } from './Time';
 
 /** How often the list is read again while the page is open, so a device that activates shows up. */
-export const refreshMs = 15_000;
+const refreshMs = 15_000;
 
 interface Props {
   api: AdminApi;
