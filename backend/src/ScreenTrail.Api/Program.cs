@@ -395,30 +395,11 @@ if (args.Contains("--enrol-dev-device", StringComparer.Ordinal))
 if (args.Contains("--rotate-vault-keys", StringComparer.Ordinal))
 {
     await using var scope = app.Services.CreateAsyncScope();
-    var rotated = await KeyRotation.RotateAsync(
+    Environment.ExitCode = await VaultCommands.RotateKeysAsync(
         scope.ServiceProvider.GetRequiredService<ScreenTrailContext>(),
         scope.ServiceProvider.GetRequiredService<VaultOptions>(),
-        scope.ServiceProvider.GetRequiredService<TimeProvider>());
-    Console.WriteLine($"rotated {rotated.Changed} credential(s) to master key {Envelope.KeyIdOf(vault.CurrentKey())}");
-    foreach (var refused in rotated.RefusedLegacy)
-    {
-        Console.WriteLine($"refused legacy row {refused}: Vault:AllowLegacyRows is off, so it was left as it is");
-    }
-
-    foreach (var unopened in rotated.Unopenable)
-    {
-        Console.WriteLine($"row {unopened} does not open under the key it names, so it was left as it is: ask the owner to connect that integration again");
-        Environment.ExitCode = 1;
-    }
-
-    // Counted, not worked out (E-07): a row under a third key is never rewrapped, so "rotated 0" alone
-    // does not show that the previous key can go. Zero here does.
-    Console.WriteLine($"rows not under the current key: {rotated.NotUnderCurrentKey}");
-    if (rotated.NotUnderCurrentKey > 0)
-    {
-        Environment.ExitCode = 1;
-    }
-
+        scope.ServiceProvider.GetRequiredService<TimeProvider>(),
+        Console.Out);
     return;
 }
 
@@ -428,30 +409,11 @@ if (args.Contains("--rotate-vault-keys", StringComparer.Ordinal))
 if (args.Contains("--upgrade-vault-rows", StringComparer.Ordinal))
 {
     await using var scope = app.Services.CreateAsyncScope();
-    var upgraded = await KeyRotation.UpgradeLegacyAsync(
+    Environment.ExitCode = await VaultCommands.UpgradeRowsAsync(
         scope.ServiceProvider.GetRequiredService<ScreenTrailContext>(),
         scope.ServiceProvider.GetRequiredService<VaultOptions>(),
-        scope.ServiceProvider.GetRequiredService<TimeProvider>());
-    Console.WriteLine($"upgraded {upgraded.Changed} credential(s) to the bound form under master key {Envelope.KeyIdOf(vault.CurrentKey())}");
-    foreach (var refused in upgraded.RefusedLegacy)
-    {
-        Console.WriteLine($"refused legacy row {refused}: Vault:AllowLegacyRows is off, so it was left as it is");
-    }
-
-    foreach (var unopened in upgraded.Unopenable)
-    {
-        Console.WriteLine($"legacy row {unopened} does not open under the key it names, so it was left as it is: ask the owner to connect that integration again");
-        Environment.ExitCode = 1;
-    }
-
-    // Counted, not worked out: a row under a key this deployment does not hold is not opened above.
-    var left = await scope.ServiceProvider.GetRequiredService<ScreenTrailContext>().Integrations.CountAsync(i => i.BindingVersion < Envelope.BindingVersion);
-    Console.WriteLine($"legacy rows left: {left}");
-    if (left > 0)
-    {
-        Environment.ExitCode = 1;
-    }
-
+        scope.ServiceProvider.GetRequiredService<TimeProvider>(),
+        Console.Out);
     return;
 }
 
