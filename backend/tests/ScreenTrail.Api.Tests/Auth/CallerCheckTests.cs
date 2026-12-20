@@ -45,7 +45,7 @@ public sealed class CallerCheckTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task ProvingTheCallerAsksTheDatabaseTwice()
+    public async Task ProvingTheCallerAsksTheDatabaseOnce()
     {
         await using var db = await SeededAsync();
         _commands.Reset();
@@ -53,7 +53,7 @@ public sealed class CallerCheckTests : IAsyncDisposable
         var caller = await CallerCheck.ReadAsync(Token(_tenant, _user, _device), db, TestContext.Current.CancellationToken);
 
         Assert.NotNull(caller);
-        Assert.Equal(2, _commands.Count);
+        Assert.Equal(1, _commands.Count);
     }
 
     [Fact]
