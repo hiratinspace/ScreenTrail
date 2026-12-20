@@ -2400,7 +2400,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC4 The backend test run reports the 1830 existing tests, same names, all passing, plus any added; no new warnings.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** In progress (2026-12-20), branch `st-149-backend-small-leftovers`.
+- **Status:** Built (2026-12-20), draft pull request #455, not merged. `ClaudePricing.Knows` and the unused `RateLimitOptions` registration are gone; both 16 KB limits come from `BodyLimits.Default`; the two vault commands live in `Vault/VaultCommands.cs` with one shared report; the mapping routes share one refusal helper. Twelve tests added (four limit rows, six vault command tests, two refusal bodies): 1830 became 1842, all passing. Not built: a shared `Retry-After` writer (each place rounds differently).
 
 ---
 
