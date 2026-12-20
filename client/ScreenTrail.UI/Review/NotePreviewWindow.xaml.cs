@@ -16,8 +16,6 @@ namespace ScreenTrail.UI.Review;
 /// </summary>
 public partial class NotePreviewWindow : Window
 {
-    private const string FixturePath = "research/fixtures/handcrafted/spooler-stopped-screenconnect/session.json";
-
     private readonly string? _screenshotDirectory;
 
     public NotePreviewWindow()
@@ -37,7 +35,7 @@ public partial class NotePreviewWindow : Window
         InitializeComponent();
         _ = WindowRenderer.Intend(this);
         _screenshotDirectory = screenshotDirectory;
-        Pane.DataContext = new NoteEditorViewModel(LoadFixture());
+        Pane.DataContext = new NoteEditorViewModel(SessionFixture.Load());
         if (_screenshotDirectory is not null)
         {
             // Once only: ContentRendered fires again when a tall render takes Content out and puts it back.
@@ -51,29 +49,10 @@ public partial class NotePreviewWindow : Window
         }
     }
 
-    private static Session LoadFixture()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null)
-        {
-            var candidate = Path.Combine(directory.FullName, FixturePath);
-            if (File.Exists(candidate))
-            {
-                return SessionJson.Deserialize(File.ReadAllText(candidate));
-            }
-
-            directory = directory.Parent;
-        }
-
-        // Loudly, and never with a sample invented on the spot: a harness that quietly substitutes its own
-        // data goes green while proving nothing, which is the failure this whole preview exists to avoid.
-        throw new FileNotFoundException($"No {FixturePath} above {AppContext.BaseDirectory}.");
-    }
-
     private async Task CaptureAsync()
     {
         Directory.CreateDirectory(_screenshotDirectory!);
-        var fixture = LoadFixture();
+        var fixture = SessionFixture.Load();
         var draft = fixture.Draft!;
 
         foreach (var (name, session) in new (string, Session)[]
