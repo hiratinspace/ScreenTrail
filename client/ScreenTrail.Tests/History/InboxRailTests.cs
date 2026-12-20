@@ -94,7 +94,7 @@ public sealed class InboxRailTests
 
     [Fact]
     public void OneScreenshotIsSingular() =>
-        Assert.Equal("1 min · 1 screenshot", InboxRail.Meta(Row("s", "draft", 1, frames: 1, durationMs: 60_000)));
+        Assert.Equal("1 min · 1 screenshot", InboxRail.Item(Row("s", "draft", 1, frames: 1, durationMs: 60_000), Now, Utc).Meta);
 
     [Theory]
     [InlineData("screenconnect", true)]
