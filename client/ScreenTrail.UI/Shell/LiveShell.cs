@@ -186,8 +186,6 @@ public sealed class LiveShell : IAsyncDisposable
     /// <summary>The store every window binds to.</summary>
     public ShellState State => _state;
 
-    public CaptureConnection Connection => _connection;
-
     /// <summary>
     /// Shows the tray icon and starts connecting.
     ///
