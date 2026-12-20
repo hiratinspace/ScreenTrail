@@ -179,9 +179,6 @@ public static class InboxRail
             : null;
     }
 
-    /// <summary>"Under 1 min", "12 min", "1 h 5 min".</summary>
-    public static string Duration(long milliseconds) => Shell.Durations.InWords(milliseconds);
-
     /// <summary>
     /// Whether the row has every word of the search, case ignored, in what it says or could be called:
     /// its tool, its group and state ("to check", "draft", "partial", "not confirmed", "published",
@@ -245,7 +242,7 @@ public static class InboxRail
         var ticket = SessionHistory.Known(row.Ticket);
         var tool = ToolNames.Display(row.Tool);
         var shots = Screenshots(row.Frames);
-        var duration = Duration(row.DurationMs);
+        var duration = Durations.InWords(row.DurationMs);
 
         // The target's order (Spec §5 S4): the company, then the note's title, then ticket, tool and
         // duration. What is not known is left out. Headed by the tool, the row keeps its screenshots, since

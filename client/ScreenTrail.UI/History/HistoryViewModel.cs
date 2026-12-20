@@ -613,7 +613,7 @@ public sealed partial class HistoryViewModel : ObservableObject
     internal static string Described(SessionRow row) =>
         string.Create(
             CultureInfo.CurrentCulture,
-            $"{ToolNames.Display(row.Tool)} session, started {row.StartedAt.ToLocalTime().ToString("ddd d MMM HH:mm", CultureInfo.CurrentCulture)}, {InboxRail.Duration(row.DurationMs)}");
+            $"{ToolNames.Display(row.Tool)} session, started {row.StartedAt.ToLocalTime().ToString("ddd d MMM HH:mm", CultureInfo.CurrentCulture)}, {Durations.InWords(row.DurationMs)}");
 
     private bool CanMarkPublished() => !_marking.Busy && _markPublished is not null && MarkableSelection() is not null;
 
