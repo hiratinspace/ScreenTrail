@@ -45,7 +45,7 @@ for (const path of pages) {
   });
 }
 
-test('the first Tab reaches the skip link, which moves to the content', async ({ page, browserName }, info) => {
+test('the first Tab reaches the skip link, which moves to the content', async ({ page }, info) => {
   test.skip(info.project.name === 'phone', 'keyboard');
   await page.goto('/');
   await page.keyboard.press('Tab');
@@ -53,7 +53,6 @@ test('the first Tab reaches the skip link, which moves to the content', async ({
   await expect(skip).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/#main$/);
-  void browserName;
 });
 
 test('the home page reads in full without JavaScript', async ({ browser }) => {
