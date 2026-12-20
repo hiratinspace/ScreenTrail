@@ -2391,6 +2391,17 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** Yes
 - **Status:** Built (2026-11-27), merged (#399, landed on main by #400). All eight findings: ReadyToRun and one theme at start (D-28), idle timers and cached preferences (D-29), the session opening before the PSA answers (D-19), the pane kept while the next loads (D-20 a), persistent pane hosts with a fade (D-26), the motion helper and DS 9.5 reduce motion (D-32), Text size (D-14), the taskbar overlay (D-15). Not done: the jump list, the draft filled in place (D-20 b), hiding the window on close, the per-template hover and popup motion, rows as minimums. Laptop: the Windows checks in spec v0.7.24.
 
+### **ST-159 · Site: remove style rules nothing uses and markup written twice**
+- **Why:** The marketing site carries style rules no page uses, a few rules written twice, and one block of page source written twice. Removing them makes the pages slightly smaller and leaves less to keep in step. Nothing a visitor sees changes.
+- **Acceptance criteria:**
+  - AC1 Screenshots of all pages, desktop and phone, are identical before and after.
+  - AC2 End-to-end tests and accessibility scans pass.
+  - AC3 The built CSS size before and after is in the pull request.
+  - AC4 By hand (owner): the home page looks the same.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** In progress (2026-12-20), branch `st-159-site-unused-styles`.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
