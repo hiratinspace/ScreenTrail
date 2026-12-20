@@ -63,7 +63,7 @@ public sealed class DeleteEverything(
         ArgumentNullException.ThrowIfNull(typed);
         if (BlockedBecause() is { } blocked)
         {
-            return Blocked(blocked);
+            return ConfirmedResult.Blocked(blocked);
         }
 
         string? since = null;
@@ -85,7 +85,7 @@ public sealed class DeleteEverything(
             ct).ConfigureAwait(false);
         if (since is not null)
         {
-            return Blocked(since);
+            return ConfirmedResult.Blocked(since);
         }
 
         if (result.Done)
@@ -95,7 +95,4 @@ public sealed class DeleteEverything(
 
         return result;
     }
-
-    private static ConfirmedResult Blocked(string reason) =>
-        new(reason == ConfirmedAction.NotConnected ? ConfirmedOutcome.NotAvailable : ConfirmedOutcome.Refused, reason);
 }

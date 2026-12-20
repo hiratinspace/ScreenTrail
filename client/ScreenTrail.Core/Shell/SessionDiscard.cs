@@ -123,7 +123,7 @@ public sealed class SessionDiscard(
         IReadOnlyList<string> ids = [sessionId];
         if (ReviewBlockedBecause(sessionId) is { } blocked)
         {
-            return Blocked(blocked);
+            return ConfirmedResult.Blocked(blocked);
         }
 
         var issued = await _request(Ask(History.DiscardCommands.OneSession, ids), ct).ConfigureAwait(false);
@@ -138,7 +138,7 @@ public sealed class SessionDiscard(
         }
 
         var result = await _send(Discard(ids, issued.Token), ct).ConfigureAwait(false);
-        return Settled(result.Ok ? new ConfirmedResult(ConfirmedOutcome.Done) : Refused(result), ids, showHistory: true);
+        return Settled(result.Ok ? new ConfirmedResult(ConfirmedOutcome.Done) : ConfirmedResult.RefusedBy(result.Error), ids, showHistory: true);
     }
 
     /// <summary>
@@ -152,7 +152,7 @@ public sealed class SessionDiscard(
         ArgumentNullException.ThrowIfNull(typed);
         if (BulkBlockedBecause(sessionIds) is { } blocked)
         {
-            return Blocked(blocked);
+            return ConfirmedResult.Blocked(blocked);
         }
 
         // Asked again once the dialog is answered, as the mark does (review of #274): the service starts
@@ -175,7 +175,7 @@ public sealed class SessionDiscard(
             token => Discard(sessionIds, token),
             _send,
             ct).ConfigureAwait(false);
-        return since is not null ? Blocked(since) : Settled(result, sessionIds, showHistory: false);
+        return since is not null ? ConfirmedResult.Blocked(since) : Settled(result, sessionIds, showHistory: false);
     }
 
     private ConfirmedResult Settled(ConfirmedResult result, IReadOnlyList<string> ids, bool showHistory)
@@ -187,14 +187,6 @@ public sealed class SessionDiscard(
 
         return result;
     }
-
-    private static ConfirmedResult Blocked(string reason) =>
-        reason == ConfirmedAction.NotConnected
-            ? new ConfirmedResult(ConfirmedOutcome.NotAvailable, reason)
-            : new ConfirmedResult(ConfirmedOutcome.Refused, reason);
-
-    private static ConfirmedResult Refused(CommandResult result) =>
-        new(ConfirmedOutcome.Refused, string.IsNullOrWhiteSpace(result.Error) ? ConfirmedAction.RefusedWithoutReason : result.Error);
 
     private static Func<int, IpcCommand> Ask(string action, IReadOnlyList<string> ids) =>
         id => new RequestConfirmationCommand { RequestId = id, Action = action, SessionIds = ids };

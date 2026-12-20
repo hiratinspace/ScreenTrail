@@ -66,7 +66,7 @@ public sealed class MarkAsPublished(
         ArgumentNullException.ThrowIfNull(confirmed);
         if (BlockedBecause() is { } blocked)
         {
-            return Blocked(blocked);
+            return ConfirmedResult.Blocked(blocked);
         }
 
         if (!await confirmed().ConfigureAwait(false))
@@ -79,15 +79,10 @@ public sealed class MarkAsPublished(
         // sent then, and the reason is said beside the button.
         if (BlockedBecause() is { } since)
         {
-            return Blocked(since);
+            return ConfirmedResult.Blocked(since);
         }
 
         var result = await _send(id => new MarkPublishedCommand { RequestId = id, SessionId = sessionId }, ct).ConfigureAwait(false);
-        return result.Ok
-            ? new ConfirmedResult(ConfirmedOutcome.Done)
-            : new ConfirmedResult(ConfirmedOutcome.Refused, string.IsNullOrWhiteSpace(result.Error) ? ConfirmedAction.RefusedWithoutReason : result.Error);
+        return result.Ok ? new ConfirmedResult(ConfirmedOutcome.Done) : ConfirmedResult.RefusedBy(result.Error);
     }
-
-    private static ConfirmedResult Blocked(string reason) =>
-        new(reason == ConfirmedAction.NotConnected ? ConfirmedOutcome.NotAvailable : ConfirmedOutcome.Refused, reason);
 }
