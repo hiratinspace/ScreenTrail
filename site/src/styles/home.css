@@ -61,7 +61,7 @@
 .day { display: flex; flex-direction: column; min-width: 0; }
 .dh { display: flex; align-items: baseline; justify-content: space-between; font: 500 11px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); padding: 2px 4px 10px; transition: color .3s ease; }
 .col { position: relative; display: flex; flex-direction: column; gap: 5px; border-radius: 8px; transition: background-color .4s ease; }
-.tile { display: flex; align-items: center; height: 30px; padding: 0 9px; min-width: 0; overflow: hidden; border: 1px solid transparent; background: var(--paper-2); border-radius: 6px; font: 400 10.5px/1.2 var(--mono); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.tile { display: flex; align-items: center; height: 30px; padding: 0 9px; min-width: 0; overflow: hidden; border: 1px solid transparent; background: var(--paper-2); border-radius: 6px; font: 400 10.5px/1.2 var(--mono); color: var(--ink-3); font-variant-numeric: tabular-nums;; transition: background-color .35s ease, border-color .35s ease, color .35s ease; }
 .tile .a, .tile .b, .tile .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-width: 0; }
 .tile.bad { height: 46px; background: var(--danger-bg); border-color: var(--danger-line); color: var(--danger); }
 .tile.bad .a { flex-direction: column; align-items: stretch; justify-content: center; gap: 3px; }
@@ -72,7 +72,6 @@
 .tile .b .tp { font: 500 11.5px/1.2 var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tile .b .lg { flex: none; opacity: .8; }
 .tile .b svg { width: 11px; height: 11px; flex: none; }
-.tile { transition: background-color .35s ease, border-color .35s ease, color .35s ease; }
 .tile.healed { background: color-mix(in srgb, var(--iris) 13%, var(--white)); border-color: transparent; color: var(--iris); }
 .tile.healed .a { display: none; }
 .tile.healed .b { display: flex; }
@@ -144,7 +143,6 @@ html:not(.js-scene) .scene-note { grid-column: 2; grid-row: 5 / span 4; margin-t
 .js-scene .wall { grid-area: 1 / 1; width: min(1000px, calc(100% - 48px)); margin: 0 auto; }
 .js-scene .wall.opening .tile { will-change: opacity; }
 .js-scene .scene-note { will-change: transform; }
-/* The playhead: where the week has got to. Its label sits under the wall, on the line. */
 /* The now line: a calendar's current-time line, across the day it is in, moving down the day and on
    to the next. The day it is in is tinted and named in Iris. */
 .js-scene .playhead { display: block; position: absolute; top: 0; left: 0; height: 0; border-top: 2px solid var(--iris); opacity: 0; pointer-events: none; z-index: 2; }
@@ -257,7 +255,7 @@ html:not(.js-scene) .scene-note { grid-column: 2; grid-row: 5 / span 4; margin-t
 /* Each moment is tagged with what kind of event it is, as the app's capture timeline tags them. */
 .ev h3 .kind { display: inline-block; margin-right: 10px; padding: 4px 6px; border-radius: 4px; font: 500 10.5px/1 var(--mono); text-transform: uppercase; letter-spacing: .05em; vertical-align: 3px; }
 .kind.start { background: color-mix(in srgb, #ff5a5f 12%, var(--white)); color: #b4232a; }
-.kind.draft, .kind.check { background: var(--iris-tint); color: var(--iris); }
+.kind.draft { background: var(--iris-tint); color: var(--iris); }
 .kind.check { background: var(--ok-bg); color: var(--ok); }
 .kind.sent { background: var(--iris); color: #fff; }
 .ev:nth-child(5) { grid-column: 4; grid-row: 2; }
@@ -381,7 +379,7 @@ html:not(.js-scene) .scene-note { grid-column: 2; grid-row: 5 / span 4; margin-t
 .shot-svg.mini { width: 84px; border-radius: 4px; }
 .note-foot { display: flex; justify-content: flex-end; margin-top: 12px; }
 .publish { display: inline-flex; align-items: center; gap: 10px; background: var(--iris); color: #fff; border-radius: 5px; padding: 8px 12px; font: 500 13px/1 var(--sans); }
-.publish kbd { background: transparent; color: #e4dcff; border-color: #9b80e6; }
+.publish kbd, .publish-btn kbd { background: transparent; color: #e4dcff; border-color: #9b80e6; }
 .play .note .ln, .play .note h3 { animation: stream .4s cubic-bezier(.16,1,.3,1) both; animation-delay: calc(var(--i) * 180ms + 150ms); }
 
 .receipt-head { background: var(--ink); color: #fff; border-radius: 6px; padding: 14px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -547,18 +545,16 @@ html:not(.js-scene) .scene-note { grid-column: 2; grid-row: 5 / span 4; margin-t
 .trust h3 { grid-column: 1 / -1; margin-top: 12px; font-weight: 500; font-size: 17px; letter-spacing: -0.01em; }
 .trust p { grid-column: 1 / -1; color: var(--ink-2); font-size: 15px; }
 .privacy-more { margin-top: 24px; display: flex; flex-wrap: wrap; gap: 10px; }
-/* One link now, as wide as the cards above it: the label left, the arrow right. */
-.privacy-more .btn { width: 100%; justify-content: space-between; gap: 8px; height: 50px; padding: 0 20px; border-radius: 12px; }
-/* Its right end eases into Iris behind the arrow; on hover the tint deepens (a second layer fades in,
-   since gradients do not transition) and the arrow takes the Iris. */
-.privacy-more .btn { position: relative; isolation: isolate; overflow: clip; background: var(--white); border-color: color-mix(in srgb, var(--iris) 24%, var(--line-2)); }
+/* One link now, as wide as the cards above it: the label left, the arrow right. Its right end eases into
+   Iris behind the arrow; on hover the tint deepens (a second layer fades in, since gradients do not
+   transition) and the arrow takes the Iris. */
+.privacy-more .btn { width: 100%; justify-content: space-between; gap: 8px; height: 50px; padding: 0 20px; border-radius: 12px; position: relative; isolation: isolate; overflow: clip; background: var(--white); border-color: color-mix(in srgb, var(--iris) 24%, var(--line-2)); }
 .privacy-more .btn::before, .privacy-more .btn::after { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; transition: opacity .35s ease; }
 .privacy-more .btn::before { background: linear-gradient(90deg, transparent 40%, color-mix(in srgb, var(--iris) 7%, var(--white)) 72%, color-mix(in srgb, var(--iris) 18%, var(--white))); }
 .privacy-more .btn::after { opacity: 0; background: linear-gradient(90deg, transparent 25%, color-mix(in srgb, var(--iris) 12%, var(--white)) 65%, color-mix(in srgb, var(--iris) 30%, var(--white))); }
 .privacy-more .btn:hover { background: var(--white); border-color: color-mix(in srgb, var(--iris) 45%, var(--line-2)); }
 .privacy-more .btn:hover::after { opacity: 1; }
-.privacy-more .btn svg { color: var(--iris); }
-.privacy-more .btn svg { width: 14px; height: 14px; transition: translate .25s cubic-bezier(.22,1,.36,1); }
+.privacy-more .btn svg { color: var(--iris); width: 14px; height: 14px; transition: translate .25s cubic-bezier(.22,1,.36,1); }
 .privacy-more .btn:hover svg { translate: 2px 0; }
 .privacy .plain-fig figcaption { padding-top: 4px; }
 
@@ -628,7 +624,6 @@ html:not(.js-scene) .scene-note { grid-column: 2; grid-row: 5 / span 4; margin-t
 @media (forced-colors: active) { .choice input:checked + span { outline: 2px solid Highlight; } }
 .form-reply { font-size: 14px; color: var(--ink-2); }
 @media (pointer: coarse) { .publish-btn kbd { display: none; } .publish-btn { justify-content: center; } }
-.publish-btn kbd { background: transparent; color: #e4dcff; border-color: #9b80e6; }
 .form-fine { font-size: 13px; color: var(--ink-3); }
 .form-fine a { color: var(--ink-2); }
 
@@ -733,7 +728,6 @@ html:not(.js-scene) .scene-note { grid-column: 2; grid-row: 5 / span 4; margin-t
   .tile { height: 24px; padding: 0 4px; font-size: 9px; justify-content: center; border-radius: 4px; }
   .wall.cal .tile { left: 1px; right: 1px; }
   .tile:not(.bad) .a > span:last-child, .tile .b .tp, .tile .b .lg { display: none; }
-  .tile .b .st { gap: 0; }
   .wall.cal .tile.bad { padding: 3px 3px; }
   .tile .a, .tile .b { justify-content: center; }
   .tile.bad { height: 48px; padding: 0 4px; }
@@ -755,9 +749,8 @@ html:not(.js-scene) .scene-note { grid-column: 2; grid-row: 5 / span 4; margin-t
   .js-scene .cap h2, .js-scene .h2-like { font-size: 26px; }
   .js-scene .cap .sub { font-size: 15.5px; line-height: 1.5; }
   .js-scene .tally { margin-top: 12px; }
-  .js-scene .wall-note { font-size: 12px; margin-top: 8px; }
+  .js-scene .wall-note { font-size: 12px; margin-top: 10px; }
   .js-scene .scene-stage { margin-top: 16px; }
-  .js-scene .wall-note { margin-top: 10px; }
   html:not(.js-scene) .scene-pin { padding: 0 18px; }
   .clockpill { bottom: 12px; padding-left: 16px; }
   .clockpill .pre, .clockpill .lab { display: none; }
@@ -798,7 +791,6 @@ html:not(.js-scene) .scene-note { grid-column: 2; grid-row: 5 / span 4; margin-t
       animation-timeline: auto, --hero; animation-range: normal, exit 0% exit 45%;
     }
     .hero .f1, .hero .f2, .hero .f5 { animation-name: card-open, scene-drift-l; }
-    /* Arriving at the scene: it comes up slowly as it rises into view, settled by the time it pins. */
     /* Arriving at the scene, after the hero has gone: its pieces stay hidden until the hero has faded,
        then come up one at a time while they are on screen (the headline, its line, the tally, then the
        week a day at a time, Monday first), all in before the scene pins. Timed on the scene's own
