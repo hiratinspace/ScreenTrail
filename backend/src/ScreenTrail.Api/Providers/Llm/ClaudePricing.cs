@@ -52,7 +52,4 @@ public static class ClaudePricing
     /// <summary>The rates for <paramref name="model"/>, or the dearest listed when it is not listed.</summary>
     public static ClaudeRate For(string? model) =>
         model is not null && Rates.TryGetValue(model.Trim(), out var rate) ? rate : Dearest;
-
-    /// <summary>Whether <paramref name="model"/> has a listed price.</summary>
-    public static bool Knows(string? model) => model is not null && Rates.ContainsKey(model.Trim());
 }
