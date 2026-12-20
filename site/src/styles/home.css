@@ -399,12 +399,10 @@ html:not(.js-scene) .scene-note { grid-column: 2; grid-row: 5 / span 4; margin-t
 .realapp { padding-block: 112px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; }
 .realapp > h2 { margin-bottom: -14px; }
 .pan-hint { display: none; font-size: 13px; color: var(--ink-3); margin-top: -12px; }
-.frame-fig { position: relative; border: 1px solid var(--line-2); background: var(--white); padding: 14px; margin: 0; }
-.frame-fig img { border: 1px solid var(--line); }
-.frame-fig .tag { display: block; margin-bottom: 12px; }
+.frame-fig { position: relative; background: var(--white); margin: 0; }
 /* The real app, framed as the Windows app it is: a rounded window, its title bar with the mark, the
    screen's name and the window controls, the screenshot edge to edge beneath. */
-.frame-fig.win { padding: 0; overflow: hidden; border: 1px solid color-mix(in srgb, var(--iris) 18%, var(--line-2)); border-radius: 12px; box-shadow: 0 1px 2px rgba(30, 20, 80, .06), 0 18px 40px -24px rgba(60, 30, 140, .4); }
+.frame-fig.win { overflow: hidden; border: 1px solid color-mix(in srgb, var(--iris) 18%, var(--line-2)); border-radius: 12px; box-shadow: 0 1px 2px rgba(30, 20, 80, .06), 0 18px 40px -24px rgba(60, 30, 140, .4); }
 .frame-fig.win.big { border-radius: 14px; box-shadow: 0 2px 4px rgba(30, 20, 80, .06), 0 40px 80px -36px rgba(60, 30, 140, .5); }
 .frame-fig.win img { display: block; border: 0; }
 .win-bar { display: flex; align-items: center; gap: 9px; height: 38px; padding: 0 14px; background: color-mix(in srgb, var(--paper) 70%, var(--white)); border-bottom: 1px solid var(--line); font: 500 12.5px/1 var(--sans); color: var(--ink-2); }
