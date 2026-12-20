@@ -2391,6 +2391,17 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** Yes
 - **Status:** Built (2026-11-27), merged (#399, landed on main by #400). All eight findings: ReadyToRun and one theme at start (D-28), idle timers and cached preferences (D-29), the session opening before the PSA answers (D-19), the pane kept while the next loads (D-20 a), persistent pane hosts with a fade (D-26), the motion helper and DS 9.5 reduce motion (D-32), Text size (D-14), the taskbar overlay (D-15). Not done: the jump list, the draft filled in place (D-20 b), hiding the window on close, the per-template hover and popup motion, rows as minimums. Laptop: the Windows checks in spec v0.7.24.
 
+### **ST-153 · Installer: the pinned .NET runtime moves to 10.0.16**
+- **Why:** The hosted build machine now ships the December .NET patch, so the Installer (Windows) check stops on every client pull request with "carries 10.0.16, not the 10.0.15 pinned". This is the monthly routine in `docs/dev/installer.md`, "The pinned .NET runtime".
+- **Acceptance criteria:**
+  - AC1 `installer/tools.json` pins both runtime packages at 10.0.16 with the SHA-256 of each, hashed from NuGet without running anything from them.
+  - AC2 The Installer (Windows) check passes and its log prints both runtime lines with those hashes.
+  - AC3 The installer checker's self-test still rejects every bad sample.
+  - AC4 Nothing else in the installer changes.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** In progress (2026-12-20), branch `st-153-installer-runtime-pin`.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
