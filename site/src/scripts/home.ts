@@ -269,7 +269,8 @@ if (sceneEl && wall && stageEl && tallyEl && noteEl && playhead && phLabel) {
     const wb = wall.getBoundingClientRect();
     cols = colEls.map((c) => {
       const r = c.getBoundingClientRect(), day = c.closest<HTMLElement>('.day')!;
-      const lift = new DOMMatrixReadOnly(getComputedStyle(day).transform === 'none' ? undefined : getComputedStyle(day).transform).m42;
+      const tf = getComputedStyle(day).transform;
+      const lift = new DOMMatrixReadOnly(tf === 'none' ? undefined : tf).m42;
       return { x: (r.left - wb.left) / wallFit - wall.clientLeft, y: (r.top - wb.top) / wallFit - lift - wall.clientTop, w: r.width / wallFit, h: r.height / wallFit };
     });
     const n = noteEl.getBoundingClientRect();
