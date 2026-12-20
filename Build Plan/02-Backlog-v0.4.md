@@ -2400,7 +2400,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC4 No new warnings.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** In progress (2026-12-20), branch `st-155-ui-render-gallery-leftovers`.
+- **Status:** Built (2026-12-20), draft pull request #462, not merged. One visual tree walk and one hex colour parser instead of two each; the Diagnostics view model shows Core's rows directly and asks the service in one place; unused gallery names, wizard properties and a palette name are gone; 53 lines shorter. Mac: 0 warnings, 5808 tests (one added). Waiting on hosted Windows CI (view-model tests, renders with 0 binding errors) and the owner's look at Diagnostics, the gallery and the wizard (AC3).
 
 ---
 
