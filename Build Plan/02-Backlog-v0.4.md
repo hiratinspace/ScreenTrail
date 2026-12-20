@@ -2400,7 +2400,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC4 No other package version changes; no audit, warning or analyzer setting is loosened.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** In progress (2026-12-20), branch `st-148-backend-package-restore`.
+- **Status:** Built (2026-12-20), draft pull request #454, not merged. `backend/Directory.Packages.props` holds `Microsoft.Bcl.Cryptography` at 10.0.16 through central transitive pinning; restore passes with the audit on, 1830 tests pass, and the hosted Backend, End to end and Web checks are green (the Backend job's deploy step needed one re-run: the runner's port 443 was taken).
 
 ---
 
