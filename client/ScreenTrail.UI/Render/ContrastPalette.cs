@@ -1,3 +1,5 @@
+using ScreenTrail.Core.Shell;
+
 namespace ScreenTrail.UI.Render;
 
 /// <summary>
@@ -134,18 +136,6 @@ internal sealed class ContrastPalette
     public IReadOnlyDictionary<string, string> Tokens() =>
         TokenSystemColours.ToDictionary(pair => pair.Key, pair => SystemColours[pair.Value], StringComparer.Ordinal);
 
-    /// <summary>A hex colour as bytes.</summary>
-    public static (byte R, byte G, byte B) Rgb(string hex)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(hex);
-        if (hex.Length != 7 || hex[0] != '#')
-        {
-            throw new FormatException($"'{hex}' is not #RRGGBB.");
-        }
-
-        return (
-            Convert.ToByte(hex.Substring(1, 2), 16),
-            Convert.ToByte(hex.Substring(3, 2), 16),
-            Convert.ToByte(hex.Substring(5, 2), 16));
-    }
+    /// <summary>A hex colour as bytes, read as the title bar reads it.</summary>
+    public static (byte R, byte G, byte B) Rgb(string hex) => TitleBarTint.Rgb(hex);
 }
