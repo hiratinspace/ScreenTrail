@@ -116,31 +116,17 @@ public static class InboxRail
     /// <summary>How long ago the session started: "Just now", "14 min ago", "2 h ago", "Yesterday", then the day.</summary>
     public static string Age(DateTimeOffset started, DateTimeOffset now, TimeZoneInfo zone)
     {
-        ArgumentNullException.ThrowIfNull(zone);
-        var ago = now - started;
-        var today = Day(now, zone);
-        var day = Day(started, zone);
-        if (ago < TimeSpan.FromMinutes(1))
+        if (Recent(started, now, zone, "Just now", " min ago", " h ago") is { } recent)
         {
-            return "Just now";
+            return recent;
         }
 
-        if (ago < TimeSpan.FromHours(1))
-        {
-            return string.Create(CultureInfo.InvariantCulture, $"{(int)ago.TotalMinutes} min ago");
-        }
-
-        if (day == today)
-        {
-            return string.Create(CultureInfo.InvariantCulture, $"{(int)ago.TotalHours} h ago");
-        }
-
-        if (day == today.AddDays(-1))
+        var local = TimeZoneInfo.ConvertTime(started, zone);
+        if (local.Date == Day(now, zone).AddDays(-1))
         {
             return "Yesterday";
         }
 
-        var local = TimeZoneInfo.ConvertTime(started, zone);
         return local.Year == TimeZoneInfo.ConvertTime(now, zone).Year
             ? local.ToString("ddd d MMM", CultureInfo.InvariantCulture)
             : local.ToString("d MMM yyyy", CultureInfo.InvariantCulture);
@@ -154,27 +140,13 @@ public static class InboxRail
     /// </summary>
     public static string ShortAge(DateTimeOffset started, DateTimeOffset now, TimeZoneInfo zone)
     {
-        ArgumentNullException.ThrowIfNull(zone);
-        var ago = now - started;
-        var today = Day(now, zone);
-        var day = Day(started, zone);
-        if (ago < TimeSpan.FromMinutes(1))
+        if (Recent(started, now, zone, "Now", "m", "h") is { } recent)
         {
-            return "Now";
-        }
-
-        if (ago < TimeSpan.FromHours(1))
-        {
-            return string.Create(CultureInfo.InvariantCulture, $"{(int)ago.TotalMinutes}m");
-        }
-
-        if (day == today)
-        {
-            return string.Create(CultureInfo.InvariantCulture, $"{(int)ago.TotalHours}h");
+            return recent;
         }
 
         var local = TimeZoneInfo.ConvertTime(started, zone);
-        if (day > today.AddDays(-7))
+        if (local.Date > Day(now, zone).AddDays(-7))
         {
             return local.ToString("ddd", CultureInfo.InvariantCulture);
         }
@@ -182,6 +154,29 @@ public static class InboxRail
         return local.Year == TimeZoneInfo.ConvertTime(now, zone).Year
             ? local.ToString("d MMM", CultureInfo.InvariantCulture)
             : local.ToString("MMM yyyy", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// The part of an age both forms say alike: under a minute, the minutes within the hour, the hours
+    /// within today, each with the form's own words. Null for a session started before today.
+    /// </summary>
+    private static string? Recent(DateTimeOffset started, DateTimeOffset now, TimeZoneInfo zone, string justNow, string minutes, string hours)
+    {
+        ArgumentNullException.ThrowIfNull(zone);
+        var ago = now - started;
+        if (ago < TimeSpan.FromMinutes(1))
+        {
+            return justNow;
+        }
+
+        if (ago < TimeSpan.FromHours(1))
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"{(int)ago.TotalMinutes}{minutes}");
+        }
+
+        return Day(started, zone) == Day(now, zone)
+            ? string.Create(CultureInfo.InvariantCulture, $"{(int)ago.TotalHours}{hours}")
+            : null;
     }
 
     /// <summary>"Under 1 min", "12 min", "1 h 5 min".</summary>
