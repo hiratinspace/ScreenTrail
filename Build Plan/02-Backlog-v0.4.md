@@ -2400,7 +2400,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC4 No new warnings.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** In progress (2026-12-20), branch `st-157-windows-tests-shared-fakes`.
+- **Status:** Built (2026-12-20), draft pull request #463, not merged. One shared `SameImageForEveryFrame`, `OneSnapshotService` and `FixedTime` replace seven identical copies in the Windows-only tests; no assertion, test name or attribute changed. The Mac compiles them; waiting on hosted Windows CI for the same 667 tests. Not done: the two measurement-test findings under `Performance/` (they need a Windows test machine).
 
 ---
 
