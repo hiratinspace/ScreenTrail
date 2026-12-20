@@ -2400,7 +2400,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC4 No new warnings.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** In progress (2026-12-20), branch `st-152-review-settings-timeline-leftovers`.
+- **Status:** Built (2026-12-20), draft pull request #459, not merged. `TranscriptLine.Display`, `IntegrationCard.IsConnectWise` and `AlignmentOptions` (with its unused parameter) are gone; the eight-second window is a private constant. 5807 tests, unchanged. Not done: a filmstrip helper (two lines saved) and a shared base for the Capture and Privacy panels (left alone).
 
 ---
 
