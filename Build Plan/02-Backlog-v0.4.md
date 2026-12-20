@@ -2400,7 +2400,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC4 No new warnings.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** In progress (2026-12-20), branch `st-154-ui-unbound-view-model-members`.
+- **Status:** Built (2026-12-20), draft pull request #460, not merged. Unbound members removed from the note editor, the publish pane, the Capture, Privacy and Integrations settings view models and `LiveShell`; 75 lines shorter. Mac: builds with 0 warnings, 5807 tests unchanged. Waiting on hosted Windows CI (view-model tests, renders with 0 binding errors) and the owner's look at Review and Settings (AC3).
 
 ---
 
