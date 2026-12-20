@@ -171,8 +171,6 @@ public sealed class IntegrationCard
 
     public string Title => IntegrationNames.Title(Provider);
 
-    public bool IsConnectWise => Provider == ConnectWiseProvider;
-
     public bool Connected { get; private set; }
 
     /// <summary>The site as the backend has it; empty with nothing connected.</summary>
