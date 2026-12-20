@@ -2391,6 +2391,17 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** Yes
 - **Status:** Built (2026-11-27), merged (#399, landed on main by #400). All eight findings: ReadyToRun and one theme at start (D-28), idle timers and cached preferences (D-29), the session opening before the PSA answers (D-19), the pane kept while the next loads (D-20 a), persistent pane hosts with a fade (D-26), the motion helper and DS 9.5 reduce motion (D-32), Text size (D-14), the taskbar overlay (D-15). Not done: the jump list, the draft filled in place (D-20 b), hiding the window on close, the per-template hover and popup motion, rows as minimums. Laptop: the Windows checks in spec v0.7.24.
 
+### **ST-158 · Web: one error banner component; remove unused parameters and exports**
+- **Why:** The admin pages write the same error banner markup out page by page, and a few parameters and exports are used by nothing. One component and less dead code is less to keep in step. No behavior changes.
+- **Acceptance criteria:**
+  - AC1 Every error banner renders the same element, role and class as before (tests find it by role).
+  - AC2 Unit tests and end-to-end tests pass with the same counts.
+  - AC3 The built bundle is not larger (both sizes in the pull request).
+  - AC4 `package.json` and the lock file are not changed.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** In progress (2026-12-20), branch `st-158-web-error-banner-and-leftovers`.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
