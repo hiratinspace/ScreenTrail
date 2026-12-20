@@ -2391,6 +2391,17 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** Yes
 - **Status:** Built (2026-11-27), merged (#399, landed on main by #400). All eight findings: ReadyToRun and one theme at start (D-28), idle timers and cached preferences (D-29), the session opening before the PSA answers (D-19), the pane kept while the next loads (D-20 a), persistent pane hosts with a fade (D-26), the motion helper and DS 9.5 reduce motion (D-32), Text size (D-14), the taskbar overlay (D-15). Not done: the jump list, the draft filled in place (D-20 b), hiding the window on close, the per-template hover and popup motion, rows as minimums. Laptop: the Windows checks in spec v0.7.24.
 
+### **ST-150 · Client: remove unused History helpers and repeated status checks**
+- **Why:** A few History helpers nothing calls, and a status check written out in more than one place, are code to keep in step for no gain. No behavior changes.
+- **Acceptance criteria:**
+  - AC1 Removed members have no reference left in the repository.
+  - AC2 The History list, filters and rail show the same text (existing tests).
+  - AC3 The test count changes only by the tests of removed code, each named in the pull request.
+  - AC4 Hosted Windows CI green; no new warnings.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** In progress (2026-12-20), branch `st-150-history-leftovers`.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
