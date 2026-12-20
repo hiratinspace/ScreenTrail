@@ -1,0 +1,8 @@
+---
+/** The title bar drawn over each screenshot of the real app: the mark, the window's title, an optional
+ * note, and the three window buttons. Decorative. */
+import mark from '../assets/brand/mark-primary-on-white.svg';
+interface Props { title: string; note?: string }
+const { title, note } = Astro.props;
+---
+<div class="win-bar" aria-hidden="true"><img src={mark.src} alt="" width="16" height="16" /><span class="win-title">{title}</span>{note && <span class="win-note">{note}</span>}<span class="win-ctl" aria-hidden="true"><svg viewBox="0 0 30 10"><path d="M1 5h7"/><rect x="12.5" y="1.5" width="6" height="6" rx="1"/><path d="M23 1.5l6 6M29 1.5l-6 6"/></svg></span></div>
