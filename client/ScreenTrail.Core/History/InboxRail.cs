@@ -187,13 +187,6 @@ public static class InboxRail
     /// <summary>"Under 1 min", "12 min", "1 h 5 min".</summary>
     public static string Duration(long milliseconds) => Shell.Durations.InWords(milliseconds);
 
-    /// <summary>The row's second line: how long, and how many screenshots ("1 screenshot", "7 screenshots").</summary>
-    public static string Meta(SessionRow row)
-    {
-        ArgumentNullException.ThrowIfNull(row);
-        return $"{Duration(row.DurationMs)} · {Screenshots(row.Frames)}";
-    }
-
     /// <summary>
     /// Whether the row has every word of the search, case ignored, in what it says or could be called:
     /// its tool, its group and state ("to check", "draft", "partial", "not confirmed", "published",
