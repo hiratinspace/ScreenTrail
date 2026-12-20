@@ -194,11 +194,6 @@ public sealed class ScreenAccessibilityTests(TheApplication app)
     }
 
     /// <summary>
-    /// Spec §5 S1's quick menu: every item is named for a screen reader, is a menu item, and is at least
-    /// 28 px tall. It is a Windows menu, so the arrows, Enter and Esc work in it the way they do in every
-    /// other tray menu; opening it from the keyboard (Win+B, then the menu key) is on the manual list.
-    /// </summary>
-    /// <summary>
     /// The tray items' 28 px holds at a scaled screen too (ST-084: 25.6 px on the laptop at its scale, when
     /// the padding was worked out once at 96 dpi). The hosted runner's screen is 100%, so the menu is
     /// fitted for 150% and 200% and each item must then be 28 px at that scale in device pixels.
@@ -231,6 +226,11 @@ public sealed class ScreenAccessibilityTests(TheApplication app)
         Assert.True(findings.Count == 0, string.Join('\n', findings));
     }
 
+    /// <summary>
+    /// Spec §5 S1's quick menu: every item is named for a screen reader, is a menu item, and is at least
+    /// 28 px tall. It is a Windows menu, so the arrows, Enter and Esc work in it the way they do in every
+    /// other tray menu; opening it from the keyboard (Win+B, then the menu key) is on the manual list.
+    /// </summary>
     [Fact]
     public async Task TheTrayMenuMeetsSpecSection7()
     {
