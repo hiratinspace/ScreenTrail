@@ -2400,7 +2400,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC4 Hosted Windows CI green; no new warnings.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** In progress (2026-12-20), branch `st-150-history-leftovers`.
+- **Status:** Built (2026-12-20), draft pull request #456, not merged. The unused history filter, the rail's unused second-line helper and its duration pass-through are gone; one `SessionHistory.KnownStatus` replaces three copies of the status check; the rail's two age forms share their common part; `HistoryRow` has no unused defaults. 5807 tests became 5805 (five deleted with their dead code, three added), all passing on the Mac.
 
 ---
 
