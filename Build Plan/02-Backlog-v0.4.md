@@ -2391,6 +2391,17 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** Yes
 - **Status:** Built (2026-11-27), merged (#399, landed on main by #400). All eight findings: ReadyToRun and one theme at start (D-28), idle timers and cached preferences (D-29), the session opening before the PSA answers (D-19), the pane kept while the next loads (D-20 a), persistent pane hosts with a fade (D-26), the motion helper and DS 9.5 reduce motion (D-32), Text size (D-14), the taskbar overlay (D-15). Not done: the jump list, the draft filled in place (D-20 b), hiding the window on close, the per-template hover and popup motion, rows as minimums. Laptop: the Windows checks in spec v0.7.24.
 
+### **ST-160 · Site: the home page script does less work per scroll frame**
+- **Why:** While a visitor scrolls the home page, the script writes values that have not changed, every frame. Writing only what changed is less work for the browser. Nothing a visitor sees changes.
+- **Acceptance criteria:**
+  - AC1 Screenshots at ten fixed scroll positions, desktop and phone, are identical before and after.
+  - AC2 Script time per scroll frame, measured the same way before and after on a recorded scroll, is lower (both numbers in the pull request). No measured gain: the change is dropped.
+  - AC3 End-to-end tests pass with the same counts, the reduced-motion path included.
+  - AC4 By hand (owner): the animated scene looks the same.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** In progress (2026-12-20), branch `st-160-site-home-script-less-work`.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
