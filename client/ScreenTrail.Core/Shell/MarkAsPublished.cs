@@ -36,16 +36,6 @@ public sealed class MarkAsPublished(
         + "ScreenTrail will record that what the earlier publish sent is on the ticket, and will not send it again. "
         + "A published session is kept and can no longer be discarded.";
 
-    /// <summary>
-    /// The dialog's words for one session, named in words (the tool, when it started, how long), so the
-    /// technician sees which row they are vouching for. Shown, never logged.
-    /// </summary>
-    public static string QuestionFor(string session)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(session);
-        return $"{Heading}\n\n{session}.\n\n{Question}";
-    }
-
     public const string WhileCapturing = "A session is being captured. Stop it first, then mark this one as published.";
 
     /// <summary>Said beside the button once the service has done it.</summary>
@@ -76,7 +66,7 @@ public sealed class MarkAsPublished(
             : null;
     }
 
-    /// <param name="confirmed">Shows <see cref="QuestionFor"/> and says whether the technician agreed.</param>
+    /// <param name="confirmed">Shows the dialog, worded by <see cref="ConfirmCopy.MarkAsPublished"/>, and says whether the technician agreed.</param>
     public async Task<ConfirmedResult> RunAsync(string sessionId, Func<Task<bool>> confirmed, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
