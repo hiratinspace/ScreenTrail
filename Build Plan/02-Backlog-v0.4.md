@@ -2400,7 +2400,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC4 By hand (owner): the animated scene looks the same.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** In progress (2026-12-20), branch `st-160-site-home-script-less-work`.
+- **Status:** Built (2026-12-20), draft pull request #466, not merged. The pinned scene writes nothing on a scroll frame whose progress has not changed, and reads each day's transform once: script time per scroll frame went from a median of 200.3 to 151.3 microseconds (about 24% lower), with 32 screenshots byte-identical before and after and two new end-to-end tests. One further idea showed no measured gain and was dropped. Waiting on the owner's look at the animated scene (AC4).
 
 ---
 
