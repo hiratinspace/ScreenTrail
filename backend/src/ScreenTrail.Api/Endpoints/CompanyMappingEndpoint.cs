@@ -34,22 +34,16 @@ public static class CompanyMappingEndpoint
 
         group.MapGet("/integrations/hudu/companies", async (Caller who, ScreenTrailContext db, IDocProviderFactory providers, DemoOptions demo, TimeProvider time, CancellationToken ct) =>
         {
-            var docs = await providers.ForTenantAsync(who.TenantId, ct).ConfigureAwait(false);
-            if (docs is null)
+            var (companies, refused) = await CompaniesAsync(providers, who.TenantId, ct).ConfigureAwait(false);
+            if (refused is not null)
             {
-                return Results.Json(new { error = "no_docs", message = "Connect a documentation platform first." }, statusCode: StatusCodes.Status501NotImplemented);
-            }
-
-            var companies = await docs.ListCompaniesAsync(ct).ConfigureAwait(false);
-            if (!companies.Ok)
-            {
-                return PsaEndpoint.Refused(companies.Error!);
+                return refused;
             }
 
             // The demo's companies beside the tenant's real mappings would be a table of mismatches.
             var mappings = demo.Demo ? [] : await new CompanyMappings(db, who.TenantId, time).ListAsync(ct).ConfigureAwait(false);
             return Results.Ok(new CompanyMappingsResponse(
-                [.. companies.Value!.Select(c => new DocCompanyRow(c.Id, c.Name))],
+                [.. companies.Select(c => new DocCompanyRow(c.Id, c.Name))],
                 [.. mappings.Select(m => new CompanyMappingRow(m.PsaCompany, m.DocCompanyId, m.DocCompanyName, m.Confidence))]));
         })
         .WithMetadata(CallerLimits.DeviceProviderRoute, CallerLimits.CallsProvider)
@@ -73,19 +67,13 @@ public static class CompanyMappingEndpoint
                 return Results.BadRequest(new { error = "bad_mapping", message = "A PSA company name and a documentation company id are required." });
             }
 
-            var docs = await providers.ForTenantAsync(who.TenantId, ct).ConfigureAwait(false);
-            if (docs is null)
+            var (companies, refused) = await CompaniesAsync(providers, who.TenantId, ct).ConfigureAwait(false);
+            if (refused is not null)
             {
-                return Results.Json(new { error = "no_docs", message = "Connect a documentation platform first." }, statusCode: StatusCodes.Status501NotImplemented);
+                return refused;
             }
 
-            var companies = await docs.ListCompaniesAsync(ct).ConfigureAwait(false);
-            if (!companies.Ok)
-            {
-                return PsaEndpoint.Refused(companies.Error!);
-            }
-
-            var company = companies.Value!.SingleOrDefault(c => c.Id == request.DocCompanyId.Trim());
+            var company = companies.SingleOrDefault(c => c.Id == request.DocCompanyId.Trim());
             if (company is null)
             {
                 return Results.BadRequest(new { error = "no_such_company", message = "The documentation platform has no company with that id." });
@@ -167,6 +155,22 @@ public static class CompanyMappingEndpoint
         .WithSummary("Forgets a company mapping.");
 
         return group;
+    }
+
+    /// <summary>
+    /// The documentation platform's companies, or the refusal both routes give: 501 when the tenant has
+    /// no platform connected, the platform's own refusal (502) when it will not list them.
+    /// </summary>
+    private static async Task<(IReadOnlyList<Providers.CompanyRef> Companies, IResult? Refused)> CompaniesAsync(IDocProviderFactory providers, Guid tenantId, CancellationToken ct)
+    {
+        var docs = await providers.ForTenantAsync(tenantId, ct).ConfigureAwait(false);
+        if (docs is null)
+        {
+            return ([], Results.Json(new { error = "no_docs", message = "Connect a documentation platform first." }, statusCode: StatusCodes.Status501NotImplemented));
+        }
+
+        var companies = await docs.ListCompaniesAsync(ct).ConfigureAwait(false);
+        return companies.Ok ? (companies.Value!, null) : ([], PsaEndpoint.Refused(companies.Error!));
     }
 
     /// <summary>
