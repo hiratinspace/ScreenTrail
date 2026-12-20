@@ -496,11 +496,6 @@ public partial class ShellWindow : Window
         }
     }
 
-    /// <summary>
-    /// Settings → Integrations as Spec §5 S7 draws it: ConnectWise connected, Hudu connected with a
-    /// failed last check, and a mapping table with one of each confidence. Nothing here reaches a
-    /// backend; the running application uses <see cref="PipeIntegrations"/>.
-    /// </summary>
     /// <summary>An activated device, for the harness: the card as most technicians will see it.</summary>
     private sealed class SampleDevice : IDeviceGateway
     {
@@ -585,6 +580,11 @@ public partial class ShellWindow : Window
         public Task<bool> StopAsync(CancellationToken ct = default) => Task.FromResult(true);
     }
 
+    /// <summary>
+    /// Settings → Integrations as Spec §5 S7 draws it: ConnectWise connected, Hudu connected with a
+    /// failed last check, and a mapping table with one of each confidence. Nothing here reaches a
+    /// backend; the running application uses <see cref="PipeIntegrations"/>.
+    /// </summary>
     private sealed class SampleIntegrations : IIntegrationsGateway
     {
         public Task<IReadOnlyList<IntegrationDetail>?> ListAsync(CancellationToken ct = default) =>
