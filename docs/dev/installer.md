@@ -121,7 +121,7 @@ the pin as above.
 ### The pinned .NET runtime
 
 Both executables are self-contained, so each carries its own .NET runtime, and that runtime is the
-patch the SDK on the build machine ships (today 10.0.15, from SDK 10.0.404 on the hosted image).
+patch the SDK on the build machine ships (today 10.0.16, from SDK 10.0.405 on the hosted image).
 `installer\tools.json` pins it under `runtime`: `Microsoft.NETCore.App.Runtime.win-x64` and
 `Microsoft.WindowsDesktop.App.Runtime.win-x64`, one version for both, and the SHA-256 of each
 package. After publishing, `build.ps1` reads the runtime packs each executable names inside it (the
