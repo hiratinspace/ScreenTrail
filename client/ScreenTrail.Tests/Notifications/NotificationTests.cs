@@ -80,6 +80,18 @@ public sealed class NotificationTests
         Assert.Null(Notices.For(Capture(CaptureStates.Paused)));
     }
 
+    [Theory]
+    [InlineData(CaptureStates.Recording)]
+    [InlineData(CaptureStates.Paused)]
+    [InlineData(CaptureStates.Suppressed)]
+    [InlineData(CaptureStates.Finalizing)]
+    public void NothingQueuedIsAnnouncedInAnyStateOfASessionBeingCaptured(string state)
+    {
+        // Spec §4: the session is not over until it has finished finalizing, so a waiting draft or a
+        // publish nobody can confirm waits too, in each of the four states.
+        Assert.Null(Notices.For(Capture(state), new OutboxWaiting(Drafts: 1, Publishes: 1, Uncertain: 1)));
+    }
+
     [Fact]
     public void ADraftWaitingIsNotAnnouncedWhileASessionIsStillRunning()
     {
