@@ -67,7 +67,7 @@ export function IntegrationsPage({ api }: { api: AdminApi }) {
       <div className="grid">
         {data?.integrations.map((row) => <IntegrationCard key={row.provider} row={row} api={api} onChanged={load} />)}
       </div>
-      {data && <MappingList mappings={data.mappings ?? []} />}
+      {data && <MappingList mappings={data.mappings} />}
       {data && <ChangeList changes={data.changes} names={names} />}
     </>
   );
