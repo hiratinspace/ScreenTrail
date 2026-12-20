@@ -2400,7 +2400,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC4 No migration, no route or response change.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** In progress (2026-12-20), branch `st-156-caller-one-query`.
+- **Status:** Built (2026-12-20), draft pull request #461, not merged. `CallerCheck.ReadAsync` reads the device, its technician and the tenant in one query (two before; a test counts the commands). Fourteen tests in `CallerCheckTests`, written first and passing against the old code, pin who is let in and every refusal. 1830 tests became 1844, all passing on the Mac. Waiting on the hosted Backend job's run against a real Postgres.
 
 ---
 
