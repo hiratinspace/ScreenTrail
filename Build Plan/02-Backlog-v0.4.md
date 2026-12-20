@@ -2400,7 +2400,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC4 No new warnings.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** In progress (2026-12-20), branch `st-151-busy-and-confirmed-actions`.
+- **Status:** Built (2026-12-20), draft pull request #457, not merged. The three confirmed actions share `ConfirmedResult.Blocked` and `ConfirmedResult.RefusedBy`; mark as published and the notices ask `SessionDiscard.Capturing`; `ShellState.Connected` calls `Observe`; the unused `MarkAsPublished.QuestionFor` and `ShellState.Capture` are gone. 5807 tests became 5816 (ten added first, one deleted with its dead code). Left alone: the retention job (hardware-checked folder), the tray menu and the update notices.
 
 ---
 
