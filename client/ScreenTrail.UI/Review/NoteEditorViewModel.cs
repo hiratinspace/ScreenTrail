@@ -216,6 +216,7 @@ public sealed partial class NoteEditorViewModel : ObservableObject, IAsyncDispos
     private readonly Func<string?>? _discardBlocked;
     private readonly OneAtATime _discarding = new();
     private readonly Func<CancellationToken, Task>? _retryDraft;
+    private readonly Func<CancellationToken, Task>? _draftHere;
     private readonly bool _persists;
     private readonly Dictionary<string, string> _quotes;
     private readonly Dictionary<string, string> _frameLabels;
@@ -227,6 +228,7 @@ public sealed partial class NoteEditorViewModel : ObservableObject, IAsyncDispos
     /// <param name="confirm">Shows the typed-confirmation dialog and returns whether it was satisfied.</param>
     /// <param name="discard">Deletes the session and its raw data. Null in the render harness.</param>
     /// <param name="retryDraft">Asks for the note again after a failed draft (ST-061).</param>
+    /// <param name="draftHere">Writes the plain note on this PC after a failed draft (ST-174).</param>
     /// <param name="showFrame">Opens a step's frame when its thumbnail is pressed (T-165): selected in the strip and enlarged.</param>
     /// <param name="draftPending">The draft is queued for the backend (ST-013): on its way, not failed.</param>
     /// <param name="discardBlocked">
@@ -250,7 +252,8 @@ public sealed partial class NoteEditorViewModel : ObservableObject, IAsyncDispos
         bool draftPending = false,
         Func<string?>? discardBlocked = null,
         FilmstripViewModel? strip = null,
-        Core.Notifications.DraftFailure? draftFailure = null)
+        Core.Notifications.DraftFailure? draftFailure = null,
+        Func<CancellationToken, Task>? draftHere = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         _session = session;
@@ -272,6 +275,7 @@ public sealed partial class NoteEditorViewModel : ObservableObject, IAsyncDispos
         _discardBlocked = discardBlocked;
         DiscardHint = SessionDiscard.Hint(discardBlocked?.Invoke());
         _retryDraft = retryDraft;
+        _draftHere = draftHere;
         _persists = write is not null;
 
         // Spec S3 draws the draft-failed state as the pane saying so, with the timeline and screenshots
@@ -490,8 +494,8 @@ public sealed partial class NoteEditorViewModel : ObservableObject, IAsyncDispos
 
     public bool HasDraftFailedReason => DraftFailed && _failure.Plain is not null;
 
-    /// <summary>Said under the reason, always: the session is still there (Spec §6).</summary>
-    public string DraftFailedKept { get; } = Core.Notifications.DraftFailure.Kept;
+    /// <summary>Said under the reason: the session is still there (Spec §6). Empty once retention has taken it.</summary>
+    public string DraftFailedKept => _failure.IsGone ? string.Empty : Core.Notifications.DraftFailure.Kept;
 
     /// <summary>
     /// "Try drafting again" shows only when it could work (review finding E-10): there is a way to ask, and
@@ -499,6 +503,16 @@ public sealed partial class NoteEditorViewModel : ObservableObject, IAsyncDispos
     /// time, and a button that cannot help is pressed twice before the support call.
     /// </summary>
     public bool CanTryDraftingAgain => DraftFailed && _retryDraft is not null && _failure.CanRetryNow;
+
+    /// <summary>"Draft it on this PC" (ST-174): whenever there is something to draft from, whatever went wrong.</summary>
+    public bool CanDraftOnThisPc => DraftFailed && _draftHere is not null && _failure.CanDraftHere;
+
+    /// <summary>Why the last of the two did not happen, under the buttons; empty otherwise.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasDraftAgainError))]
+    private string _draftAgainError = string.Empty;
+
+    public bool HasDraftAgainError => DraftAgainError.Length > 0;
 
     /// <summary>The landing line and the key hints are about a note; with none (failed or on its way) they go.</summary>
     public bool ShowsNoteHints => HasDraft;
@@ -637,15 +651,31 @@ public sealed partial class NoteEditorViewModel : ObservableObject, IAsyncDispos
 
     partial void OnFollowUpsChanged(string value) => _note.SetFollowUpsText(value);
 
-    /// <summary>The Retry on the draft-failed pane. Null until ST-061 is wired in; the button is there
-    /// because Spec v0.4.1 Q4 makes it the only way forward, and a pane that says what went wrong and
+    /// <summary>The Retry on the draft-failed pane (Spec v0.4.1 Q4): a pane that says what went wrong and
     /// offers nothing is a dead end.</summary>
     [RelayCommand(CanExecute = nameof(CanRetryDraft))]
-    private async Task RetryDraftAsync()
+    private Task RetryDraftAsync() => DraftAgainAsync(_retryDraft);
+
+    [RelayCommand(CanExecute = nameof(CanDraftHere))]
+    private Task DraftHereAsync() => DraftAgainAsync(_draftHere);
+
+    private bool CanDraftHere() => _draftHere is not null;
+
+    private async Task DraftAgainAsync(Func<CancellationToken, Task>? ask)
     {
-        if (_retryDraft is { } retry)
+        if (ask is null)
         {
-            await retry(CancellationToken.None).ConfigureAwait(true);
+            return;
+        }
+
+        DraftAgainError = string.Empty;
+        try
+        {
+            await ask(CancellationToken.None).ConfigureAwait(true);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            DraftAgainError = error.Message;
         }
     }
 

@@ -2,9 +2,12 @@ using ScreenTrail.Shared.Ipc;
 
 namespace ScreenTrail.Core.Sessions;
 
-/// <summary>The pill's and the tray's Send now and Discard while a finished session's draft is held (ST-173).</summary>
+/// <summary>
+/// The pill's and the tray's Send now and Discard while a finished session's draft is held (ST-173), and
+/// Review's two ways on from a draft that failed (ST-174).
+/// </summary>
 /// <param name="sendNow">Wakes the outbox, so a released draft goes at once.</param>
-public sealed class HeldDraftCommands(SessionMachine machine, Action? sendNow = null)
+public sealed class DraftCommands(SessionMachine machine, Action? sendNow = null)
 {
     /// <summary>The hold ended first. Discarding from here on is Review's, with its typed word.</summary>
     public const string TooLateToDiscard = "The draft request has already started. You can still discard the session in Review.";
@@ -35,10 +38,26 @@ public sealed class HeldDraftCommands(SessionMachine machine, Action? sendNow = 
 
                 return Answer(command, gone, TooLateToDiscard);
 
+            case RetryDraftCommand retry:
+                var refusal = await AgainAsync(retry.SessionId, here: false, ct).ConfigureAwait(false);
+                if (refusal is null)
+                {
+                    sendNow?.Invoke();
+                }
+
+                return Answer(command, refusal is null, refusal ?? string.Empty);
+
+            case DraftHereCommand local:
+                var refused = await AgainAsync(local.SessionId, here: true, ct).ConfigureAwait(false);
+                return Answer(command, refused is null, refused ?? string.Empty);
+
             default:
                 return null;
         }
     }
+
+    private async Task<string?> AgainAsync(string? sessionId, bool here, CancellationToken ct) =>
+        string.IsNullOrWhiteSpace(sessionId) ? SessionMachine.OnlyAFailedDraft : await machine.DraftFailedAgainAsync(sessionId, here, ct).ConfigureAwait(false);
 
     private static CommandResult Answer(IpcCommand command, bool ok, string refused) =>
         new() { RequestId = command.RequestId, Ok = ok, Error = ok ? null : refused };

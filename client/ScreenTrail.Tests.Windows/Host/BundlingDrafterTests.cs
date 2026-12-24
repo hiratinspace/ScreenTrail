@@ -69,6 +69,21 @@ public sealed class BundlingDrafterTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task ASessionSentAgainIsNotHeldAndIsNeverQueuedTwice()
+    {
+        // ST-174: the technician pressed the button, so there is no second 30 seconds.
+        var ct = TestContext.Current.CancellationToken;
+        var store = await OpenAsync(ct);
+        await store.CreateSessionAsync(new NewSession("s1", At, new RemoteTool { Kind = RemoteToolKind.Rdp }, false, null), ct);
+        var outbox = new Core.Outbox.Outbox(store, (_, _) => Task.FromResult(SendOutcome.Done(null)));
+        var drafter = new BundlingDrafter(store, NullLogger.Instance, outbox, canSend: () => true, hold: () => TimeSpan.FromMinutes(1));
+
+        Assert.True((await drafter.DraftAgainAsync("s1", ct)).Queued);
+        Assert.Equal(BundlingDrafter.NotQueuedAgainReason, (await drafter.DraftAgainAsync("s1", ct)).Reason);
+        Assert.True(await outbox.DrainAsync(ct));
+    }
+
+    [Fact]
     public async Task ASessionRecordedLocalOnlyIsDraftedHereEvenAfterTheModeIsLifted()
     {
         // The session's own record says nothing from it leaves the device, and Review's banner says so.

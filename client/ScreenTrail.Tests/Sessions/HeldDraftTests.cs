@@ -26,7 +26,7 @@ public sealed class HeldDraftTests : IAsyncDisposable
     private int _wokenNow;
     private MachineHarness _harness = null!;
     private Core.Outbox.Outbox _outbox = null!;
-    private HeldDraftCommands _commands = null!;
+    private DraftCommands _commands = null!;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -92,8 +92,8 @@ public sealed class HeldDraftTests : IAsyncDisposable
         var discard = await DiscardAsync(id);
         var send = await _commands.HandleAsync(new SendHeldDraftCommand { RequestId = 1, SessionId = id }, Ct);
 
-        Assert.Equal((false, HeldDraftCommands.TooLateToDiscard), (discard.Ok, discard.Error));
-        Assert.Equal((false, HeldDraftCommands.TooLateToSend), (send!.Ok, send.Error));
+        Assert.Equal((false, DraftCommands.TooLateToDiscard), (discard.Ok, discard.Error));
+        Assert.Equal((false, DraftCommands.TooLateToSend), (send!.Ok, send.Error));
         Assert.NotNull(await _harness.Store.LoadSessionAsync(id, Ct));
         Assert.Equal(0, _wokenNow);
     }
@@ -210,7 +210,7 @@ public sealed class HeldDraftTests : IAsyncDisposable
             Held = _wakes.Add,
         };
         _drafter.Drafting = id => _outbox.EnqueueAsync(new NewOutboxItem(id, OutboxKind.Draft, $"draft:{id}", "{}") { Hold = hold ?? TimeSpan.FromSeconds(30) }, Ct);
-        _commands = new HeldDraftCommands(_harness.Machine, () => _wokenNow++);
+        _commands = new DraftCommands(_harness.Machine, () => _wokenNow++);
     }
 
     private async Task<string> FinishedAsync()

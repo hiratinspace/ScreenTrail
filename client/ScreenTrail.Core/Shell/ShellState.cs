@@ -37,6 +37,9 @@ public sealed record ShellSnapshot(
     string? Banner,
     string? Reviewing = null)
 {
+    /// <summary>How often the session under review was asked to be read afresh (ST-174). A new number is a new read.</summary>
+    public int ReviewReads { get; init; }
+
     /// <summary>
     /// What capture is doing <i>now</i>, or null when nobody is answering.
     ///
@@ -74,6 +77,7 @@ public sealed class ShellState
     private ServiceConnection _connection = ServiceConnection.Connecting;
     private CaptureStateSnapshot? _capture;
     private ShellView _view = ShellView.Review;
+    private int _reviewReads;
     private string? _reviewing;
     private string? _settingsSection;
 
@@ -122,6 +126,9 @@ public sealed class ShellState
             _view = ShellView.Review;
         });
     }
+
+    /// <summary>The session under review changed under its pane (a failed draft tried again, ST-174): read it afresh.</summary>
+    public void ReadReviewAgain() => Set(() => _reviewReads++);
 
     /// <summary>
     /// A draft that is ready, or failed, is the session to review, over whatever was open before. The
@@ -195,7 +202,7 @@ public sealed class ShellState
         Changed?.Invoke(snapshot);
     }
 
-    private ShellSnapshot Build() => new(_connection, _capture, _view, BannerFor(_connection), _reviewing);
+    private ShellSnapshot Build() => new(_connection, _capture, _view, BannerFor(_connection), _reviewing) { ReviewReads = _reviewReads };
 
     /// <summary>
     /// Spec §5 S1's wording, and no banner at all when nothing is wrong: a bar that is always there is a

@@ -2756,6 +2756,20 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** AC10
 - **Status:** Built (2026-12-24), draft pull request #483, not merged. Merge after ST-166. AC10 needs Windows.
 
+### **ST-174 · Two ways on from a draft that failed**
+- **Why:** Review said a session could not be drafted and offered nothing to do about it, so the technician wrote the note from memory.
+- **Acceptance criteria:**
+  - AC1 "Try drafting again" sends the session again at once, with no hold. The pill, the tray and Review follow it as they did the first time.
+  - AC2 It shows only when a second try could work: not without a provider, and not once the session's content has been removed.
+  - AC3 "Draft it on this PC" writes the same note local-only mode writes, marked as drafted here, and sends nothing.
+  - AC4 An earlier session's failed draft can be tried again too. While another session is recorded or drafted, sending again is refused in words; drafting here is not.
+  - AC5 Only a session whose draft has failed is touched. A refusal is said under the buttons.
+  - AC6 The pipe contract (v23) and the UX specification describe it.
+  - AC7 (Windows) On a real failed draft: both buttons, by keyboard and with Narrator, and in a narrow window.
+- **Blocked By:** ST-173 (both change the pipe contract, and a second try skips the hold it adds).
+- **Laptop:** AC7
+- **Status:** Built (2026-12-24), draft pull request #484, not merged. Merge after ST-173. AC7 needs Windows.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)

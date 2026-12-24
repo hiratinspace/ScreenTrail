@@ -114,8 +114,11 @@ namespace ScreenTrail.Shared.Ipc;
 /// Version 22 (ST-173): a finished session's draft is held before it is sent. The state snapshot gains
 /// <c>held_session_id</c> and <c>held_ms</c>, the settings document <c>send_hold_seconds</c>, and two commands
 /// act on the held draft: <c>send_held_draft</c> and <c>discard_held_draft</c>.
+///
+/// Version 23 (ST-174): two commands for a session whose draft failed, <c>retry_draft</c> and
+/// <c>draft_here</c>. A v22 service would refuse both, so the version moves.
 /// </summary>
 public static class IpcContract
 {
-    public const int Version = 22;
+    public const int Version = 23;
 }

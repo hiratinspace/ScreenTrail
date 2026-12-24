@@ -601,11 +601,10 @@ public sealed class LiveShell : IAsyncDisposable
         // ST-013: a draft still on its way says so, rather than that it could not be drafted.
         var draftPending = loaded.DraftPending;
 
-        // Why a failed draft failed, said under the heading (review finding E-10). Nothing over the pipe asks
-        // for a draft again yet, so this pane never offers to try: a button that cannot help is worse than
-        // none, and the Publish reason does not tell the technician to press it.
+        // Why a failed draft failed, said under the heading (review finding E-10), and whether asking again
+        // could help: a button that cannot is worse than none.
         var draftFailure = session.Draft is null && !draftPending
-            ? Core.Notifications.DraftFailure.For(loaded.DraftFailure) with { CanRetryNow = false }
+            ? Core.Notifications.DraftFailure.For(loaded.DraftFailure)
             : null;
 
         // The publish pane's delegates, over the pipe. What the tenant has connected is asked now, once,
@@ -659,7 +658,9 @@ public sealed class LiveShell : IAsyncDisposable
             // The receipt's Next to check reads History's rows and opens one the way a History row does.
             next: new NextSessions(ListSessionsAsync, _state.OpenSession),
             openSettings: () => _state.NavigateToSettings("Integrations"),
-            sent: sent);
+            sent: sent,
+            retryDraft: c => DraftAgainAsync(id => new RetryDraftCommand { RequestId = id, SessionId = sessionId }, c),
+            draftHere: c => DraftAgainAsync(id => new DraftHereCommand { RequestId = id, SessionId = sessionId }, c));
         if (session.SuggestedTicket is { } hinted)
         {
             _ = review.Publish.LookUpSuggestedAsync(
@@ -669,6 +670,18 @@ public sealed class LiveShell : IAsyncDisposable
         }
 
         return review;
+    }
+
+    /// <summary>A failed draft's two ways on (ST-174). Taken, the pane is read again; refused, it says the service's words.</summary>
+    private async Task DraftAgainAsync(Func<int, IpcCommand> build, CancellationToken ct)
+    {
+        var result = await _connection.SendAsync(build, ct).ConfigureAwait(true);
+        if (!result.Ok)
+        {
+            throw new IOException(string.IsNullOrWhiteSpace(result.Error) ? ConfirmedAction.NotConnected : result.Error);
+        }
+
+        _state.ReadReviewAgain();
     }
 
     /// <summary>

@@ -91,7 +91,7 @@ internal sealed class CaptureController(
     /// </summary>
     private readonly DiscardCommands _discards = new(machine);
 
-    private readonly HeldDraftCommands _held = new(machine, sendHeldNow);
+    private readonly DraftCommands _drafts = new(machine, sendHeldNow);
 
     /// <summary>
     /// Issues a token for something irreversible, and says what the technician has to type.
@@ -214,9 +214,9 @@ internal sealed class CaptureController(
         }
 
         // ST-173: the draft waiting out its hold. No token: nothing of the session has left this PC.
-        if (await _held.HandleAsync(command, ct).ConfigureAwait(false) is { } held)
+        if (await _drafts.HandleAsync(command, ct).ConfigureAwait(false) is { } drafted)
         {
-            return held;
+            return drafted;
         }
 
         var accepted = command switch
