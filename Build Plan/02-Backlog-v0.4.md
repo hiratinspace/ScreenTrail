@@ -2686,7 +2686,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC7 (Windows) Publish with one destination failing, switch to another program, and press the notice.
 - **Blocked By:** ST-175 (both change the shell and the UX specification).
 - **Laptop:** AC7
-- **Status:** In progress (2026-12-24), branch `st-176-partly-published-notice`.
+- **Status:** Built (2026-12-24), draft pull request #486, not merged. Merge after ST-175. AC7 needs Windows.
 
 ---
 
