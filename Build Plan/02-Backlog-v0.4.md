@@ -2626,7 +2626,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC8 (Windows) The line in both themes and high contrast, at 1024 wide and 150%, and one real session compared with its audit export.
 - **Blocked By:** ST-167 (the same contract file).
 - **Laptop:** AC8
-- **Status:** In progress (2026-12-24), branch `st-166-what-left-this-pc`.
+- **Status:** Built (2026-12-24), draft pull request #479, not merged. Contract v21. Merge after ST-167. AC8 needs Windows.
 
 ---
 
