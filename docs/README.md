@@ -26,6 +26,7 @@ to trust it and where to change it.
 | `security/2026-11-review-and-fixes.md` | The public summary of the second internal review, of late November 2026, and its fixes (#401): what was hardened, area by area. The review itself stays private |
 | `security/key-rotation.md` | Rotating the credential vault's master key (ST-009), step by step, the vault upgrade on first deploy, and rotating the token signing key with nobody signed out |
 | `integrations/connectwise.md`, `integrations/hudu.md` | How ScreenTrail talks to ConnectWise and Hudu, what a tenant supplies, and the real checks still owed before a pilot |
+| `pilot/runbook.md` | For a pilot MSP: installing, connecting technicians, the first session, getting help, uninstalling and leaving (ST-165). The lines marked TO FILL IN at its top wait for the owner |
 | `legal/consent-guidance.md` | Technician scripts and the consent-law summary. Not reviewed by a lawyer |
 | `product/` | Market scans and idea lists. Reference only; nothing here is a ticket until it is in the backlog |
 | `dev/first-draft-end-to-end.md` | Getting one real session to produce one real note: the M1 step list, everything on the laptop |
