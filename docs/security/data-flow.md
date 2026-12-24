@@ -411,6 +411,12 @@ rows are deleted with the raw data at the end of the retention period, and "dele
 with the file. A captured session that ended empty is marked so the banner leaves it out; that mark is
 the session's id and nothing else, and goes with the session.
 
+**The capture service keeps a short log of its own** (ST-163), in `%LOCALAPPDATA%\ScreenTrail\logs\`: what it
+did and when, as counts, states and names of parts of ScreenTrail, written through the scrubbing sink
+described below and without the messages of errors. No window title, screen text, transcript, note,
+company or ticket (INV-10). It keeps today and yesterday, at most 1 MB a day, and "delete everything" takes
+it. Nothing sends it.
+
 "Delete everything" exists as a command the service accepts only with a typed confirmation it issued
 moments before, and it removes tokens as well as data: everything under the data directory except the
 downloaded speech models (and the program's own folder, if it was installed there), so the device has to
@@ -480,10 +486,17 @@ Another fails if a second log sink is added beside the scrubbing one in either e
 is `SCREENTRAIL_LOG_LEVEL` on the client (`Logging:LogLevel:Default` on the backend) and Information
 unless said otherwise.
 
+**A support file is saved by the technician and sent by nobody but them** (ST-163). Diagnostics, Save a
+support file, lists what the file will hold and then asks where to put it. It is a ZIP of four text files:
+what is in it, the diagnostics panel as shown, the versions of ScreenTrail, Windows and .NET, and the last 24 hours of the
+service's log. The Windows user name and the PC's name are taken out, and a log line ScreenTrail's logger
+did not write is left out and counted. The store, the settings and the credentials are not read, and a
+test plants marker words in each kind of content and fails if one reaches the file.
+
 **ScreenTrail's own crash report is a stack trace and nothing else.** With `SCREENTRAIL_CRASH_REPORTS=1` a
 crash writes the exception types and frames (never the message, which is where a path or a title ends up)
 to `%LOCALAPPDATA%\ScreenTrail\crashes\`. Nothing reads that folder yet; sending is ST-098's. Without the
-opt-in ScreenTrail writes nothing of its own. Left to itself, the .NET runtime would go on to write an entry
+opt-in ScreenTrail writes no crash report. Left to itself, the .NET runtime would go on to write an entry
 to the Application event log with the error's message and stack (other users of the machine can read that
 log by default, and an MSP's log forwarder may collect it), and Windows Error Reporting would take the
 crash. So once the report is written, ScreenTrail ends its own process, before the runtime writes that
