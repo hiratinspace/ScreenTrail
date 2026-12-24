@@ -60,10 +60,15 @@ internal sealed class ActiveCallerHandler : AuthorizationHandler<ActiveCallerReq
         }
 
         var db = http.RequestServices.GetRequiredService<ScreenTrailContext>();
-        if (await CallerCheck.ReadAsync(context.User, db, http.RequestAborted).ConfigureAwait(false) is { } caller)
+        var (caller, paused) = await CallerCheck.ReadStandingAsync(context.User, db, http.RequestAborted).ConfigureAwait(false);
+        if (caller is not null)
         {
             http.Items[CallerPolicy.ItemKey] = caller;
             context.Succeed(requirement);
+        }
+        else if (paused)
+        {
+            http.Items[TenantPaused.ItemKey] = true;
         }
     }
 }
@@ -73,8 +78,9 @@ internal sealed class ActiveCallerHandler : AuthorizationHandler<ActiveCallerReq
 ///
 /// The framework answers an authenticated caller who fails a policy with 403, which would tell whoever
 /// holds a stolen token that it was once good and that what changed is on our side. The same challenge,
-/// the same empty body, and no hint of which check failed (INV-10 in spirit). Every other policy keeps
-/// the framework's behaviour.
+/// the same empty body, and no hint of which check failed (INV-10 in spirit). The one exception is a
+/// device in good standing whose tenant is paused (<see cref="TenantPaused"/>, ST-171). Every other policy
+/// keeps the framework's behaviour.
 /// </summary>
 internal sealed class CallerRefusal : IAuthorizationMiddlewareResultHandler
 {
@@ -89,6 +95,12 @@ internal sealed class CallerRefusal : IAuthorizationMiddlewareResultHandler
         if (authorizeResult.Forbidden
             && authorizeResult.AuthorizationFailure?.FailedRequirements.Any(r => r is ActiveCallerRequirement or ActiveOwnerRequirement) == true)
         {
+            if (context.Items.ContainsKey(TenantPaused.ItemKey))
+            {
+                await TenantPaused.WriteAsync(context).ConfigureAwait(false);
+                return;
+            }
+
             if (policy.AuthenticationSchemes.Count == 0)
             {
                 await context.ChallengeAsync().ConfigureAwait(false);

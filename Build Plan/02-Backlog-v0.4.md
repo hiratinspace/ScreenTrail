@@ -2714,6 +2714,20 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** AC6
 - **Status:** Drafted (2026-12-24), draft pull request #480, not merged. Merge after ST-162 and ST-163. Five lines wait for the owner. AC6, the walk-through on a clean Windows PC, is not done.
 
+### **ST-171 · Pause a company and bring it back**
+- **Why:** A customer sometimes has to be paused, for non-payment or for cause, and brought back without setting every PC up again. The technician should read why nothing is being sent.
+- **Acceptance criteria:**
+  - AC1 `--suspend-tenant <id> --confirm <name>` pauses a tenant. Without its exact name nothing changes. `--resume-tenant <id>` ends the pause. Neither deletes or revokes anything, and both say when there was nothing to do.
+  - AC2 While paused, every route under /v1 answers a PC in good standing with 403 and the code `tenant_suspended`. A revoked PC or a switched-off technician still gets the refusal that gives no reason.
+  - AC3 The PC shows one fixed sentence in Settings, on activation, on a ticket search and on Publish, never the backend's text, and keeps its activation.
+  - AC4 While paused, a draft and a count wait on the PC and spend no attempt. Retention and "Delete everything" are unchanged (INV-12).
+  - AC5 Once resumed, the PC signs in with the same activation and waiting drafts go.
+  - AC6 The commands are in `docs/dev/deploy.md`.
+  - AC7 (Windows) The sentence in Settings in both themes.
+- **Blocked By:** ST-161 and ST-162 (the same files).
+- **Laptop:** AC7
+- **Status:** Built (2026-12-24), draft pull request #481, not merged. Merge after ST-161 and ST-162. AC7 needs Windows.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)

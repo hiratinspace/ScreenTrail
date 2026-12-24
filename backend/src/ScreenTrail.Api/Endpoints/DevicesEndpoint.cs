@@ -193,12 +193,18 @@ public static class DevicesEndpoint
             var hash = DeviceTokens.Hash(request.RefreshToken);
             var device = await db.Devices
                 .Where(d => d.TokenHash == hash && d.RevokedAt == null)
-                .Select(d => new { d.Id, d.TenantId, d.UserId, TenantDisabled = db.Tenants.Any(t => t.Id == d.TenantId && t.DisabledAt != null) })
+                .Select(d => new { d.Id, d.TenantId, d.UserId, TenantDisabled = db.Tenants.Any(t => t.Id == d.TenantId && t.DisabledAt != null), TechnicianDisabled = d.User!.DisabledAt != null })
                 .SingleOrDefaultAsync(ct)
                 .ConfigureAwait(false);
-            if (device is null || device.TenantDisabled)
+            if (device is null || (device.TenantDisabled && device.TechnicianDisabled))
             {
                 return Results.Unauthorized();
+            }
+
+            // The holder of a good refresh token in a paused tenant is told so and keeps it (ST-171).
+            if (device.TenantDisabled)
+            {
+                return TenantPaused.Answer();
             }
 
             var now = time.GetUtcNow();

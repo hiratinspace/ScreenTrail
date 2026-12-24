@@ -335,6 +335,21 @@ public sealed class DraftSenderTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task APausedOrganizationHoldsTheDraftAndSpendsNoAttempt()
+    {
+        // ST-171. A 403 used to fail the draft for good; this one is lifted, so the draft waits.
+        var store = await SessionAsync();
+        var handler = new RecordingHandler(TenantPausedTests.Paused());
+        var sender = Sender(store, handler);
+
+        var first = await sender.SendAsync(Item(), TestContext.Current.CancellationToken);
+        var held = await sender.SendAsync(Item(), TestContext.Current.CancellationToken);
+
+        Assert.All([first, held], outcome => Assert.Equal((OutboxState.Pending, true, TenantPaused.Sentence), (outcome.State, outcome.NothingSent, outcome.Message)));
+        Assert.Equal(1, handler.Requests);
+    }
+
+    [Fact]
     public async Task ARefusalThatNamesAMonthIsHeldForADayAtMost()
     {
         // One header naming a month is a far end having a bad day: the hold is bounded like any
