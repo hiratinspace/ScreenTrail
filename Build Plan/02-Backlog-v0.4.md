@@ -2612,7 +2612,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC6 A full hardware-checks run on the virtual machine is green.
 - **Blocked By:** Nothing
 - **Laptop:** Yes (the virtual test machine)
-- **Status:** In progress (2026-12-24), branch `st-168-windows-tests-on-a-vm`.
+- **Status:** Built (2026-12-24), branch `st-168-windows-tests-on-a-vm`, not merged. No product fault was found. Idle wake-ups: on the virtual machine one piece of thread pool work that does nothing costs the pool's workers 30 to 57 counted switches, so there the pool is held by the work it finished (ceiling 12 pieces a second, measured 3.4 to 4.0) and every other thread by the same ceiling of 40; any machine that is not virtual keeps the whole-process ceiling. Console: Windows named the console as the window in front without raising a foreground event when the test brought it forward with its input attached, so the test now makes sure the event was raised and fails by name when it was not. Accessibility: the scanner read a scrolled-away row's missing clickable point as the desktop's corner; exactly that reading is passed over and counted. Microphone: the sign-out case holds everything else and is reported as skipped by name, listed by the skip gate outside the budget, whose numbers are unchanged. The check that fails a pull request for raising a budget does not look at the new named list; adding that is a workflow change for the owner. The processor budgets on the virtual machine move with how busy the Mac under it is.
 
 ---
 
