@@ -2609,7 +2609,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC5 Inviting someone who is switched off is still refused, and the message says where to switch them on.
 - **Blocked By:** Nothing.
 - **Laptop:** Nothing.
-- **Status:** In progress (2026-12-24), branch `st-172-switch-technician-back-on`.
+- **Status:** Built (2026-12-24), draft pull request #482, not merged.
 
 ---
 
