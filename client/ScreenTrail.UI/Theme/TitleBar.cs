@@ -6,16 +6,6 @@ using ScreenTrail.Core.Shell;
 
 namespace ScreenTrail.UI.Theme;
 
-/// <summary>
-/// Spec v0.6.0 §3 Frame (built v0.6.12): every window's title bar is tinted with the frame's colours, so
-/// the title bar, the rail and the pill read as one frame, and it carries the app glyph (the window's
-/// icon, <c>Window.Base</c>). Set on <c>Window.Base</c>, so every window built on it takes part; re-applied
-/// whenever the theme changes. In high contrast the title bar is the system's own.
-/// </summary>
-/// <remarks>
-/// DWM's caption colour attributes exist from Windows 11 (build 22000). On Windows 10 the calls return an
-/// error and the title bar stays as Windows draws it, which is the right fallback: nothing else changes.
-/// </remarks>
 /// <summary>What a window's caption is drawn as (review finding D-12).</summary>
 internal enum TitleBarCaption
 {
@@ -26,6 +16,16 @@ internal enum TitleBarCaption
     Surface,
 }
 
+/// <summary>
+/// Spec v0.6.0 §3 Frame (built v0.6.12): every window's title bar is tinted with the frame's colours, so
+/// the title bar, the rail and the pill read as one frame, and it carries the app glyph (the window's
+/// icon, <c>Window.Base</c>). Set on <c>Window.Base</c>, so every window built on it takes part; re-applied
+/// whenever the theme changes. In high contrast the title bar is the system's own.
+/// </summary>
+/// <remarks>
+/// DWM's caption colour attributes exist from Windows 11 (build 22000). On Windows 10 the calls return an
+/// error and the title bar stays as Windows draws it, which is the right fallback: nothing else changes.
+/// </remarks>
 internal static class TitleBar
 {
     /// <summary>

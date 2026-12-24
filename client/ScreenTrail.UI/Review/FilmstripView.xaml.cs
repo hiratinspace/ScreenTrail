@@ -1,6 +1,5 @@
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Shapes;
 using ScreenTrail.Core.Review;
 
 namespace ScreenTrail.UI.Review;
@@ -110,10 +109,6 @@ public partial class FilmstripView : UserControl
     private const string StillWaiting = "Still waiting for the last blur.";
 
     /// <summary>
-    /// The OCR text panel covers the picture, and the blur box with it. A box nobody can see must not be
-    /// one Enter applies, so showing the text puts the box away (ST-084 follow-up review).
-    /// </summary>
-    /// <summary>
     /// Review finding D-29: the timer counts down the undo toast's five seconds, so it runs while the toast
     /// is up and not otherwise; it used to tick four times a second while Review was open.
     /// </summary>
@@ -136,6 +131,8 @@ public partial class FilmstripView : UserControl
             FollowTheToast();
         }
 
+        // The OCR text panel covers the picture, and the blur box with it. A box nobody can see must not be
+        // one Enter applies, so showing the text puts the box away (ST-084 follow-up review).
         if (e.PropertyName == nameof(FilmstripViewModel.ShowOcrText) && Model is { ShowOcrText: true } && BlurMode.IsChecked == true)
         {
             BlurMode.IsChecked = false;

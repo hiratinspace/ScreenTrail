@@ -195,8 +195,6 @@ public sealed partial class StepRow : ObservableObject
 /// <param name="Kind">"Warning" or "Note", said first to a screen reader.</param>
 public sealed record BannerRow(string Text, string Tone, string Kind)
 {
-    public bool IsWarning => Tone == "Warning";
-
     public string Spoken => $"{Kind}: {Text}";
 }
 
@@ -371,9 +369,6 @@ public sealed partial class NoteEditorViewModel : ObservableObject, IAsyncDispos
 
     /// <summary>What a step's frame takes from the keyboard, for a screen reader: Enter, Space and Del (Spec v0.6.8 §5 S3).</summary>
     public string FrameHelp { get; } = NoteLanding.FrameHelp;
-
-    /// <summary>The same, as the frame's tooltip.</summary>
-    public string FrameTip { get; } = NoteLanding.FrameTip;
 
     /// <summary>
     /// `Del` on a step's frame (Spec v0.6.8 §5 S3): the strip's own Del, through the strip's own command,

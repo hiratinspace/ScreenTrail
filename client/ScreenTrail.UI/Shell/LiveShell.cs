@@ -186,8 +186,6 @@ public sealed class LiveShell : IAsyncDisposable
     /// <summary>The store every window binds to.</summary>
     public ShellState State => _state;
 
-    public CaptureConnection Connection => _connection;
-
     /// <summary>
     /// Shows the tray icon and starts connecting.
     ///
@@ -493,18 +491,18 @@ public sealed class LiveShell : IAsyncDisposable
     internal RecordingClock Clock => _clock;
 
     /// <summary>
+    /// One for the process (security review B-08): making one checks this executable's own signature, a
+    /// full WinVerifyTrust on a cold file the first time, and every attempt used to make a new one.
+    /// </summary>
+    private static readonly Lazy<WindowsServerVerifier> ServerVerifier = new(() => new WindowsServerVerifier(Environment.ProcessPath!));
+
+    /// <summary>
     /// Opens one connection to the service, verifying it before handing over the token (ST-012).
     ///
     /// The verifier is not optional here, and the parameter it is passed to refuses a default for the same
     /// reason: null means "give the session token to whoever answered", which is right for a test and
     /// wrong in a shipped application.
     /// </summary>
-    /// <summary>
-    /// One for the process (security review B-08): making one checks this executable's own signature, a
-    /// full WinVerifyTrust on a cold file the first time, and every attempt used to make a new one.
-    /// </summary>
-    private static readonly Lazy<WindowsServerVerifier> ServerVerifier = new(() => new WindowsServerVerifier(Environment.ProcessPath!));
-
     private static async Task<ICaptureChannel> OpenAsync(string version, CancellationToken ct)
     {
         var token = IpcTokenFile.Read(IpcTokenFile.DefaultPath)
@@ -543,11 +541,6 @@ public sealed class LiveShell : IAsyncDisposable
         _ = _connection.SendAsync(build, CancellationToken.None);
 
     /// <summary>
-    /// The tray's Start capture (Spec §5 S1, as built v0.7.2): the service starts the session in the remote
-    /// tool window most recently in front, and a refusal is said in a balloon, since otherwise the click
-    /// would look like it did nothing. A start that worked is shown by the pill and the icon (INV-4).
-    /// </summary>
-    /// <summary>
     /// The banner's Start and the tray's "Start the capture service" (review finding E-13): the service
     /// run again from beside this app, in this session (ADR-0003). The connection, which keeps trying,
     /// finds it; only a start that could not happen is said, in a balloon.
@@ -564,6 +557,11 @@ public sealed class LiveShell : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// The tray's Start capture (Spec §5 S1, as built v0.7.2): the service starts the session in the remote
+    /// tool window most recently in front, and a refusal is said in a balloon, since otherwise the click
+    /// would look like it did nothing. A start that worked is shown by the pill and the icon (INV-4).
+    /// </summary>
     private async Task StartFromTrayAsync()
     {
         var notice = await TrayMenu.StartAsync(

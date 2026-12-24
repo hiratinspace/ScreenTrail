@@ -2510,6 +2510,19 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 
 ---
 
+### **ST-154 · Client UI: remove view-model members no screen binds (Review, Settings, Shell)**
+- **Why:** View-model properties and methods that no screen, code or test names are code to keep in step for no gain. No behavior changes.
+- **Acceptance criteria:**
+  - AC1 Each removed member is named in no XAML, code or test.
+  - AC2 Hosted Windows CI: the view-model tests pass and the render steps report 0 binding errors.
+  - AC3 By hand (owner): Review, Settings and the shell look and behave as before.
+  - AC4 No new warnings.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-20), draft pull request #460, not merged. Unbound members removed from the note editor, the publish pane, the Capture, Privacy and Integrations settings view models and `LiveShell`; 75 lines shorter. Mac: builds with 0 warnings, 5807 tests unchanged. Waiting on hosted Windows CI (view-model tests, renders with 0 binding errors) and the owner's look at Review and Settings (AC3).
+
+---
+
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
 
 The v0.4 sprint plan stopped describing the build once tickets were taken out of order (ST-079 in "Sprint 14"
