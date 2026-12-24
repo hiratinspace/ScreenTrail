@@ -2611,7 +2611,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC7 (Windows) The section in both themes and high contrast.
 - **Blocked By:** Nothing. The links wait for the pages to be published.
 - **Laptop:** AC7
-- **Status:** In progress (2026-12-24), branch `st-167-about`.
+- **Status:** Built (2026-12-24), draft pull request #478, not merged. Contract v20. No security page is published, so no link shows. AC7 needs Windows.
 
 ---
 
