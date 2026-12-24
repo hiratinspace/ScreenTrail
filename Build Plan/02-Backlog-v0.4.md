@@ -2657,7 +2657,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC7 (Windows) On a real failed draft: both buttons, by keyboard and with Narrator, and in a narrow window.
 - **Blocked By:** ST-173 (both change the pipe contract, and a second try skips the hold it adds).
 - **Laptop:** AC7
-- **Status:** In progress (2026-12-24), branch `st-174-retry-a-failed-draft`.
+- **Status:** Built (2026-12-24), draft pull request #484, not merged. Merge after ST-173. AC7 needs Windows.
 
 ---
 
