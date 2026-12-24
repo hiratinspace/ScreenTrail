@@ -2601,6 +2601,21 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 
 ---
 
+### **ST-168 · Windows tests: hold on the virtual test machine**
+- **Why:** The spare laptop that ran the hardware checks is gone. A Windows 11 Arm virtual machine with four cores, 8 GB and, on purpose, no microphone runs them now. On it 658 of the 667 Windows tests pass, the four input-injection tests skip as they should, and five fail: the idle service's two wake-up ceilings, a classic console's retitles reaching the foreground watcher, one accessibility rule on the review timeline, and the sign-out stop that asks for a microphone. Each failure is either something the product should do better or something only this machine differs in, and the run has to say which, so that a red run means a regression again.
+- **Acceptance criteria:**
+  - AC1 Each of the five has a cause written down with the measurement that shows it.
+  - AC2 Where the product was at fault it is fixed, with a test written first, platform-neutral where the rule can be.
+  - AC3 Where only the machine differs, the test says so precisely and keeps enforcing everything that still means something there: the processor budgets and the per-thread ceilings stay enforced on every machine, the measurement is still recorded, and no budget is raised for real hardware.
+  - AC4 A check a virtual machine without a microphone cannot make is reported as skipped by name, with its reason, in the skip gate; `skip-baseline.json` names it, and a real laptop cannot use the allowance.
+  - AC5 No assertion is deleted, and the skip budgets' numbers do not go up.
+  - AC6 A full hardware-checks run on the virtual machine is green.
+- **Blocked By:** Nothing
+- **Laptop:** Yes (the virtual test machine)
+- **Status:** In progress (2026-12-24), branch `st-168-windows-tests-on-a-vm`.
+
+---
+
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
 
 The v0.4 sprint plan stopped describing the build once tickets were taken out of order (ST-079 in "Sprint 14"
