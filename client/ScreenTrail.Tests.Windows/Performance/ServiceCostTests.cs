@@ -25,6 +25,11 @@ namespace ScreenTrail.Tests.Windows.Performance;
 /// came, which is the right total for a busy process and a coin toss for an idle one; it is in the report
 /// beside the cycle figure.
 ///
+/// The idle service's wakeups are its threads' switch counts, held to a ceiling for the whole process. On a
+/// virtual machine that counts a thread's yields as switches the pool's worker threads are held by the
+/// work they did instead, and every other thread still by its switches (<see cref="YieldAccounting"/>,
+/// ST-168); the processor budgets and the watchers' own ceilings are the same on every machine.
+///
 /// They run everywhere and skip nowhere: the skip budgets are full (docs/dev/windows-test-loop.md). On a
 /// hosted runner the windows are a few seconds, the numbers are reported and nothing is enforced, because a
 /// shared cloud VM's timings say nothing about a technician's laptop.
@@ -47,6 +52,19 @@ public sealed class ServiceCostTests
     /// </summary>
     private const double IdleWakeupCeiling = 40;
 
+    /// <summary>
+    /// A ceiling on the pieces of pool work the idle service finishes a second, net of the host, by median
+    /// slice (ST-168). It stands in for <see cref="IdleWakeupCeiling"/> on the pool's worker threads on a
+    /// machine whose switch counts are not wakeups there (<see cref="YieldAccounting"/>); every other
+    /// thread is still held to that ceiling by its switches.
+    ///
+    /// Set from the virtual test machine (2026-12-24): the idle service finished 2.9 to 4.0 pieces a
+    /// second, the callbacks of the few timers it keeps between sessions, while its workers' switch count
+    /// read 130 to 177. A loop polling ten times a second adds ten pieces, so twelve fails it coming back,
+    /// which is what the wakeup ceiling is for.
+    /// </summary>
+    private const double IdlePoolWorkCeiling = 12;
+
     /// <summary>ST-031: recording CPU under 15% of a four-core machine, which is 60% of one core on any machine.</summary>
     private const double RecordingBudgetPercentOfOneCore = 15.0 * 4;
 
@@ -68,11 +86,25 @@ public sealed class ServiceCostTests
 
     private static TimeSpan SettleFor => Counts ? TimeSpan.FromSeconds(10) : TimeSpan.FromSeconds(1);
 
+    /// <summary>
+    /// Whether the whole process's switch count is held as its wakeups on this machine. Everywhere, except
+    /// on a virtual machine measured, in this run, to count a yield as a switch. A real machine is never
+    /// excused, whatever it measures: there a figure over the ceiling is a failure to look at.
+    /// </summary>
+    private static bool SwitchesAreWakeups(YieldAccounting yields) => !(Hardware.IsVirtualMachine && yields.CountsYieldsAsSwitches);
+
+    /// <summary>The last clause of an idle report: what this machine is, and what it was measured to count.</summary>
+    private static string MachineLine(YieldAccounting yields) => string.Create(
+        CultureInfo.InvariantCulture,
+        $"this machine is {Hardware.MachineModel} (virtual: {Hardware.IsVirtualMachine}): {yields.Describe()}");
+
     [Fact]
     public async Task WithNoSessionTheServiceIsAlmostSilent()
     {
         Hardware.RequireDesktop();
         var ct = TestContext.Current.CancellationToken;
+        var yields = await YieldAccounting.MeasureAsync(ct);
+        var wholeProcess = SwitchesAreWakeups(yields);
 
         ProcessCost.Settle();
         var host = await ProcessCost.MeasureAsync(Slice, 6, ct);
@@ -87,6 +119,8 @@ public sealed class ServiceCostTests
 
         var cpu = idle.MedianCpu - host.MedianCpu;
         var wakeups = idle.MedianWakeups - host.MedianWakeups;
+        var outsideThePool = idle.WithoutPoolWorkers().MedianWakeups - host.WithoutPoolWorkers().MedianWakeups;
+        var poolWork = idle.MedianPoolWork - host.MedianPoolWork;
         Measurements.Record(string.Create(
             CultureInfo.InvariantCulture,
             $"Service at idle, no session, {idle.Elapsed.TotalSeconds:F0} s in {Slice.TotalSeconds:F0} s slices after {SettleFor.TotalSeconds:F0} s to settle: "
@@ -95,14 +129,25 @@ public sealed class ServiceCostTests
             + $"**{wakeups:F1} wakeups/s** net (service {CostWindow.Spread(idle.WakeupsBySlice, "F1")}, host alone {CostWindow.Spread(host.WakeupsBySlice, "F1")}; {idle.ThreadsWoken()}; "
             + $"foreground watcher {idle.RateOf(rig.ForegroundPumpThread):F1}/s, focus watcher {idle.RateOf(rig.FocusPumpThread):F1}/s), "
             + $"private memory {ProcessCost.Megabytes(idle.Last.PrivateBytes - host.Last.PrivateBytes)} over the host's {ProcessCost.Megabytes(host.Last.PrivateBytes)} "
-            + $"(budget {IdleBudgetPercentOfOneCore:F0}% of one core and a ceiling of {IdleWakeupCeiling:F0} wakeups/s, both enforced: {Counts}; memory reported, not enforced)"));
+            + $"(budget {IdleBudgetPercentOfOneCore:F0}% of one core, enforced: {Counts}; a ceiling of {IdleWakeupCeiling:F0} wakeups/s, enforced: {Counts && wholeProcess}; memory reported, not enforced); "
+            + $"outside the pool's workers **{outsideThePool:F1} wakeups/s** net and **{poolWork:F1} pieces of pool work/s** net (service {CostWindow.Spread(idle.PoolWorkBySlice, "F1")}, host alone {CostWindow.Spread(host.PoolWorkBySlice, "F1")}; "
+            + $"ceilings {IdleWakeupCeiling:F0} and {IdlePoolWorkCeiling:F0}, enforced in place of the whole-process ceiling: {Counts && !wholeProcess}); {MachineLine(yields)}"));
 
         Assert.True(
             !Counts || cpu < IdleBudgetPercentOfOneCore,
             $"the idle service used {cpu:F3}% of one core net of the host, budget {IdleBudgetPercentOfOneCore:F0}%");
         Assert.True(
-            !Counts || wakeups < IdleWakeupCeiling,
+            !Counts || !wholeProcess || wakeups < IdleWakeupCeiling,
             $"the idle service woke {wakeups:F1} times a second net of the host, ceiling {IdleWakeupCeiling:F0}; something is polling where it could wait");
+
+        // On a machine that counts the pool's yields as switches: the same ceiling on every thread that is
+        // not one of the pool's workers, and the pool held by the work it did.
+        Assert.True(
+            !Counts || wholeProcess || outsideThePool < IdleWakeupCeiling,
+            $"outside the pool's workers the idle service woke {outsideThePool:F1} times a second net of the host, ceiling {IdleWakeupCeiling:F0}; something is polling where it could wait");
+        Assert.True(
+            !Counts || wholeProcess || poolWork < IdlePoolWorkCeiling,
+            $"the idle service finished {poolWork:F1} pieces of pool work a second net of the host, ceiling {IdlePoolWorkCeiling:F0}; something is polling where it could wait");
     }
 
     /// <summary>
@@ -127,6 +172,8 @@ public sealed class ServiceCostTests
     {
         Hardware.RequireDesktop();
         var ct = TestContext.Current.CancellationToken;
+        var yields = await YieldAccounting.MeasureAsync(ct);
+        var wholeProcess = SwitchesAreWakeups(yields);
 
         using var renaming = DesktopWindow.CreateOrdinary($"ScreenTrail renaming {Guid.NewGuid():N}");
         renaming.ShowBehind();
@@ -171,6 +218,8 @@ public sealed class ServiceCostTests
         var foregroundPump = idle.RateOf(rig.ForegroundPumpThread);
         var focusPump = idle.RateOf(rig.FocusPumpThread);
         var wakeups = idle.MedianWakeups - host.MedianWakeups;
+        var outsideThePool = idle.WithoutPoolWorkers().MedianWakeups - host.WithoutPoolWorkers().MedianWakeups;
+        var poolWork = idle.MedianPoolWork - host.MedianPoolWork;
         var renamesPerSecond = delivered / idle.Elapsed.TotalSeconds;
         Measurements.Record(string.Create(
             CultureInfo.InvariantCulture,
@@ -178,7 +227,9 @@ public sealed class ServiceCostTests
             + $"a window behind renaming itself {renamesPerSecond:F0} times a second, every rename delivered to a hook over every thread), {idle.Elapsed.TotalSeconds:F0} s in {Slice.TotalSeconds:F0} s slices: "
             + $"foreground watcher **{foregroundPump:F1}/s**, focus watcher **{focusPump:F1}/s** (ceiling {IdleHookTests.PumpCeiling:F0} each, enforced everywhere); "
             + $"**{wakeups:F1} wakeups/s** net of the host under the same noise, the noise's own three threads left out (service {CostWindow.Spread(idle.WakeupsBySlice, "F1")}, host alone {CostWindow.Spread(host.WakeupsBySlice, "F1")}; {idle.ThreadsWoken()}; "
-            + $"ceiling {IdleWakeupCeiling:F0}, enforced: {Counts})"));
+            + $"ceiling {IdleWakeupCeiling:F0}, enforced: {Counts && wholeProcess}); "
+            + $"outside the pool's workers **{outsideThePool:F1} wakeups/s** net and **{poolWork:F1} pieces of pool work/s** net (service {CostWindow.Spread(idle.PoolWorkBySlice, "F1")}, host alone {CostWindow.Spread(host.PoolWorkBySlice, "F1")}; "
+            + $"ceilings {IdleWakeupCeiling:F0} and {IdlePoolWorkCeiling:F0}, enforced in place of the whole-process ceiling: {Counts && !wholeProcess}); {MachineLine(yields)}"));
 
         Assert.True(console.IsForeground, "the printing console lost the foreground during the measurement, so it was not the console in front that was measured");
         Assert.True(renamesPerSecond > 10, $"only {renamesPerSecond:F1} renames a second reached the test's own hook, so the service's quiet proves nothing");
@@ -189,8 +240,17 @@ public sealed class ServiceCostTests
             focusPump < IdleHookTests.PumpCeiling,
             $"the focus watcher woke {focusPump:F1} times a second with no session; ceiling {IdleHookTests.PumpCeiling:F0}");
         Assert.True(
-            !Counts || wakeups < IdleWakeupCeiling,
+            !Counts || !wholeProcess || wakeups < IdleWakeupCeiling,
             $"on a busy desktop the idle service woke {wakeups:F1} times a second net of the host, ceiling {IdleWakeupCeiling:F0}; its cost is following what else is open");
+
+        // As in the quiet test: where the pool's yields are counted as switches, every other thread is held
+        // by its switches and the pool by the work it did.
+        Assert.True(
+            !Counts || wholeProcess || outsideThePool < IdleWakeupCeiling,
+            $"on a busy desktop, outside the pool's workers the idle service woke {outsideThePool:F1} times a second net of the host, ceiling {IdleWakeupCeiling:F0}; its cost is following what else is open");
+        Assert.True(
+            !Counts || wholeProcess || poolWork < IdlePoolWorkCeiling,
+            $"on a busy desktop the idle service finished {poolWork:F1} pieces of pool work a second net of the host, ceiling {IdlePoolWorkCeiling:F0}; its cost is following what else is open");
     }
 
     [Fact]
