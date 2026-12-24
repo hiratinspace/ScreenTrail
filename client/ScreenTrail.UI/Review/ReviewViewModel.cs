@@ -36,6 +36,7 @@ public sealed class ReviewViewModel : IAsyncDisposable
     /// <param name="openSettings">Opens Settings, for "See integrations".</param>
     /// <param name="retryDraft">Sends a session whose draft failed again (ST-174); throws with the service's words when it refuses.</param>
     /// <param name="draftHere">Writes the plain note on this PC instead, the same way.</param>
+    /// <param name="draftsWait">Why no draft can be sent now (ST-175), said where the note will be.</param>
     /// <param name="sent">What left this PC for this session (ST-166). Null says it could not be read.</param>
     public ReviewViewModel(
         Session session,
@@ -53,7 +54,8 @@ public sealed class ReviewViewModel : IAsyncDisposable
         Core.Notifications.DraftFailure? draftFailure = null,
         SentViewModel? sent = null,
         Func<CancellationToken, Task>? retryDraft = null,
-        Func<CancellationToken, Task>? draftHere = null)
+        Func<CancellationToken, Task>? draftHere = null,
+        string? draftsWait = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         SessionId = session.SessionId;
@@ -62,7 +64,7 @@ public sealed class ReviewViewModel : IAsyncDisposable
         Strip = new FilmstripViewModel(session, frames);
         // The note carries each step's frame (Spec v0.6.0 §5 S3), the strip's own items, so a blur or an
         // exclusion there is what the step's row shows; pressing one opens it enlarged.
-        Note = new NoteEditorViewModel(session, write, confirm, discard, showFrame: OpenFrame, draftPending: draftPending, discardBlocked: discardBlocked, strip: Strip, draftFailure: draftFailure, retryDraft: retryDraft, draftHere: draftHere);
+        Note = new NoteEditorViewModel(session, write, confirm, discard, showFrame: OpenFrame, draftPending: draftPending, discardBlocked: discardBlocked, strip: Strip, draftFailure: draftFailure, retryDraft: retryDraft, draftHere: draftHere, draftsWait: draftsWait);
 
         // These two lambdas are all that keep the note as it arrived, an excluded frame and a frame inside
         // its undo window out of a publish, and the service trusts the list (T-172).

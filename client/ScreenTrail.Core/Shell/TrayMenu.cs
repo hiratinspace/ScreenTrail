@@ -65,6 +65,9 @@ public enum TrayCommand
 
     /// <summary><c>retry_store</c> (contract v19): the service tries its store again after it would not open (F-10).</summary>
     RetryStore,
+
+    /// <summary>The shell, on Settings at Activation, while no draft can be sent (ST-175).</summary>
+    Activate,
 }
 
 /// <summary>What kind of row it is, which is how the host draws it.</summary>
@@ -223,6 +226,11 @@ public static class TrayMenu
         {
             rows.Add(new TrayRow(TrayRowKind.Item, TrayCommand.SendHeld, SendHeldText, null, Enabled: true));
             rows.Add(new TrayRow(TrayRowKind.Item, TrayCommand.DiscardHeld, DiscardHeldText, null, Enabled: true));
+        }
+
+        if (resting && capture!.DraftsWait is not null)
+        {
+            rows.Add(new TrayRow(TrayRowKind.Item, TrayCommand.Activate, DraftsWaitWords.TrayText, null, Enabled: true));
         }
 
         rows.Add(TrayRow.Separator);

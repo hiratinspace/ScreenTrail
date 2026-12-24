@@ -1201,7 +1201,25 @@ public sealed record CaptureStateSnapshot
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? HeldMs { get; init; }
 
+    /// <summary>
+    /// Why no draft can be sent from this PC until somebody acts (ST-175, contract v24): one of
+    /// <see cref="DraftsWaitReasons"/>. Absent when drafts can go, and where they are written on this PC.
+    /// </summary>
+    [JsonPropertyName("drafts_wait")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DraftsWait { get; init; }
+
     public static CaptureStateSnapshot Idle { get; } = new() { State = CaptureStates.Idle };
+}
+
+/// <summary>The values of <c>drafts_wait</c>.</summary>
+public static class DraftsWaitReasons
+{
+    /// <summary>No invite code was ever entered here.</summary>
+    public const string NotActivated = "not_activated";
+
+    /// <summary>The backend no longer accepts this PC's activation.</summary>
+    public const string Revoked = "revoked";
 }
 
 /// <summary>State names on the wire (Spec §5 S1/S2; ST-020 owns the machine).</summary>

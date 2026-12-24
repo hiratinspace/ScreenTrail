@@ -28,6 +28,19 @@ public sealed class NoteEditorDraftPendingTests
     }
 
     [Fact]
+    public async Task ADraftThatCannotBeSentSaysSoAndShowsNoRing()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only.");
+        await using var drafting = new NoteEditorViewModel(Session(draft: null), draftPending: true);
+        await using var waiting = new NoteEditorViewModel(Session(draft: null), draftPending: true, draftsWait: Shared.Ipc.DraftsWaitReasons.NotActivated);
+
+        Assert.True(drafting.IsDrafting);
+        Assert.True(waiting.DraftPending);
+        Assert.False(waiting.IsDrafting);
+        Assert.Contains("this PC is not activated", waiting.DraftPendingMessage, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task AFailedDraftOffersBothWaysOnAndSaysWhyOneWasRefused()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only.");

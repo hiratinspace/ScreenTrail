@@ -486,6 +486,29 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
         // foreground watcher; until then it starts nothing, and the pipe is not open before then anyway.
         Func<StartCommand, CancellationToken, Task<CommandResult>> startFromTray = (start, _) =>
             Task.FromResult(new CommandResult { RequestId = start.RequestId, Ok = false, Error = HandStart.Busy });
+
+        // ST-175: why no draft can be sent, said by the state. Only where one would be: with no backend, or
+        // under local-only, the note is written here and an activation is not needed for it.
+        void reportDraftsWait() => machine.ReportDraftsWait(
+            backend is not null && egressPolicy.Decide(EgressPurpose.Summarisation, backend).Allowed ? device.DraftsWait : null);
+        reportDraftsWait();
+        _ = Task.Run(
+            async () =>
+            {
+                using var every = new PeriodicTimer(TimeSpan.FromSeconds(30));
+                try
+                {
+                    while (await every.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
+                    {
+                        reportDraftsWait();
+                    }
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    LogLoopFailed(logger, "drafts wait", ex.GetType().Name);
+                }
+            },
+            stoppingToken);
         var controller = new CaptureController(
             machine,
             // P2-7: a report is good for five seconds, so the wizard's "Check again" and a burst of pipe
@@ -496,7 +519,7 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
             // The logger, so a publish whose metrics or style bookkeeping failed says so in the service's
             // log, by the fault's type alone (INV-10). Without it the fault was kept and nobody was told.
             new PublishCommands(store, psa, metrics, new StyleLearner(style, store), logger, machine.PublishedAsync, frameEdits, machine.PublishOutcomesChangedAsync),
-            new DeviceCommands(device),
+            new DeviceCommands(device, reportDraftsWait),
             new SettingsCommands(
                 settingsStore,
                 () => policySync.Current,
