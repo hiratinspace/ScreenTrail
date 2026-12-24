@@ -39,7 +39,9 @@ namespace ScreenTrail.Tests.Windows.Host;
 /// remote-tool class is in front with text that changes, and moments are marked. Just before Windows asks,
 /// a burst of moments is marked with no pause, so frames are still waiting for OCR and redaction when the
 /// message arrives; the test requires that they are. On the laptop, in the sign-out case, the microphone is
-/// required to be there and the speech model to be in memory before the recording counts.
+/// required to be there and the speech model to be in memory before the recording counts. On a virtual
+/// machine with no microphone that case holds everything else and is then reported as skipped, for the
+/// speech part it could not check.
 ///
 /// What is held, everywhere: the store is closed within <see cref="CloseRequests.DefaultBudget"/> of the
 /// message, which is the design's promise rather than a performance budget (Windows ends a program five
@@ -112,8 +114,13 @@ public sealed class StopTimeTests : IAsyncDisposable
         var paths = await PrepareAsync(ct);
 
         // The speech path is checked once, on the machine that has a microphone: the model's load is the
-        // slow part, and the other two asks stop the same pipeline.
-        var speech = Hardware.PerformanceCounts && ask == Ask.SignOut;
+        // slow part, and the other two asks stop the same pipeline. The virtual test machine has no
+        // microphone, on purpose, and the service loads the model only once it finds one. There the
+        // sign-out is still asked and everything else is held; the test then ends as skipped, by name, so
+        // the run says the speech part went unchecked (ST-168). A real machine with no microphone fails.
+        var wantsSpeech = Hardware.PerformanceCounts && ask == Ask.SignOut;
+        var noMicrophone = wantsSpeech && Hardware.IsVirtualMachineWithoutAMicrophone;
+        var speech = wantsSpeech && !noMicrophone;
 
         string sessionId;
         int marks;
@@ -276,6 +283,13 @@ public sealed class StopTimeTests : IAsyncDisposable
             + $"recorded {Recording.TotalSeconds:F0} s with {marks} moments marked, then a burst, {backlog} frame(s) waiting for redaction at the ask; "
             + $"{session.Frames.Count} frame(s) kept, microphone {(microphone ? 1 : 0)}, speech model checked in memory {(speech ? 1 : 0)}, narration with the model at the ask {(narrationInFlight ? 1 : 0)}, speech model still busy past the stop's bound {(speechLeftRunning ? 1 : 0)} (reported); "
             + $"the next start had recovered it as partial when its pipe opened, {recoveredBy.TotalMilliseconds:F0} ms after it began, and stopped idle in {idleStop.TotalMilliseconds:F0} ms"));
+
+        if (noMicrophone)
+        {
+            Hardware.SkipForNoMicrophone(
+                held: string.Create(CultureInfo.InvariantCulture, $"the sign-out stopped the recording in {stopped.TotalMilliseconds:F0} ms, inside the budget, and the session was recovered as partial."),
+                notChecked: "the same stop with the microphone open and the speech model in memory.");
+        }
     }
 
     /// <summary>

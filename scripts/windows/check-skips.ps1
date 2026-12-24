@@ -22,6 +22,14 @@
       - A test that list names that did not pass.
     The list is the baseline's, per environment, and is optional; the input job's names INV-2's proof.
 
+    One kind of skip is outside the budget (ST-168): a test the baseline names under the environment's
+    optional `machineLacks` list, skipping with the words that entry says its reason must contain. It is
+    for a check a machine cannot make for want of hardware, such as a microphone on a virtual machine
+    that is given none on purpose. The test is matched by name as a `mustRun` name is, the words are
+    written by the test only on such a machine, and every such skip is named in the log and the summary
+    on every run. The same test skipping for any other reason, and any other test, counts as before; a
+    `mustRun` test is never excused by it; and a run still needs a test that passed.
+
 .PARAMETER Environment
     Which budget applies. The same assembly runs in three jobs with different permissions, so each
     has its own number: 'hosted', 'laptop-capabilities', 'laptop-input'.
@@ -62,6 +70,15 @@ if ($null -eq $budget) {
 $mustRun = @()
 if ($null -ne $budget.mustRun) { $mustRun = @($budget.mustRun) }
 
+$machineLacks = @()
+if ($null -ne $budget.machineLacks) { $machineLacks = @($budget.machineLacks) }
+foreach ($entry in $machineLacks) {
+    if ([string]::IsNullOrWhiteSpace($entry.test) -or [string]::IsNullOrWhiteSpace($entry.mustSay) -or [string]::IsNullOrWhiteSpace($entry.why)) {
+        Write-Host "::error::A machineLacks entry for '$Environment' in $BaselinePath needs a test, the words its skip must say (mustSay) and a why."
+        exit 1
+    }
+}
+
 $reports = @(Get-ChildItem -Path $TrxGlob -Recurse -ErrorAction SilentlyContinue)
 if ($reports.Count -eq 0) {
     # A missing report is the failure mode this script exists to catch, wearing a different hat: no
@@ -71,6 +88,7 @@ if ($reports.Count -eq 0) {
 }
 
 $skipped = [System.Collections.Generic.List[string]]::new()
+$lacked = [System.Collections.Generic.List[string]]::new()
 $passed = [System.Collections.Generic.List[string]]::new()
 $total = 0
 $failed = 0
@@ -88,7 +106,15 @@ foreach ($report in $reports) {
                 $reason = $result.Output.StdOut
                 if ([string]::IsNullOrWhiteSpace($reason)) { $reason = $result.Output.ErrorInfo.Message }
                 if ([string]::IsNullOrWhiteSpace($reason)) { $reason = '(no reason recorded)' }
-                $skipped.Add("$($result.testName): $($reason -replace '\s+', ' ')")
+                $name = [string]$result.testName
+                $line = "$($name): $($reason -replace '\s+', ' ')"
+                # A skip the baseline names: this test, whole name or a dot and then the name, saying the
+                # words its entry requires. Anything else about it counts against the budget.
+                $named = @($machineLacks | Where-Object {
+                        (($name -ceq $_.test) -or $name.EndsWith(".$($_.test)", [System.StringComparison]::Ordinal)) -and
+                        ([string]$reason).Contains([string]$_.mustSay)
+                    })
+                if ($named.Count -gt 0) { $lacked.Add($line) } else { $skipped.Add($line) }
             }
             'Failed' { $failed++ }
             'Passed' { $passed.Add([string]$result.testName) }
@@ -109,6 +135,12 @@ if ($skipped.Count -gt 0) {
     $lines += ''
 }
 
+if ($lacked.Count -gt 0) {
+    $lines += @("Skipped for hardware this machine lacks, named in the baseline and outside the budget (**$($lacked.Count)**):", '')
+    $lines += ($lacked | ForEach-Object { "- $_" })
+    $lines += ''
+}
+
 if ($env:GITHUB_STEP_SUMMARY) {
     [System.IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, ($lines -join "`n") + "`n", (New-Object System.Text.UTF8Encoding($false)))
 }
@@ -116,6 +148,9 @@ $lines | ForEach-Object { Write-Host $_ }
 
 foreach ($line in $skipped) {
     Write-Host "::warning::Skipped on $($Environment): $line"
+}
+foreach ($line in $lacked) {
+    Write-Host "::warning::Skipped on $($Environment) for hardware this machine lacks: $line"
 }
 
 if ($total -eq 0) {
@@ -157,4 +192,8 @@ if ($skipped.Count -lt $budget.maxSkipped) {
     Write-Host "::notice::Only $($skipped.Count) tests skipped against a budget of $($budget.maxSkipped). Lower '$Environment' in $BaselinePath to $($skipped.Count) to keep the gate tight."
 }
 
-Write-Host "Skip gate passed: $($skipped.Count) of $total skipped, budget $($budget.maxSkipped)."
+if ($lacked.Count -gt 0) {
+    Write-Host "Skip gate passed: $($skipped.Count) of $total skipped, budget $($budget.maxSkipped); $($lacked.Count) more skipped for hardware this machine lacks, as the baseline names."
+} else {
+    Write-Host "Skip gate passed: $($skipped.Count) of $total skipped, budget $($budget.maxSkipped)."
+}
