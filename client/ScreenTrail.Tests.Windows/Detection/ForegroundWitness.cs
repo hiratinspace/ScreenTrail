@@ -22,16 +22,10 @@ internal sealed class ForegroundWitness : IDisposable
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly IntPtr _tracked;
     private uint _threadId;
+    private int _toldInFront;
 
-    private readonly uint _eventMin;
-    private readonly uint _eventMax;
-    private readonly int _cap;
-
-    private ForegroundWitness(IntPtr tracked, uint eventMin, uint eventMax, int cap)
+    private ForegroundWitness(IntPtr tracked)
     {
-        _eventMin = eventMin;
-        _eventMax = eventMax;
-        _cap = cap;
         _tracked = tracked;
         _callback = OnWinEvent;
         _thread = new Thread(Run) { IsBackground = true, Name = "foreground witness" };
@@ -41,9 +35,9 @@ internal sealed class ForegroundWitness : IDisposable
 
     /// <summary>Starts listening, and fails the test when Windows will not install the hook.</summary>
     /// <param name="tracked">The window the test is about, named "the window" in what is kept.</param>
-    public static ForegroundWitness Start(IntPtr tracked, uint eventMin = EVENT_SYSTEM_FOREGROUND, uint eventMax = EVENT_SYSTEM_FOREGROUND, int cap = 40)
+    public static ForegroundWitness Start(IntPtr tracked)
     {
-        var witness = new ForegroundWitness(tracked, eventMin, eventMax, cap);
+        var witness = new ForegroundWitness(tracked);
         if (!witness._installed.Task.Wait(TimeSpan.FromSeconds(5)) || !witness._installed.Task.Result)
         {
             witness.Dispose();
@@ -84,13 +78,11 @@ internal sealed class ForegroundWitness : IDisposable
         }
     }
 
-    public void Reset()
-    {
-        lock (_seen)
-        {
-            _seen.Clear();
-        }
-    }
+    /// <summary>
+    /// How many foreground events were handed over while Windows named the tracked window as the one in
+    /// front: each is a moment a hook like the watcher's could learn that it was.
+    /// </summary>
+    public int ToldWithTheWindowInFront => Volatile.Read(ref _toldInFront);
 
     public void Dispose()
     {
@@ -105,7 +97,7 @@ internal sealed class ForegroundWitness : IDisposable
     private void Run()
     {
         _threadId = GetCurrentThreadId();
-        var hook = SetWinEventHook(_eventMin, _eventMax, IntPtr.Zero, _callback, 0, 0, WINEVENT_OUTOFCONTEXT);
+        var hook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, _callback, 0, 0, WINEVENT_OUTOFCONTEXT);
         _installed.TrySetResult(hook != IntPtr.Zero);
         if (hook == IntPtr.Zero)
         {
@@ -128,12 +120,18 @@ internal sealed class ForegroundWitness : IDisposable
 
     private void OnWinEvent(IntPtr hook, uint eventType, IntPtr window, int objectId, int childId, uint thread, uint time)
     {
+        var front = GetForegroundWindow();
+        if (front == _tracked && front != IntPtr.Zero)
+        {
+            _ = Interlocked.Increment(ref _toldInFront);
+        }
+
         var entry = string.Create(
             CultureInfo.InvariantCulture,
-            $"{(_eventMin == _eventMax ? string.Empty : $"0x{eventType:X4} ")}at {Now} ms about {Describe(window)}{(objectId == 0 ? string.Empty : $" (object {objectId})")}, in front then: {Describe(GetForegroundWindow())}");
+            $"at {Now} ms about {Describe(window)}, in front then: {Describe(front)}");
         lock (_seen)
         {
-            if (_seen.Count < _cap)
+            if (_seen.Count < 40)
             {
                 _seen.Add(entry);
             }

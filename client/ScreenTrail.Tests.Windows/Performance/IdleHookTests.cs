@@ -181,6 +181,7 @@ public sealed class IdleHookTests
                 }
             }
         };
+        var inFrontAtStart = GetForegroundWindow() == console.Window;
         var frontAtStart = string.Create(CultureInfo.InvariantCulture, $"at {foreground.Now} ms {foreground.Describe(GetForegroundWindow())}");
         await watcher.StartAsync(ct);
         using var sampling = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -209,6 +210,29 @@ public sealed class IdleHookTests
             TaskScheduler.Default);
         Assert.True(console.TakeForeground(), $"the {host} console ({console.ClassName}) could not be brought to the front");
         var inFrontAt = foreground.Now;
+
+        // The watcher learns which window is in front when it starts and whenever Windows raises a
+        // foreground event; with the poll out of reach nothing else tells it. A console brought forward
+        // with the test's input attached to the window in front can be named by Windows as the window in
+        // front with no event raised at all (the virtual test machine, ST-168), and then the watcher was
+        // never told and its count would say nothing about renames. So the console is handed the
+        // foreground once more the plain way, from a window of the test's own, until Windows has said so
+        // to a hook like the watcher's. Said or not is recorded, and not said fails here by name.
+        var handedOver = 0;
+        if (!inFrontAtStart && !await ToldInFrontAsync(foreground, TimeSpan.FromMilliseconds(500), ct))
+        {
+            using var stepping = DesktopWindow.CreateOrdinary("ScreenTrail stepping window");
+            var told = false;
+            while (!told && handedOver < 3)
+            {
+                handedOver++;
+                _ = stepping.TakeForeground(TimeSpan.FromSeconds(2));
+                _ = SetForegroundWindow(console.Window);
+                told = await ToldInFrontAsync(foreground, TimeSpan.FromSeconds(1), ct) && console.IsForeground;
+            }
+        }
+
+        var toldInFront = inFrontAtStart || foreground.ToldWithTheWindowInFront > 0;
 
         // Counted from here: the console is in front and the watcher's hook follows it.
         await Task.Delay(300, ct);
@@ -239,44 +263,18 @@ public sealed class IdleHookTests
                 trail = string.Create(
                     CultureInfo.InvariantCulture,
                     $"the window is owned by thread {ThreadOf(console.Window)}; in front when the watcher started: {frontAtStart}; the test saw it in front at {inFrontAt} ms; "
+                    + $"handed the foreground again from a window of the test's own {handedOver} time(s), Windows said it was in front to a hook like the watcher's: {toldInFront}; "
                     + $"foreground events Windows raised: {foreground.Events()}; the watcher's name hook: {(hookMoves.Count == 0 ? "never read" : string.Join(", ", hookMoves))}; "
                     + $"windows the watcher reported: {(reports.Count == 0 ? "none" : string.Join(", ", reports))}");
             }
-        }
-
-        // ST-168 probe, temporary: which ways of moving the foreground Windows announces, and with what.
-        if (host == ConsoleHost.Classic)
-        {
-            var probe = new List<string>();
-            using var wide = ForegroundWitness.Start(console.Window, 0x0001, 0x0020, cap: 14);
-            using var focus = ForegroundWitness.Start(console.Window, 0x8005, 0x8005, cap: 6);
-            using var other = DesktopWindow.CreateOrdinary("ScreenTrail probe window");
-            async Task Step(string what, Func<bool> act)
-            {
-                wide.Reset();
-                focus.Reset();
-                foreground.Reset();
-                var done = act();
-                await Task.Delay(400, ct);
-                probe.Add(string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"{what}: returned {done}, in front after: {foreground.Describe(GetForegroundWindow())}; foreground events: {foreground.Events()}; system events: {wide.Events()}; focus events: {focus.Events()}; watcher's name hook on thread {watcher.NameHookThread}"));
-            }
-
-            await Step("1 a test window takes the foreground from the console", () => other.TakeForeground());
-            await Step("2 the console takes it back (input attached)", console.TakeForeground);
-            await Step("3 the test window again", () => other.TakeForeground());
-            await Step("4 the console by SetForegroundWindow alone", () => SetForegroundWindow(console.Window));
-            await Step("5 the test window again", () => other.TakeForeground());
-            await Step("6 the desktop by SetForegroundWindow alone", () => SetForegroundWindow(GetShellWindow()));
-            await Step("7 the console from the desktop (input attached), as the test first did", console.TakeForeground);
-            Measurements.Record("Probe, classic console and the foreground (test window thread " + ThreadOf(other.Handle).ToString(CultureInfo.InvariantCulture) + "): " + string.Join(" | ", probe));
         }
 
         Measurements.Record(string.Create(
             CultureInfo.InvariantCulture,
             $"A {host} console in front (class {console.ClassName}, still in front: {console.IsForeground}) retitling itself every 0.5 s for 5 s with the poll out of reach: "
             + $"it announced **{raised}** titles with a rename of its window (a hook over every thread) and the watcher reported **{seen}** of them (must be all, and at least 2), its name hook on thread {watcher.NameHookThread} (0 is every thread); {trail}"));
+        Assert.True(console.IsForeground, $"the {host} console ({console.ClassName}) did not stay in front, so the watcher's count proves nothing ({trail})");
+        Assert.True(toldInFront, $"Windows named the {host} console ({console.ClassName}) as the window in front and raised no foreground event for it, so the watcher was never told and its count proves nothing ({trail})");
         Assert.True(raised >= 2, $"the {host} console ({console.ClassName}) announced {raised} titles with a rename of its window in 5 s, so the watcher's count proves nothing");
         Assert.True(seen == raised, $"the {host} console ({console.ClassName}) announced {raised} titles in front and the watcher reported {seen} of them; its renames are not reaching the name hook ({trail})");
     }
@@ -293,6 +291,18 @@ public sealed class IdleHookTests
         return unchecked(after[thread] - before.GetValueOrDefault(thread)) / seconds;
     }
 
+    /// <summary>Waits until a foreground event has been handed over with the tracked window in front.</summary>
+    private static async Task<bool> ToldInFrontAsync(ForegroundWitness foreground, TimeSpan within, CancellationToken ct)
+    {
+        var from = Stopwatch.GetTimestamp();
+        while (foreground.ToldWithTheWindowInFront == 0 && Stopwatch.GetElapsedTime(from) < within)
+        {
+            await Task.Delay(25, ct);
+        }
+
+        return foreground.ToldWithTheWindowInFront > 0;
+    }
+
     internal static uint ThreadOf(IntPtr window) => GetWindowThreadProcessId(window, out _);
 
     [DllImport("user32.dll")]
@@ -305,8 +315,6 @@ public sealed class IdleHookTests
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetForegroundWindow(IntPtr hWnd);
 
-    [DllImport("user32.dll")]
-    private static extern IntPtr GetShellWindow();
 }
 
 /// <summary>
