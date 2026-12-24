@@ -5,8 +5,8 @@ namespace ScreenTrail.Api.Tenancy;
 
 /// <summary>
 /// The one lock order for a tenant's rows (ST-010, review of #248): <b>the tenant's row first</b>, then
-/// anything of the tenant's. Activation and offboarding both take it as the first statement of their
-/// transaction, so the two never wait for each other in opposite orders.
+/// anything of the tenant's. Activation, offboarding and a change of seats all take it as the first
+/// statement of their transaction, so no two of them wait for each other in opposite orders.
 /// </summary>
 public static class TenantLock
 {

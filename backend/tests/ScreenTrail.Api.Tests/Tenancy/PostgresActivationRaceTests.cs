@@ -181,7 +181,7 @@ public sealed class PostgresActivationRaceTests(PostgresApiFixture api) : IClass
             CountsDevices,
             () =>
             {
-                change = api.UseAsync(db => OperatorCommands.SetSeatsAsync(db, tenantId.ToString(), "1", output, TextWriter.Null, TestContext.Current.CancellationToken));
+                change = Task.Run(() => api.UseAsync(db => OperatorCommands.SetSeatsAsync(db, tenantId.ToString(), "1", output, TextWriter.Null, TestContext.Current.CancellationToken)), TestContext.Current.CancellationToken);
                 return change;
             },
             waitFor: TimeSpan.FromSeconds(2));
