@@ -2445,6 +2445,19 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 
 ---
 
+### **ST-147 · Backend: one in-flight gate behind the publish and drafting limits**
+- **Why:** The limit on publishes in flight and the limit on drafts in flight are the same counting logic written twice. One shared gate, with each limiter keeping its own numbers and words, is less code to keep in step. No behavior changes.
+- **Acceptance criteria:**
+  - AC1 Both limiters keep their own limits, wait times, codes and sentences, each pinned by a test.
+  - AC2 A refused request gets exactly the same status, headers and body as before (test).
+  - AC3 The backend test run reports the 1830 existing tests, same names, all passing, plus any added.
+  - AC4 No new warnings; no route, setting name or response shape changes.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-13), draft pull request #444, not merged. The counting, the lease and the middleware live once in `Endpoints/InFlightGate.cs`; `PublishConcurrency` and `DraftingConcurrency` keep their names, limits, wait time, codes and sentences (364 product lines became 301). Seven tests written first in `InFlightLimitsTests` pin the exact sentences, the limits, the drafting refusal over HTTP, that the two count apart, and that a draft gives its place back after a failure or a cancel; 1830 tests became 1837, all passing.
+
+---
+
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
 
 The v0.4 sprint plan stopped describing the build once tickets were taken out of order (ST-079 in "Sprint 14"
