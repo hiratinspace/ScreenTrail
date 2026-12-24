@@ -52,7 +52,7 @@ public static class AdminEndpoint
     public const int UpdateHoursMax = 168;
 
     /// <summary>What the owner is told when inviting a technician they switched off.</summary>
-    public const string DisabledTechnicianMessage = "That technician is switched off in your organisation, so they cannot be invited again.";
+    public const string DisabledTechnicianMessage = "That technician is switched off in your organisation, so they cannot be invited. Switch them on under Technicians and devices first.";
 
     public static RouteGroupBuilder MapAdmin(this RouteGroupBuilder group)
     {
@@ -176,6 +176,21 @@ public static class AdminEndpoint
         })
         .WithName("AdminDisableTechnician")
         .WithSummary("Switches a technician off: their devices are revoked and their unused invites withdrawn.");
+
+        group.MapPost("/technicians/{id:guid}/enable", async (Guid id, AdminCaller owner, ScreenTrailContext db, CancellationToken ct) =>
+        {
+            // The person only (ST-172). Their devices stay revoked and take no seat, so nothing works again
+            // until the owner sends a new invite.
+            var found = await db.Users
+                .Where(u => u.Id == id && u.TenantId == owner.TenantId)
+                .ExecuteUpdateAsync(set => set.SetProperty(u => u.DisabledAt, (DateTimeOffset?)null), ct)
+                .ConfigureAwait(false);
+            return found > 0
+                ? Results.NoContent()
+                : Results.NotFound(new { error = "technician_unknown", message = "There is no such technician in your organisation." });
+        })
+        .WithName("AdminEnableTechnician")
+        .WithSummary("Switches a technician back on. Their devices stay revoked: a new invite brings one back.");
 
         group.MapPost("/devices/{id:guid}/revoke", async (Guid id, AdminCaller owner, ScreenTrailContext db, TimeProvider time, CancellationToken ct) =>
         {

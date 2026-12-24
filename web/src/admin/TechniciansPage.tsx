@@ -268,10 +268,24 @@ function DeviceTable({ data, api, ...list }: { data: Technicians; api: AdminApi 
       () => setSwitchingOff(undefined),
     );
 
-  /** On the technician's first row only: switching off is about the person, not one device. */
+  // One click: it gives nothing back but the right to be invited, and Switch off undoes it.
+  const switchOn = (id: string, name: string) =>
+    applyChange(
+      list,
+      setBusy,
+      () => api.enableTechnician(id),
+      `${name} is switched on. Their devices stay revoked: invite them again to set one up.`,
+      () => undefined,
+    );
+
+  /** On the technician's first row only: switching off or on is about the person, not one device. */
   function switchOffControl(tech: Technicians['technicians'][number]) {
     if (tech.disabledAt) {
-      return null;
+      return (
+        <button type="button" className="button secondary" disabled={busy} onClick={() => void switchOn(tech.id, tech.displayName)}>
+          Switch on {tech.displayName}
+        </button>
+      );
     }
     return switchingOff === tech.id ? (
       <>

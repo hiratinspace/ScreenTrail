@@ -302,6 +302,47 @@ public sealed class AdminEndpointsTests(AdminApiFixture api) : IClassFixture<Adm
     }
 
     [Fact]
+    public async Task ATechnicianSwitchedBackOnCanBeInvitedAndTheirOldDevicesStayRevoked()
+    {
+        var owner = await api.SeedOwnerAsync();
+        using var client = api.Owner(owner);
+        var (userId, oldDevice, oldToken) = await api.SeedDeviceAsync(owner.TenantId);
+        var email = await api.UseAsync(db => db.Users.Where(u => u.Id == userId).Select(u => u.Email).SingleAsync());
+        using var disabled = await client.PostAsync(new Uri($"/v1/admin/technicians/{userId}/disable", UriKind.Relative), null, TestContext.Current.CancellationToken);
+
+        using var enabled = await client.PostAsync(new Uri($"/v1/admin/technicians/{userId}/enable", UriKind.Relative), null, TestContext.Current.CancellationToken);
+        using var again = await client.PostAsync(new Uri($"/v1/admin/technicians/{userId}/enable", UriKind.Relative), null, TestContext.Current.CancellationToken);
+
+        Assert.Equal((HttpStatusCode.NoContent, HttpStatusCode.NoContent), (enabled.StatusCode, again.StatusCode));
+        using var old = await api.Device(oldToken).GetAsync(new Uri("/v1/me", UriKind.Relative), TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, old.StatusCode);
+        Assert.NotNull(await api.UseAsync(db => db.Devices.Where(d => d.Id == oldDevice).Select(d => d.RevokedAt).SingleAsync()));
+
+        // The same person, on a new device, by a new invite.
+        var invite = await InviteAsync(client, email);
+        using var activated = await api.CreateClient().PostAsJsonAsync(new Uri("/v1/devices/activate", UriKind.Relative), new ActivateDeviceRequest(invite.Code, "BACK-AGAIN"), TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, activated.StatusCode);
+        Assert.Equal(userId, await api.UseAsync(db => db.Devices.Where(d => d.TenantId == owner.TenantId && d.RevokedAt == null).Select(d => d.UserId).SingleAsync()));
+    }
+
+    [Fact]
+    public async Task AnotherTenantsTechnicianCannotBeSwitchedOnAndLooksLikeNoTechnician()
+    {
+        var mine = await api.SeedOwnerAsync();
+        var theirs = await api.SeedOwnerAsync("Birch Legal");
+        var (theirUser, _, _) = await api.SeedDeviceAsync(theirs.TenantId);
+        using var disabled = await api.Owner(theirs).PostAsync(new Uri($"/v1/admin/technicians/{theirUser}/disable", UriKind.Relative), null, TestContext.Current.CancellationToken);
+        using var client = api.Owner(mine);
+
+        using var response = await client.PostAsync(new Uri($"/v1/admin/technicians/{theirUser}/enable", UriKind.Relative), null, TestContext.Current.CancellationToken);
+        using var unknown = await client.PostAsync(new Uri($"/v1/admin/technicians/{Guid.NewGuid()}/enable", UriKind.Relative), null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(await unknown.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        Assert.NotNull(await api.UseAsync(db => db.Users.Where(u => u.Id == theirUser).Select(u => u.DisabledAt).SingleAsync()));
+    }
+
+    [Fact]
     public async Task AnotherTenantsTechnicianCannotBeDisabledAndLooksLikeNoTechnician()
     {
         var mine = await api.SeedOwnerAsync();
