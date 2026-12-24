@@ -121,8 +121,8 @@ public sealed class MetricsSender(HttpClient http, Func<string?> token, IAuditLo
 
         using (response)
         {
-            var outcome = await ClientTooOld.IsAsync(response, ct).ConfigureAwait(false)
-                ? SendOutcome.NotSent(ClientTooOld.Sentence, DraftSender.NotConfiguredHold)
+            var outcome = await RefusalCodes.SentenceAsync(response, ct).ConfigureAwait(false) is { } sentence
+                ? SendOutcome.NotSent(sentence, DraftSender.NotConfiguredHold)
                 : response.StatusCode switch
                 {
                     HttpStatusCode.NoContent or HttpStatusCode.OK => SendOutcome.Done(null),

@@ -258,9 +258,9 @@ public sealed class DraftSender(
         // Every draft on this device would be refused the same way until ScreenTrail is updated, and an
         // update restarts the service, which ends the hold. Reported as not an attempt, so a PC that waits
         // a week for its update still has its drafts.
-        if (await ClientTooOld.IsAsync(response, ct).ConfigureAwait(false))
+        if (await RefusalCodes.SentenceAsync(response, ct).ConfigureAwait(false) is { } sentence)
         {
-            return SendOutcome.NotSent(ClientTooOld.Sentence, Hold(NotConfiguredHold, ClientTooOld.Sentence));
+            return SendOutcome.NotSent(sentence, Hold(NotConfiguredHold, sentence));
         }
 
         var answer = await ReadAsync(response, ct).ConfigureAwait(false);

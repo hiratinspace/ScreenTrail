@@ -33,7 +33,9 @@ public sealed partial class EveryRouteRevocationTests(ApiFixture api) : IClassFi
     {
         RevokedDevice,
         DisabledTechnician,
-        DisabledTenant,
+        PausedTenant,
+        RevokedDeviceInAPausedTenant,
+        DisabledTechnicianInAPausedTenant,
         UnknownDevice,
         AnotherTenantsDevice,
     }
@@ -41,7 +43,8 @@ public sealed partial class EveryRouteRevocationTests(ApiFixture api) : IClassFi
     [Theory]
     [InlineData(Standing.RevokedDevice)]
     [InlineData(Standing.DisabledTechnician)]
-    [InlineData(Standing.DisabledTenant)]
+    [InlineData(Standing.RevokedDeviceInAPausedTenant)]
+    [InlineData(Standing.DisabledTechnicianInAPausedTenant)]
     [InlineData(Standing.UnknownDevice)]
     [InlineData(Standing.AnotherTenantsDevice)]
     public async Task EveryAuthenticatedRouteTurnsAwayARevokedDevice(Standing standing)
@@ -59,6 +62,27 @@ public sealed partial class EveryRouteRevocationTests(ApiFixture api) : IClassFi
             if (response.StatusCode != HttpStatusCode.Unauthorized)
             {
                 answered.Add($"{method} {path} answered {(int)response.StatusCode}");
+            }
+        }
+
+        Assert.Empty(answered);
+    }
+
+    [Fact]
+    public async Task EveryAuthenticatedRouteTellsAGoodDeviceThatItsTenantIsPaused()
+    {
+        // ST-171: the one refusal with a reason, so the PC keeps its enrolment and says why.
+        using var client = Client(await TokenForAsync(Standing.PausedTenant));
+        var answered = new List<string>();
+
+        foreach (var (method, path) in AuthenticatedRoutes())
+        {
+            using var request = Request(method, path);
+            using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+            var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+            if (response.StatusCode != HttpStatusCode.Forbidden || !body.Contains("\"error\":\"tenant_suspended\"", StringComparison.Ordinal))
+            {
+                answered.Add($"{method} {path} answered {(int)response.StatusCode} {body}");
             }
         }
 
@@ -118,7 +142,8 @@ public sealed partial class EveryRouteRevocationTests(ApiFixture api) : IClassFi
 
     [Theory]
     [InlineData(Standing.RevokedDevice)]
-    [InlineData(Standing.DisabledTenant)]
+    [InlineData(Standing.RevokedDeviceInAPausedTenant)]
+    [InlineData(Standing.DisabledTechnicianInAPausedTenant)]
     public async Task ARefusedDeviceIsToldNoMoreThanAForgedToken(Standing standing)
     {
         // A 401 that differs from a bad token's tells whoever holds a stolen one that it was once good,
@@ -317,7 +342,13 @@ public sealed partial class EveryRouteRevocationTests(ApiFixture api) : IClassFi
             case Standing.DisabledTechnician:
                 _ = await api.UseAsync(db => db.Users.Where(u => u.Id == userId).ExecuteUpdateAsync(set => set.SetProperty(u => u.DisabledAt, DateTimeOffset.UtcNow)));
                 break;
-            case Standing.DisabledTenant:
+            case Standing.RevokedDeviceInAPausedTenant:
+                _ = await api.UseAsync(db => db.Devices.Where(d => d.Id == deviceId).ExecuteUpdateAsync(set => set.SetProperty(d => d.RevokedAt, DateTimeOffset.UtcNow)));
+                goto case Standing.PausedTenant;
+            case Standing.DisabledTechnicianInAPausedTenant:
+                _ = await api.UseAsync(db => db.Users.Where(u => u.Id == userId).ExecuteUpdateAsync(set => set.SetProperty(u => u.DisabledAt, DateTimeOffset.UtcNow)));
+                goto case Standing.PausedTenant;
+            case Standing.PausedTenant:
                 _ = await api.UseAsync(db => db.Tenants.Where(t => t.Id == tenantId).ExecuteUpdateAsync(set => set.SetProperty(t => t.DisabledAt, DateTimeOffset.UtcNow)));
                 break;
             case Standing.UnknownDevice:

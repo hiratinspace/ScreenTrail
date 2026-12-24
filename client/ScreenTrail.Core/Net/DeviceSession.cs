@@ -100,6 +100,9 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
     /// <summary>The backend no longer serves this version (<see cref="ClientTooOld"/>). Cleared by the next sign-in it accepts.</summary>
     public bool TooOld { get; private set; }
 
+    /// <summary>The organization is paused (<see cref="TenantPaused"/>). The enrolment is kept; cleared by the next sign-in the backend accepts.</summary>
+    public bool Paused { get; private set; }
+
     /// <summary>Where an activation is recorded (<c>device_activated</c>, security review B-05); null records nothing.</summary>
     public Audit.IAuditLog? Audit { get; init; }
 
@@ -155,6 +158,11 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
             if (TooOld)
             {
                 return ClientTooOld.Sentence;
+            }
+
+            if (Paused)
+            {
+                return TenantPaused.Sentence;
             }
 
             if (BeyondGrace)
@@ -238,6 +246,7 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
 
             Revoked = false;
             TooOld = false;
+            Paused = false;
             if (Audit is not null)
             {
                 await Audit.RecordAsync(Store.AuditTypes.DeviceActivated, ct: ct).ConfigureAwait(false);
@@ -385,6 +394,14 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
 
         using (response)
         {
+            // Before the revocation below: a pause is lifted, and a revocation asks for a new invite.
+            if (await TenantPaused.IsAsync(response, timeout.Token).ConfigureAwait(false))
+            {
+                Paused = true;
+                Revoked = false;
+                return TenantPaused.Sentence;
+            }
+
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
             {
                 Revoked = true;
@@ -433,6 +450,7 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
 
             Revoked = false;
             TooOld = false;
+            Paused = false;
             return null;
         }
     }
@@ -535,9 +553,9 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
             return TooManyAttempts;
         }
 
-        if (await ClientTooOld.IsAsync(response, ct).ConfigureAwait(false))
+        if (await RefusalCodes.SentenceAsync(response, ct).ConfigureAwait(false) is { } sentence)
         {
-            return ClientTooOld.Sentence;
+            return sentence;
         }
 
         try

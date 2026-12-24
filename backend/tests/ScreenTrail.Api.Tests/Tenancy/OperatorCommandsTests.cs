@@ -197,6 +197,69 @@ public sealed class OperatorCommandsTests(ApiFixture api) : IClassFixture<ApiFix
         Assert.Equal(5, await SeatsAsync(other));
     }
 
+    [Fact]
+    public async Task ASuspendedTenantIsRefusedWithTheReasonAndWorksAgainOnceResumed()
+    {
+        // ST-171, with a real activation: the refresh token the PC holds is the same one after the pause.
+        var tenant = await TenantAsync();
+        var name = await api.UseAsync(db => db.Tenants.Where(t => t.Id == tenant).Select(t => t.Name).SingleAsync());
+        var invite = await api.UseAsync(db => Invites.CreateAsync(db, tenant, "paused@acme.example", "Paused", TimeProvider.System));
+        using var client = api.CreateClient();
+        using var activated = await client.PostAsJsonAsync(new Uri("/v1/devices/activate", UriKind.Relative), new ActivateDeviceRequest(invite.Code, "PC"), TestContext.Current.CancellationToken);
+        var refresh = (await activated.Content.ReadFromJsonAsync<ActivatedDevice>(TestContext.Current.CancellationToken))!.RefreshToken;
+
+        var unconfirmed = await RunAsync((db, output, error) => OperatorCommands.SuspendAsync(db, tenant.ToString(), null, TimeProvider.System, output, error, TestContext.Current.CancellationToken));
+        Assert.Equal(2, unconfirmed.Exit);
+        Assert.Contains(name, unconfirmed.Output, StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.OK, (await SignInAsync(client, refresh)).Status);
+
+        var suspended = await RunAsync((db, output, error) => OperatorCommands.SuspendAsync(db, tenant.ToString(), name, TimeProvider.System, output, error, TestContext.Current.CancellationToken));
+        Assert.Equal(0, suspended.Exit);
+        var refused = await SignInAsync(client, refresh);
+        Assert.Equal(HttpStatusCode.Forbidden, refused.Status);
+        Assert.Contains("tenant_suspended", refused.Body, StringComparison.Ordinal);
+        Assert.DoesNotContain(name, refused.Body, StringComparison.Ordinal);
+
+        var resumed = await RunAsync((db, output, error) => OperatorCommands.ResumeAsync(db, tenant.ToString(), output, error, TestContext.Current.CancellationToken));
+        var again = await RunAsync((db, output, error) => OperatorCommands.ResumeAsync(db, tenant.ToString(), output, error, TestContext.Current.CancellationToken));
+        Assert.Equal((0, 0), (resumed.Exit, again.Exit));
+        Assert.Contains("already active", again.Output, StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.OK, (await SignInAsync(client, refresh)).Status);
+    }
+
+    [Fact]
+    public async Task SuspendingAgainKeepsTheFirstDateAndAnUnknownTenantIsSaidToBeUnknown()
+    {
+        var tenant = await TenantAsync();
+        var name = await api.UseAsync(db => db.Tenants.Where(t => t.Id == tenant).Select(t => t.Name).SingleAsync());
+        _ = await RunAsync((db, output, error) => OperatorCommands.SuspendAsync(db, tenant.ToString(), name, TimeProvider.System, output, error, TestContext.Current.CancellationToken));
+        var first = await api.UseAsync(db => db.Tenants.Where(t => t.Id == tenant).Select(t => t.DisabledAt).SingleAsync());
+
+        var second = await RunAsync((db, output, error) => OperatorCommands.SuspendAsync(db, tenant.ToString(), name, TimeProvider.System, output, error, TestContext.Current.CancellationToken));
+        var unknown = await RunAsync((db, output, error) => OperatorCommands.SuspendAsync(db, Guid.NewGuid().ToString(), name, TimeProvider.System, output, error, TestContext.Current.CancellationToken));
+        var notAnId = await RunAsync((db, output, error) => OperatorCommands.ResumeAsync(db, "acme-it", output, error, TestContext.Current.CancellationToken));
+
+        Assert.Contains("already suspended", second.Output, StringComparison.Ordinal);
+        Assert.Equal(first, await api.UseAsync(db => db.Tenants.Where(t => t.Id == tenant).Select(t => t.DisabledAt).SingleAsync()));
+        Assert.Equal((1, 2), (unknown.Exit, notAnId.Exit));
+        Assert.Contains(OperatorCommands.ResumeUsage, notAnId.Error, StringComparison.Ordinal);
+    }
+
+    private static async Task<(HttpStatusCode Status, string Body)> SignInAsync(HttpClient client, string refresh)
+    {
+        using var response = await client.PostAsJsonAsync(new Uri("/v1/devices/token", UriKind.Relative), new RefreshRequest(refresh), TestContext.Current.CancellationToken);
+        return (response.StatusCode, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+    }
+
+    private Task<(int Exit, string Output, string Error)> RunAsync(Func<ScreenTrailContext, TextWriter, TextWriter, Task<int>> command) =>
+        api.UseAsync(async db =>
+        {
+            await using var output = new StringWriter();
+            await using var error = new StringWriter();
+            var exit = await command(db, output, error);
+            return (exit, output.ToString(), error.ToString());
+        });
+
     [Theory]
     [InlineData("1", 1)]
     [InlineData("1000", 1000)]

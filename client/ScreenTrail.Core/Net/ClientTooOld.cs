@@ -1,5 +1,4 @@
 using System.Net;
-using System.Text.Json;
 
 namespace ScreenTrail.Core.Net;
 
@@ -19,26 +18,6 @@ public static class ClientTooOld
     /// True for that answer only. A 426 without the code is a proxy asking for another protocol, and
     /// telling the technician to update would send them after the wrong thing.
     /// </summary>
-    public static async Task<bool> IsAsync(HttpResponseMessage response, CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(response);
-        if (response.StatusCode != HttpStatusCode.UpgradeRequired)
-        {
-            return false;
-        }
-
-        try
-        {
-            // The buffered bytes, so a caller can still read the content afterwards.
-            using var body = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false));
-            return body.RootElement.ValueKind == JsonValueKind.Object
-                && body.RootElement.TryGetProperty("error", out var error)
-                && error.ValueKind == JsonValueKind.String
-                && error.GetString() == Code;
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
-    }
+    public static Task<bool> IsAsync(HttpResponseMessage response, CancellationToken ct = default) =>
+        RefusalCodes.HasAsync(response, HttpStatusCode.UpgradeRequired, Code, ct);
 }

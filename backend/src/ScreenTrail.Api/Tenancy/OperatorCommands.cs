@@ -6,7 +6,8 @@ using ScreenTrail.Api.Endpoints;
 namespace ScreenTrail.Api.Tenancy;
 
 /// <summary>
-/// The operator's <c>--invite</c> and <c>--offboard-tenant</c> (ST-010) and <c>--set-seats</c> (ST-161),
+/// The operator's <c>--invite</c> and <c>--offboard-tenant</c> (ST-010) <c>--set-seats</c> (ST-161),
+/// <c>--suspend-tenant</c> and <c>--resume-tenant</c> (ST-171),
 /// out of <c>Program.cs</c> so they can be tested (D-09). Each writes what it did to <c>output</c>, a refusal to <c>error</c>, and returns
 /// the exit code the process ends with: 0 when it did what was asked, 1 when the tenant named does not
 /// exist, 2 when the input was refused or the offboarding was not confirmed. A refusal writes nothing.
@@ -25,6 +26,10 @@ public static class OperatorCommands
     public const string InviteUsage = "--invite <tenant-id | new:Name[:seats]> <email> [display name]";
 
     public const string OffboardUsage = "--offboard-tenant <tenant-id> [--confirm <tenant name>]";
+
+    public const string SuspendUsage = "--suspend-tenant <tenant-id> --confirm <tenant name>";
+
+    public const string ResumeUsage = "--resume-tenant <tenant-id>";
 
     public const string SetSeatsUsage = "--set-seats <tenant-id> <seats>";
 
@@ -157,6 +162,86 @@ public static class OperatorCommands
         var over = inUse > wanted ? $", over the new limit by {inUse - wanted}" : string.Empty;
         await output.WriteLineAsync($"tenant  {id}  seats {before} -> {wanted}  {inUse} in use{over}").ConfigureAwait(false);
         return 0;
+    }
+
+    /// <summary>
+    /// Pauses a tenant, but only when <paramref name="confirm"/> is its name as stored. Its devices are
+    /// refused from their next request and told why, its owner cannot sign in, and nothing is deleted or
+    /// revoked. Without the name it prints the tenant and changes nothing.
+    /// </summary>
+    public static async Task<int> SuspendAsync(
+        ScreenTrailContext db,
+        string? tenantId,
+        string? confirm,
+        TimeProvider time,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(error);
+
+        var (tenant, exit) = await FindAsync(db, "--suspend-tenant", tenantId, SuspendUsage, error, ct).ConfigureAwait(false);
+        if (tenant is null)
+        {
+            return exit;
+        }
+
+        if (!string.Equals(confirm, tenant.Name, StringComparison.Ordinal))
+        {
+            await output.WriteLineAsync($"tenant  {tenant.Id}  {tenant.Name}").ConfigureAwait(false);
+            await output.WriteLineAsync(confirm is null
+                ? $"Nothing was changed. To pause this tenant, run again with --confirm \"{tenant.Name}\"."
+                : $"Nothing was changed: --confirm names \"{confirm}\", and this tenant is \"{tenant.Name}\".").ConfigureAwait(false);
+            return 2;
+        }
+
+        var now = time.GetUtcNow();
+        var changed = await db.Tenants.Where(t => t.Id == tenant.Id && t.DisabledAt == null)
+            .ExecuteUpdateAsync(set => set.SetProperty(t => t.DisabledAt, now), ct).ConfigureAwait(false);
+        await output.WriteLineAsync(changed == 1
+            ? $"tenant  {tenant.Id}  suspended {now:u}. Nothing was deleted. To undo: --resume-tenant {tenant.Id}"
+            : $"tenant  {tenant.Id}  already suspended").ConfigureAwait(false);
+        return 0;
+    }
+
+    /// <summary>Ends a pause. Devices sign in again by themselves, with no new invite.</summary>
+    public static async Task<int> ResumeAsync(ScreenTrailContext db, string? tenantId, TextWriter output, TextWriter error, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(error);
+
+        var (tenant, exit) = await FindAsync(db, "--resume-tenant", tenantId, ResumeUsage, error, ct).ConfigureAwait(false);
+        if (tenant is null)
+        {
+            return exit;
+        }
+
+        var changed = await db.Tenants.Where(t => t.Id == tenant.Id && t.DisabledAt != null)
+            .ExecuteUpdateAsync(set => set.SetProperty(t => t.DisabledAt, (DateTimeOffset?)null), ct).ConfigureAwait(false);
+        await output.WriteLineAsync($"tenant  {tenant.Id}  {(changed == 1 ? "resumed" : "already active")}").ConfigureAwait(false);
+        return 0;
+    }
+
+    /// <summary>The tenant a switch names, or the exit code after saying why there is none.</summary>
+    private static async Task<(Tenant? Tenant, int Exit)> FindAsync(ScreenTrailContext db, string name, string? tenantId, string usage, TextWriter error, CancellationToken ct)
+    {
+        if (!Guid.TryParse(tenantId, out var id))
+        {
+            await error.WriteLineAsync($"{name}: the first value is not a tenant id. Nothing was changed. Usage: {usage}").ConfigureAwait(false);
+            return (null, 2);
+        }
+
+        if (await db.Tenants.AsNoTracking().SingleOrDefaultAsync(t => t.Id == id, ct).ConfigureAwait(false) is { } tenant)
+        {
+            return (tenant, 0);
+        }
+
+        await error.WriteLineAsync($"{name}: there is no tenant {id}. Nothing was changed.").ConfigureAwait(false);
+        return (null, 1);
     }
 
     /// <summary>
