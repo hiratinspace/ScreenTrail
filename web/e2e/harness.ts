@@ -163,7 +163,6 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     process.env[env.api] = api;
     process.env[env.configured] = servers.configured;
     process.env[env.unconfigured] = servers.unconfigured;
-    process.env[env.clientId] = clientId;
     process.env[env.run] = runId;
     process.env[env.keyId] = keyId;
     const keyFile = join(scratch, 'signing-key.pem');

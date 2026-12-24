@@ -1,5 +1,5 @@
 import { vi, type Mock } from 'vitest';
-import type { AdminApi, Integrations, Policy, SignedIn, Technicians } from '../api';
+import type { AdminApi, Integration, Integrations, Policy, SignedIn, Technicians } from '../api';
 
 export const session: SignedIn = {
   csrf: 'csrf-value',
@@ -47,6 +47,19 @@ export const technicians: Technicians = {
   ],
 };
 
+/** An integration that is not connected: nothing about a site, a connection or a test. */
+export const notConnected = (provider: string, name: string): Integration => ({
+  provider,
+  name,
+  connected: false,
+  siteUrl: null,
+  connectedAt: null,
+  connectedBy: null,
+  lastCheckedAt: null,
+  lastResult: null,
+  lastError: null,
+});
+
 /** ConnectWise connected by the owner, Hudu not connected, and a few changes, newest first. */
 export const integrations: Integrations = {
   mappings: [],
@@ -62,17 +75,7 @@ export const integrations: Integrations = {
       lastResult: null,
       lastError: null,
     },
-    {
-      provider: 'hudu',
-      name: 'Hudu',
-      connected: false,
-      siteUrl: null,
-      connectedAt: null,
-      connectedBy: null,
-      lastCheckedAt: null,
-      lastResult: null,
-      lastError: null,
-    },
+    notConnected('hudu', 'Hudu'),
   ],
   changes: [
     {

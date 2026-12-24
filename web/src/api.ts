@@ -224,7 +224,7 @@ const fallback: Record<number, string> = {
 };
 
 /** The real client, over fetch, against the same origin the page came from. */
-export function httpApi(base = ''): AdminApi {
+export function httpApi(): AdminApi {
   let csrf: string | undefined;
 
   async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -238,7 +238,7 @@ export function httpApi(base = ''): AdminApi {
 
     let response: Response;
     try {
-      response = await fetch(`${base}${path}`, {
+      response = await fetch(path, {
         method,
         headers,
         credentials: 'same-origin',

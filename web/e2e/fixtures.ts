@@ -29,9 +29,6 @@ export const world = {
   get unconfigured() {
     return setting(env.unconfigured);
   },
-  get clientId() {
-    return setting(env.clientId);
-  },
   get run() {
     return setting(env.run);
   },

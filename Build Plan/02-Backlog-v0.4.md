@@ -2562,6 +2562,19 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 
 ---
 
+### **ST-158 · Web: one error banner component; remove unused parameters and exports**
+- **Why:** The admin pages write the same error banner markup out page by page, and a few parameters and exports are used by nothing. One component and less dead code is less to keep in step. No behavior changes.
+- **Acceptance criteria:**
+  - AC1 Every error banner renders the same element, role and class as before (tests find it by role).
+  - AC2 Unit tests and end-to-end tests pass with the same counts.
+  - AC3 The built bundle is not larger (both sizes in the pull request).
+  - AC4 `package.json` and the lock file are not changed.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-20), draft pull request #464, not merged. One `ErrorBanner` component replaces eleven copies of the same markup (pinned by tests written first); revoke, switch off and withdraw share one helper; an unused parameter, three exports and an end-to-end setting are gone. Unit tests 70 became 85, end-to-end 5 of 5. AC3 is open for the owner: the script is 763 bytes smaller as built and 23 bytes larger compressed.
+
+---
+
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
 
 The v0.4 sprint plan stopped describing the build once tickets were taken out of order (ST-079 in "Sprint 14"

@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { ErrorBanner } from './ErrorBanner';
 
 interface FirstRunProps {
   email: string;
@@ -59,11 +60,7 @@ export function FirstRun({ email, busy, error, onCreate, onCancel }: FirstRunPro
               </p>
             )}
           </div>
-          {error && (
-            <div className="banner danger" role="alert">
-              <p>{error}</p>
-            </div>
-          )}
+          {error && <ErrorBanner message={error} />}
           <div className="actions">
             <button type="submit" className="button primary" disabled={busy}>
               {busy ? 'Creating organisation' : 'Create organisation'}

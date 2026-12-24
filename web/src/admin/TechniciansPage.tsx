@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { AdminApi, CreatedInvite, Technicians } from '../api';
+import { ErrorBanner } from './ErrorBanner';
 import { absoluteTime, messageOf } from './format';
 import { Time } from './Time';
 
 /** How often the list is read again while the page is open, so a device that activates shows up. */
-export const refreshMs = 15_000;
+const refreshMs = 15_000;
 
 interface Props {
   api: AdminApi;
@@ -54,11 +55,7 @@ export function TechniciansPage({ api }: Props) {
         </button>
       </div>
 
-      {error && (
-        <div className="banner danger" role="alert">
-          <p>{error}</p>
-        </div>
-      )}
+      {error && <ErrorBanner message={error} />}
       <p role="status" className="visually-hidden">
         {status}
       </p>
@@ -164,11 +161,7 @@ function InviteForm({ api, full, onInvited }: { api: AdminApi; full: boolean; on
           Every seat is in use. The code still works once a seat is free: revoke a device you no longer use.
         </p>
       )}
-      {error && (
-        <div className="banner danger" role="alert">
-          <p>{error}</p>
-        </div>
-      )}
+      {error && <ErrorBanner message={error} />}
     </section>
   );
 }
@@ -216,19 +209,39 @@ function IssuedCode({ invite, onDone }: { invite: CreatedInvite; onDone: () => v
   );
 }
 
-function DeviceTable({
-  data,
-  api,
-  onChanged,
-  onStatus,
-  onError,
-}: {
-  data: Technicians;
-  api: AdminApi;
+/** How a table's change reaches the page: the sentence it ends with, its error, and the list read again. */
+interface ListChanges {
   onChanged: () => Promise<void>;
   onStatus: (s: string) => void;
   onError: (s: string | undefined) => void;
-}) {
+}
+
+/**
+ * One change from a table: busy while it runs; then its sentence, no error, the question closed and the
+ * list read again; or, refused, the server's sentence as the error and the question left open.
+ */
+async function applyChange(
+  list: ListChanges,
+  setBusy: (busy: boolean) => void,
+  change: () => Promise<void>,
+  done: string,
+  close: () => void,
+) {
+  setBusy(true);
+  try {
+    await change();
+    list.onStatus(done);
+    list.onError(undefined);
+    close();
+    await list.onChanged();
+  } catch (e) {
+    list.onError(messageOf(e));
+  } finally {
+    setBusy(false);
+  }
+}
+
+function DeviceTable({ data, api, ...list }: { data: Technicians; api: AdminApi } & ListChanges) {
   const [confirming, setConfirming] = useState<string>();
   const [switchingOff, setSwitchingOff] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -237,35 +250,23 @@ function DeviceTable({
     return <p className="empty">No technician has activated a device yet. Invite one above.</p>;
   }
 
-  async function revoke(id: string, name: string) {
-    setBusy(true);
-    try {
-      await api.revokeDevice(id);
-      onStatus(`${name} is revoked. Its seat is free.`);
-      onError(undefined);
-      setConfirming(undefined);
-      await onChanged();
-    } catch (e) {
-      onError(messageOf(e));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const revoke = (id: string, name: string) =>
+    applyChange(
+      list,
+      setBusy,
+      () => api.revokeDevice(id),
+      `${name} is revoked. Its seat is free.`,
+      () => setConfirming(undefined),
+    );
 
-  async function switchOff(id: string, name: string) {
-    setBusy(true);
-    try {
-      await api.disableTechnician(id);
-      onStatus(`${name} is switched off. Their devices are revoked and their unused invites withdrawn.`);
-      onError(undefined);
-      setSwitchingOff(undefined);
-      await onChanged();
-    } catch (e) {
-      onError(messageOf(e));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const switchOff = (id: string, name: string) =>
+    applyChange(
+      list,
+      setBusy,
+      () => api.disableTechnician(id),
+      `${name} is switched off. Their devices are revoked and their unused invites withdrawn.`,
+      () => setSwitchingOff(undefined),
+    );
 
   /** On the technician's first row only: switching off is about the person, not one device. */
   function switchOffControl(tech: Technicians['technicians'][number]) {
@@ -387,19 +388,7 @@ function Person({ name, email, off = false }: { name: string; email: string; off
 
 const inviteState: Record<string, string> = { pending: 'Waiting for activation', accepted: 'Activated', expired: 'Expired' };
 
-function InviteTable({
-  data,
-  api,
-  onChanged,
-  onStatus,
-  onError,
-}: {
-  data: Technicians;
-  api: AdminApi;
-  onChanged: () => Promise<void>;
-  onStatus: (s: string) => void;
-  onError: (s: string | undefined) => void;
-}) {
+function InviteTable({ data, api, ...list }: { data: Technicians; api: AdminApi } & ListChanges) {
   const [confirming, setConfirming] = useState<string>();
   const [busy, setBusy] = useState(false);
 
@@ -407,20 +396,14 @@ function InviteTable({
     return <p className="empty">No invites yet. Create one above for each technician.</p>;
   }
 
-  async function withdraw(id: string, email: string) {
-    setBusy(true);
-    try {
-      await api.withdrawInvite(id);
-      onStatus(`The invite for ${email} is withdrawn. Its code no longer works.`);
-      onError(undefined);
-      setConfirming(undefined);
-      await onChanged();
-    } catch (e) {
-      onError(messageOf(e));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const withdraw = (id: string, email: string) =>
+    applyChange(
+      list,
+      setBusy,
+      () => api.withdrawInvite(id),
+      `The invite for ${email} is withdrawn. Its code no longer works.`,
+      () => setConfirming(undefined),
+    );
 
   return (
     <table className="table" aria-labelledby="invites-title">
