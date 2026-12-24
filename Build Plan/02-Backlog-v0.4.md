@@ -2625,6 +2625,15 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Blocked By:** Nothing
 - **Laptop:** No
 - **Status:** Built (2026-12-24), branch `st-161-change-seats`, not merged. `OperatorCommands.SetSeatsAsync` reads the old seats, counts the devices in use and writes the new number in one transaction that takes the tenant's row lock first, as activation does. No migration, no route and no web change. 20 new tests: 1883 in all, 1871 passing on the Mac and 12 skipped. Two of the skipped ones are the new Postgres races (an activation during a change, and a change during an activation); waiting on the hosted Backend job to run them.
+### **ST-170 · Client tests: the bulk-discard test does not time the machine**
+- **Why:** `APasswordFieldIsSuppressedPromptlyDuringALargeBulkDiscard` asked for under 100 ms of real time. On a busy hosted runner it took 329 ms once and failed a pull request that had changed nothing near it. The test holds the deleting itself, so finishing before the deleting is released already proves the rule.
+- **Acceptance criteria:**
+  - AC1 The test still fails when a suppression waits for the deleting (INV-6): the deleting is held until after the suppression has answered.
+  - AC2 It holds no figure that depends on how busy the machine is, beyond the 2 second bound that stops a hang.
+  - AC3 The client suite passes with the same number of tests.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-24), draft pull request #474, not merged. The 100 ms figure is gone; the test holds the deleting until the suppression has answered, which is the rule itself. 5815 client tests pass, three runs.
 
 ---
 
