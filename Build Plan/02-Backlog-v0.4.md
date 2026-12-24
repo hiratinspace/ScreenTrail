@@ -2601,6 +2601,23 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 
 ---
 
+### **ST-161 · Change a company's seats**
+- **Why:** How many technicians a company may enrol is set once, when the company is created. An operator can now raise or lower it with one switch, `--set-seats <tenant-id> <seats>`, held to the same 1 to 1000 range. Lowering it below the number in use switches nobody off: the command says how far over the limit the company is, and new activations are refused until the count is back under it.
+- **Acceptance criteria:**
+  - AC1 For a company with 5 seats, `--set-seats <tenant-id> 8` gives it 8, prints the old number, the new number and the seats in use, and exits 0.
+  - AC2 Seats of 0, 1001, a negative number or text write nothing, print the usage and exit 2.
+  - AC3 A company id that does not exist is said not to exist, and the command exits 1.
+  - AC4 With 5 devices in use, setting 3 seats revokes no device, says "5 in use, over the new limit by 2", and the next activation gets the existing seat-limit answer.
+  - AC5 A change and an activation at the same time never let the seats be exceeded: the change takes the tenant's row lock, and the Postgres race tests cover it.
+  - AC6 The web admin's Technicians page shows the new total on its next load, with no web change.
+  - AC7 `docs/dev/deploy.md` section 6 documents the switch.
+- **Not in this ticket:** a seat control in the web admin; seats counted per person; billing; revoking devices when seats are lowered.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-24), branch `st-161-change-seats`, not merged. `OperatorCommands.SetSeatsAsync` reads the old seats, counts the devices in use and writes the new number in one transaction that takes the tenant's row lock first, as activation does. No migration, no route and no web change. 20 new tests: 1883 in all, 1871 passing on the Mac and 12 skipped. Two of the skipped ones are the new Postgres races (an activation during a change, and a change during an activation); waiting on the hosted Backend job to run them.
+
+---
+
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
 
 The v0.4 sprint plan stopped describing the build once tickets were taken out of order (ST-079 in "Sprint 14"
