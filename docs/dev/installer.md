@@ -374,7 +374,10 @@ msiexec /i ScreenTrail.msi BACKENDURL=https://screentrail.example.com /qn /nores
 
 Put your ScreenTrail backend's address in place of `https://screentrail.example.com`. `/passive` in
 place of `/quiet` (or `/qn`) shows a progress bar and asks nothing, and takes `BACKENDURL` the same way.
-Left out, nothing is written (see below).
+Left out, nothing is written (see below). Install `ScreenTrail.msi` from a folder only administrators can
+write (not a Downloads folder), since Windows Installer keeps that folder as the package's source for a
+later repair (review finding C-01); the setup program does this for you by caching its package in
+`C:\ProgramData\Package Cache`.
 
 - **The backend address:** an installed ScreenTrail reads it only from
   `HKEY_LOCAL_MACHINE\SOFTWARE\ScreenTrail`, value `BackendUrl` (a string), which only an administrator can

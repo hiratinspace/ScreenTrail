@@ -95,7 +95,7 @@ const blob = `${site.repo}/blob/main/docs/security`;
           </li>
           <li>
             <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="9" width="12" height="8" rx="1.5"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9"/></svg>
-            <p>Capture pauses while a password field has focus, and apps on the exclusion list are not captured.</p>
+            <p>Capture pauses while a password field on the technician's own PC has focus, and apps on the exclusion list are not captured. A password field on the customer's computer, seen through the remote-support tool, is not detected this way, and one in an app that does not answer Windows in time can be missed. There, capture pauses for a few seconds after a sign-in screen is recognised from the words on it, and the masking below applies.</p>
           </li>
         </ul>
       </section>
