@@ -25,7 +25,7 @@ partly published, waiting on a company mapping, timeline open, a screenshot enla
 blur box out over it), History, Settings
 (this device, Capture, Privacy, Integrations, Updates), the service-down banner, each of the seven
 onboarding steps, the diagnostics panel answered and unanswered, the three typed confirmations, the
-shortcut sheet, the pill in all ten states, and the tray menu.
+shortcut sheet, the pill in all eleven states, and the tray menu.
 
 | Rule | Test | What fails it |
 |---|---|---|
