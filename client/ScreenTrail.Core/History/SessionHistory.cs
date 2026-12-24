@@ -22,19 +22,6 @@ public enum SessionStatus
     Partial,
 }
 
-public sealed record HistoryFilter
-{
-    public DateTimeOffset? From { get; init; }
-
-    public DateTimeOffset? To { get; init; }
-
-    /// <summary>Empty means every status, which is what the screen opens with.</summary>
-    public IReadOnlySet<SessionStatus> Statuses { get; init; } = new HashSet<SessionStatus>();
-
-    /// <summary>Remote-tool kinds as they appear in the schema; empty means all.</summary>
-    public IReadOnlySet<string> Tools { get; init; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-}
-
 /// <param name="Captured">Sessions ScreenTrail recorded, brief pass-throughs left out.</param>
 /// <param name="Total">Remote sessions the device saw, captured or not, brief pass-throughs left out.</param>
 /// <param name="Missed">The ones not captured, by reason, most first.</param>
@@ -167,25 +154,6 @@ public static class SessionHistory
         return row.PublishUnconfirmed && !string.Equals(row.Status, nameof(SessionStatus.Discarded), StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>Newest first, filtered. The store already returns them in order; this preserves it.</summary>
-    public static IReadOnlyList<SessionSummary> Filter(IEnumerable<SessionSummary> sessions, HistoryFilter? filter = null)
-    {
-        ArgumentNullException.ThrowIfNull(sessions);
-        filter ??= new HistoryFilter();
-
-        return
-        [
-            .. sessions.Where(session =>
-                (filter.From is not { } from || session.StartedAt >= from)
-
-                // Inclusive of the end day's sessions: a technician picking "to Friday" means Friday, and
-                // a range that silently excluded Friday's work would look like the history losing rows.
-                && (filter.To is not { } to || session.StartedAt <= to)
-                && (filter.Statuses.Count == 0 || filter.Statuses.Contains(StatusOf(session)))
-                && (filter.Tools.Count == 0 || filter.Tools.Contains(session.RemoteTool))),
-        ];
-    }
-
     /// <summary>
     /// The coverage banner's numbers, over whatever the filters left (ST-079 "reflects filters", spec
     /// v0.7.3 S4): the service's counts from the period's start, for the tool chosen or every tool.
@@ -238,11 +206,19 @@ public static class SessionHistory
     public static IReadOnlyList<Shared.Ipc.SessionRow> Discardable(IEnumerable<Shared.Ipc.SessionRow> selected)
     {
         ArgumentNullException.ThrowIfNull(selected);
-        return [.. selected.Where(row => Enum.TryParse<SessionStatus>(row.Status, ignoreCase: true, out var status)
-            && Enum.IsDefined(status)
-            && !int.TryParse(row.Status, NumberStyles.Integer, CultureInfo.InvariantCulture, out _)
-            && MayDiscard(status))];
+        return [.. selected.Where(row => KnownStatus(row.Status) is { } status && MayDiscard(status))];
     }
+
+    /// <summary>
+    /// A wire status as one this build knows, case ignored, or null: an unknown word, a blank and a bare
+    /// number (which the enum parser would otherwise accept) are not statuses.
+    /// </summary>
+    internal static SessionStatus? KnownStatus(string? status) =>
+        Enum.TryParse<SessionStatus>(status, ignoreCase: true, out var known)
+        && Enum.IsDefined(known)
+        && !int.TryParse(status, NumberStyles.Integer, CultureInfo.InvariantCulture, out _)
+            ? known
+            : null;
 
     /// <summary>Whether a session with this status is one a discard may still take.</summary>
     public static bool MayDiscard(SessionStatus status) => status is not (SessionStatus.Discarded or SessionStatus.Published);

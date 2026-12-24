@@ -2471,6 +2471,19 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 
 ---
 
+### **ST-150 · Client: remove unused History helpers and repeated status checks**
+- **Why:** A few History helpers nothing calls, and a status check written out in more than one place, are code to keep in step for no gain. No behavior changes.
+- **Acceptance criteria:**
+  - AC1 Removed members have no reference left in the repository.
+  - AC2 The History list, filters and rail show the same text (existing tests).
+  - AC3 The test count changes only by the tests of removed code, each named in the pull request.
+  - AC4 Hosted Windows CI green; no new warnings.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-20), draft pull request #456, not merged. The unused history filter, the rail's unused second-line helper and its duration pass-through are gone; one `SessionHistory.KnownStatus` replaces three copies of the status check; the rail's two age forms share their common part; `HistoryRow` has no unused defaults. 5807 tests became 5805 (five deleted with their dead code, three added), all passing on the Mac.
+
+---
+
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
 
 The v0.4 sprint plan stopped describing the build once tickets were taken out of order (ST-079 in "Sprint 14"
