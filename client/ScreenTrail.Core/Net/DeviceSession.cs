@@ -91,6 +91,9 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
 
     public bool Activated => _credentials.Load() is not null;
 
+    /// <summary>The host name of the backend in force, or null when none is configured.</summary>
+    public string? BackendHost => _http.BaseAddress?.Host;
+
     public string? TenantName => _credentials.Load()?.TenantName;
 
     public Guid? DeviceId => _credentials.Load()?.DeviceId;

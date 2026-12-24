@@ -104,8 +104,11 @@ namespace ScreenTrail.Shared.Ipc;
 /// It serves the pipe in the new state <c>store_unavailable</c>, with a <c>reason</c>, captures nothing, and
 /// accepts only the new command <c>retry_store</c> and "Delete everything" with its typed confirmation. A
 /// v18 UI would show the new state as unknown and could not ask to retry, so the handshake turns it away.
+///
+/// Version 20 (ST-167): the <c>device</c> event gains <c>backend_host</c>, optional, which Settings shows in
+/// About. A new member on a reply, which a v19 UI would fail on, so the version moves.
 /// </summary>
 public static class IpcContract
 {
-    public const int Version = 19;
+    public const int Version = 20;
 }

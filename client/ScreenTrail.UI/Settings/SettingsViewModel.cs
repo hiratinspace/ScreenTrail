@@ -3,6 +3,7 @@ using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ScreenTrail.Core.Settings;
+using ScreenTrail.UI.Settings.About;
 using ScreenTrail.UI.Settings.Activation;
 using ScreenTrail.UI.Settings.Appearance;
 using ScreenTrail.UI.Settings.Capture;
@@ -47,7 +48,7 @@ public sealed partial class SettingsNavItem(string key, string label) : Observab
 /// The Settings screen (Spec §5 S5 to S7, and the Settings layout, v0.6.0): a nav of its sections beside
 /// one scrolling page, and one Save bar for the whole page (owner decision). This device's activation
 /// (ST-010), Capture (ST-080), Privacy &amp; Redaction (ST-081), Integrations (ST-082),
-/// Appearance (ST-070) and Updates (ST-113).
+/// Appearance (ST-070), Updates (ST-113) and About (ST-167).
 ///
 /// The rules of the bar are <see cref="SettingsPage"/>'s; this binds them. Each section's view model says
 /// when a field changed, and the bar counts again. Save writes every changed section through its own save
@@ -64,6 +65,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         Integrations = integrations ?? throw new ArgumentNullException(nameof(integrations));
         Appearance = appearance ?? throw new ArgumentNullException(nameof(appearance));
         Updates = updates ?? throw new ArgumentNullException(nameof(updates));
+        About = new AboutViewModel(new AboutPanel(activation.Panel, updates.Panel, typeof(SettingsViewModel).Assembly.GetName().Version?.ToString(3) ?? "0.0.0"));
         // Integrations is not on the Save bar: its cards are read only (the owner manages them in the web
         // admin), and Test connection and the company mapping act at once.
         Page = new SettingsPage([capture.Section, privacy.Section, appearance.Section, updates.Section]);
@@ -75,12 +77,17 @@ public sealed partial class SettingsViewModel : ObservableObject
             new SettingsNavItem("Integrations", "Integrations"),
             new SettingsNavItem(appearance.Section.Name, "Appearance"),
             new SettingsNavItem(updates.Section.Name, "Updates"),
+            new SettingsNavItem("About", "About"),
         ];
         SelectedSection = Sections[0];
         capture.Edited += (_, _) => Show();
         privacy.Edited += (_, _) => Show();
         appearance.Edited += (_, _) => Show();
         updates.Edited += (_, _) => Show();
+
+        // About shows what those two cards last heard, so it follows each of them.
+        activation.PropertyChanged += (_, _) => About.Refresh();
+        updates.Edited += (_, _) => About.Refresh();
         Show();
     }
 
@@ -95,6 +102,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     public AppearanceViewModel Appearance { get; }
 
     public UpdatesViewModel Updates { get; }
+
+    public AboutViewModel About { get; }
 
     /// <summary>The page's one Save bar, its rules.</summary>
     public SettingsPage Page { get; }

@@ -60,5 +60,6 @@ public sealed class DeviceCommands(DeviceSession session)
         BeyondGrace = _session.BeyondGrace,
         Revoked = _session.Revoked,
         Standing = _session.Standing,
+        BackendHost = _session.BackendHost,
     };
 }
