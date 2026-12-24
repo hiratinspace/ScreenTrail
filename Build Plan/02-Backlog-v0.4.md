@@ -2406,6 +2406,19 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 
 ---
 
+### **ST-153 · Installer: the pinned .NET runtime moves to 10.0.16**
+- **Why:** The hosted build machine now ships the December .NET patch, so the Installer (Windows) check stops on every client pull request with "carries 10.0.16, not the 10.0.15 pinned". This is the monthly routine in `docs/dev/installer.md`, "The pinned .NET runtime".
+- **Acceptance criteria:**
+  - AC1 `installer/tools.json` pins both runtime packages at 10.0.16 with the SHA-256 of each, hashed from NuGet without running anything from them.
+  - AC2 The Installer (Windows) check passes and its log prints both runtime lines with those hashes.
+  - AC3 The installer checker's self-test still rejects every bad sample.
+  - AC4 Nothing else in the installer changes.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-20), draft pull request #458, not merged. `installer/tools.json` pins both runtime packages at 10.0.16 with their SHA-256 (hashed from NuGet); the checker's self-test passes (246 bad samples rejected). The hosted Installer (Windows) check passes and its log prints the same two hashes.
+
+---
+
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
 
 The v0.4 sprint plan stopped describing the build once tickets were taken out of order (ST-079 in "Sprint 14"
