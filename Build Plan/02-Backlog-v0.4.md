@@ -2631,6 +2631,20 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** No
 - **Status:** Built (2026-12-24), branch `st-161-change-seats`, not merged. `OperatorCommands.SetSeatsAsync` reads the old seats, counts the devices in use and writes the new number in one transaction that takes the tenant's row lock first, as activation does. No migration, no route and no web change. 20 new tests: 1883 in all, 1871 passing on the Mac and 12 skipped. Two of the skipped ones are the new Postgres races (an activation during a change, and a change during an activation); waiting on the hosted Backend job to run them.
 
+### **ST-171 · Pause a company and bring it back**
+- **Why:** A customer sometimes has to be paused, for non-payment or for cause, and brought back without setting every PC up again. The technician should read why nothing is being sent.
+- **Acceptance criteria:**
+  - AC1 `--suspend-tenant <id> --confirm <name>` pauses a tenant. Without its exact name nothing changes. `--resume-tenant <id>` ends the pause. Neither deletes or revokes anything, and both say when there was nothing to do.
+  - AC2 While paused, every route under /v1 answers a PC in good standing with 403 and the code `tenant_suspended`. A revoked PC or a switched-off technician still gets the refusal that gives no reason.
+  - AC3 The PC shows one fixed sentence in Settings, on activation, on a ticket search and on Publish, never the backend's text, and keeps its activation.
+  - AC4 While paused, a draft and a count wait on the PC and spend no attempt. Retention and "Delete everything" are unchanged (INV-12).
+  - AC5 Once resumed, the PC signs in with the same activation and waiting drafts go.
+  - AC6 The commands are in `docs/dev/deploy.md`.
+  - AC7 (Windows) The sentence in Settings in both themes.
+- **Blocked By:** ST-161 and ST-162 (the same files).
+- **Laptop:** AC7
+- **Status:** In progress (2026-12-24), branch `st-171-pause-a-company`.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
