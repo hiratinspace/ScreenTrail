@@ -2588,6 +2588,19 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 
 ---
 
+### **ST-160 · Site: the home page script does less work per scroll frame**
+- **Why:** While a visitor scrolls the home page, the script writes values that have not changed, every frame. Writing only what changed is less work for the browser. Nothing a visitor sees changes.
+- **Acceptance criteria:**
+  - AC1 Screenshots at ten fixed scroll positions, desktop and phone, are identical before and after.
+  - AC2 Script time per scroll frame, measured the same way before and after on a recorded scroll, is lower (both numbers in the pull request). No measured gain: the change is dropped.
+  - AC3 End-to-end tests pass with the same counts, the reduced-motion path included.
+  - AC4 By hand (owner): the animated scene looks the same.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-20), draft pull request #466, not merged. The pinned scene writes nothing on a scroll frame whose progress has not changed, and reads each day's transform once: script time per scroll frame went from a median of 200.3 to 151.3 microseconds (about 24% lower), with 32 screenshots byte-identical before and after and two new end-to-end tests. One further idea showed no measured gain and was dropped. Waiting on the owner's look at the animated scene (AC4).
+
+---
+
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
 
 The v0.4 sprint plan stopped describing the build once tickets were taken out of order (ST-079 in "Sprint 14"
