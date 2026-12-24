@@ -16,6 +16,8 @@ namespace ScreenTrail.Shared.Ipc;
 [JsonDerivedType(typeof(DiscardSessionsCommand), "discard_sessions")]
 [JsonDerivedType(typeof(SendHeldDraftCommand), "send_held_draft")]
 [JsonDerivedType(typeof(DiscardHeldDraftCommand), "discard_held_draft")]
+[JsonDerivedType(typeof(RetryDraftCommand), "retry_draft")]
+[JsonDerivedType(typeof(DraftHereCommand), "draft_here")]
 [JsonDerivedType(typeof(MarkMomentCommand), "mark_moment")]
 [JsonDerivedType(typeof(GetStateCommand), "get_state")]
 [JsonDerivedType(typeof(GetCapabilitiesCommand), "get_capabilities")]
@@ -118,6 +120,20 @@ public sealed record SendHeldDraftCommand : IpcCommand
 /// <see cref="DiscardSessionsCommand"/> and its typed word are the way.
 /// </summary>
 public sealed record DiscardHeldDraftCommand : IpcCommand
+{
+    [JsonPropertyName("session_id")]
+    public required string SessionId { get; init; }
+}
+
+/// <summary>Sends a session whose draft failed for drafting again (ST-174, contract v23). Refused for any other session.</summary>
+public sealed record RetryDraftCommand : IpcCommand
+{
+    [JsonPropertyName("session_id")]
+    public required string SessionId { get; init; }
+}
+
+/// <summary>Writes a plain note on this PC for a session whose draft failed (ST-174, contract v23). Nothing is sent.</summary>
+public sealed record DraftHereCommand : IpcCommand
 {
     [JsonPropertyName("session_id")]
     public required string SessionId { get; init; }

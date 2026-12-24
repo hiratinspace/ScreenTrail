@@ -974,6 +974,99 @@ public sealed class SessionMachine : IAsyncDisposable
         }
     }
 
+    public const string OnlyAFailedDraft = "This session's draft has not failed, so there is nothing to try again.";
+
+    public const string NothingLeftToDraft = "This session's screenshots and transcript have been removed, so there is nothing to draft from.";
+
+    public const string RetryAfterThisSession = "A session is under way or being drafted. Try again when it is done.";
+
+    /// <summary>
+    /// Drafts a session again whose draft failed (ST-174), because the technician asked: through the backend,
+    /// or, with <paramref name="here"/>, as the plain note this PC writes in local-only mode, sending nothing.
+    ///
+    /// Going to the backend, the machine rests on that session, so the pill, the tray and Review follow it as
+    /// they did the first time. So it waits for a session under way. A note written here needs no waiting.
+    /// </summary>
+    /// <returns>Null when it was taken; otherwise why not, in words for the technician.</returns>
+    public async Task<string?> DraftFailedAgainAsync(string sessionId, bool here, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        await _transitions.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (await _store.GetSessionSummaryAsync(sessionId, ct).ConfigureAwait(false) is not { State: CaptureStates.DraftFailed } row
+                || await _store.LoadSessionAsync(sessionId, ct).ConfigureAwait(false) is not { } session)
+            {
+                return OnlyAFailedDraft;
+            }
+
+            if (row.RawPurged)
+            {
+                return NothingLeftToDraft;
+            }
+
+            var current = string.Equals(_session?.Id, sessionId, StringComparison.Ordinal);
+            if (here)
+            {
+                var note = Intel.FallbackDraft.Build(session);
+                await _store.SaveReadyDraftAsync(sessionId, note, ct).ConfigureAwait(false);
+                _ = await RefreshDraftCountAsync(ct).ConfigureAwait(false);
+                if (current && State is SessionState.DraftFailed)
+                {
+                    SetState(SessionState.DraftReady, null, note.SuggestedTitle);
+                }
+                else
+                {
+                    Announce(Snapshot);
+                }
+
+                return null;
+            }
+
+            if (State is not (SessionState.Idle or SessionState.DraftReady or SessionState.DraftFailed))
+            {
+                return RetryAfterThisSession;
+            }
+
+            // Pending before it is queued: the outbox may settle it at once, and settles only a pending one.
+            _ = await _store.SetSessionStateIfAsync(sessionId, CaptureStates.DraftFailed, SessionStateNames.DraftPending, null, ct).ConfigureAwait(false);
+            DraftOutcome outcome;
+            try
+            {
+                outcome = await _drafter.DraftAgainAsync(sessionId, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                outcome = DraftOutcome.Failure($"Drafting failed: {ex.GetType().Name}.");
+            }
+
+            if (!current)
+            {
+                _session = new ActiveSession(sessionId, _time.GetTimestamp(), row.RemoteTool, activeMs: row.DurationMs ?? 0);
+            }
+
+            if (outcome.Draft is { } drafted)
+            {
+                await _store.SaveReadyDraftAsync(sessionId, drafted, ct).ConfigureAwait(false);
+            }
+            else if (!outcome.Queued)
+            {
+                _ = await _store.SetSessionStateIfAsync(sessionId, SessionStateNames.DraftPending, CaptureStates.DraftFailed, outcome.Reason, ct).ConfigureAwait(false);
+            }
+
+            _ = await RefreshDraftCountAsync(ct).ConfigureAwait(false);
+            SetState(
+                outcome.Draft is not null ? SessionState.DraftReady : outcome.Queued ? SessionState.DraftPending : SessionState.DraftFailed,
+                outcome.Draft is null && !outcome.Queued ? outcome.Reason : null,
+                outcome.Draft?.SuggestedTitle);
+            return null;
+        }
+        finally
+        {
+            _transitions.Release();
+        }
+    }
+
     /// <summary>
     /// What a session says, in the pill and in Review, when recovery finds it draft_pending with nothing
     /// left in the outbox to settle it.

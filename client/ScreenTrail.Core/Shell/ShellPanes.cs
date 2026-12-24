@@ -60,6 +60,7 @@ public sealed class ShellPanes
     private string? _review;
     private bool _reviewHadDraft;
     private bool _reviewFailed;
+    private int _reviewReads;
     private ServiceConnection? _connection;
 
     /// <summary>What All sessions was last read for: the session and whether it was being recorded or had ended.</summary>
@@ -93,6 +94,15 @@ public sealed class ShellPanes
             _reviewFailed = false;
         }
 
+        // Its draft is on its way again (ST-174), so the next one to arrive is news.
+        if (snapshot.Capture is { State: CaptureStates.DraftPending } drafting && drafting.SessionId == _review)
+        {
+            _reviewHadDraft = false;
+        }
+
+        var readAgain = snapshot.ReviewReads != _reviewReads;
+        _reviewReads = snapshot.ReviewReads;
+
         switch (snapshot.View)
         {
             case ShellView.Review when snapshot.Reviewing is null:
@@ -101,7 +111,7 @@ public sealed class ShellPanes
                 _reviewFailed = false;
                 return new PaneStep(PaneAction.NothingToReview);
 
-            case ShellView.Review when snapshot.Reviewing != _review:
+            case ShellView.Review when snapshot.Reviewing != _review || readAgain:
                 _review = snapshot.Reviewing;
                 _reviewHadDraft = Drafted(snapshot, _review);
                 _reviewFailed = false;

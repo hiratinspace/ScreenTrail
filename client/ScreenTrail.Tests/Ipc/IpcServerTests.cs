@@ -1004,7 +1004,19 @@ public sealed class IpcServerTests : IAsyncDisposable
 
         var reply = await RawHandshakeAsync(new HelloCommand { RequestId = 1, ContractVersion = 21, Token = IpcToken.Encode(_token), ClientName = "v21-ui" });
 
-        Assert.Equal(22, IpcContract.Version);
+        Assert.True(IpcContract.Version >= 22);
+        Assert.Equal(RejectReasons.ContractMismatch, Assert.IsType<Rejected>(reply).Reason);
+    }
+
+    [Fact]
+    public async Task AVersionTwentyTwoUiIsTurnedAwayByAVersionTwentyThreeService()
+    {
+        // Contract v23 (ST-174): the two commands for a failed draft, which a v22 service would refuse.
+        await StartServerAsync();
+
+        var reply = await RawHandshakeAsync(new HelloCommand { RequestId = 1, ContractVersion = 22, Token = IpcToken.Encode(_token), ClientName = "v22-ui" });
+
+        Assert.Equal(23, IpcContract.Version);
         Assert.Equal(RejectReasons.ContractMismatch, Assert.IsType<Rejected>(reply).Reason);
     }
 

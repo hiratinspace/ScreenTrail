@@ -301,6 +301,29 @@ public sealed class ShellPanesTests
         Assert.Equal("s1", steps[^1].SessionId);
     }
 
+    [Fact]
+    public void ADraftTriedAgainIsReadAtOnceAndAgainWhenItArrives()
+    {
+        // ST-174: the pane had loaded this session's failed draft, so the next draft to arrive for it was
+        // not news, and the pane went on saying it could not be drafted.
+        var state = new ShellState();
+        var panes = new ShellPanes();
+        var steps = new List<PaneAction>();
+        state.Changed += snapshot => steps.Add(panes.Next(snapshot).Action);
+
+        state.Connected(Capture(CaptureStates.DraftFailed, "s1"));
+        state.Navigate(ShellView.Review);
+        state.Observe(Capture(CaptureStates.DraftPending, "s1"));
+        state.ReadReviewAgain();
+        state.Observe(Capture(CaptureStates.DraftPending, "s1"));
+        state.Observe(Capture(CaptureStates.DraftReady, "s1"));
+        state.Observe(Capture(CaptureStates.DraftReady, "s1"));
+
+        Assert.Equal(
+            [PaneAction.LoadReview, PaneAction.None, PaneAction.None, PaneAction.LoadReview, PaneAction.None, PaneAction.LoadReview, PaneAction.None],
+            steps);
+    }
+
     private static CaptureStateSnapshot Capture(string state, string? session = null, long? elapsed = null) =>
         new() { State = state, SessionId = session, ElapsedMs = elapsed };
 
