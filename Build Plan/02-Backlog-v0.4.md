@@ -2785,6 +2785,20 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** AC8
 - **Status:** Built (2026-12-24), draft pull request #485, not merged. Merge after ST-174. AC8 needs Windows.
 
+### **ST-176 · Say it when a publish out of sight did not wholly work**
+- **Why:** Only the receipt in Review said that a time entry had failed. A technician who had moved on was told nothing.
+- **Acceptance criteria:**
+  - AC1 When a publish or a retry ends without wholly working and its receipt is not in front, a notice names what went, what failed and what is not confirmed.
+  - AC2 Pressing it opens that session in Review.
+  - AC3 Nothing is said while a session is captured. The notice waits, and comes once.
+  - AC4 Nothing is said for a publish that wholly worked, or when the receipt is on screen. A retry that works takes back a waiting notice.
+  - AC5 The notice has the ticket's number and no customer, title or provider message.
+  - AC6 The UX specification describes it.
+  - AC7 (Windows) Publish with one destination failing, switch to another program, and press the notice.
+- **Blocked By:** ST-175 (both change the shell and the UX specification).
+- **Laptop:** AC7
+- **Status:** Built (2026-12-24), draft pull request #486, not merged. Merge after ST-175. AC7 needs Windows.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)

@@ -41,6 +41,9 @@ public sealed record Notification(string Text, NotificationAction Action, string
 {
     /// <summary>The title of a notice that names no event of its own.</summary>
     public const string DefaultTitle = "ScreenTrail";
+
+    /// <summary>The session pressing it opens, when that is not the one Review already turns to (ST-176).</summary>
+    public string? SessionId { get; init; }
 }
 
 /// <summary>
