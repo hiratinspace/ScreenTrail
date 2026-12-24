@@ -107,8 +107,11 @@ namespace ScreenTrail.Shared.Ipc;
 ///
 /// Version 20 (ST-167): the <c>device</c> event gains <c>backend_host</c>, optional, which Settings shows in
 /// About. A new member on a reply, which a v19 UI would fail on, so the version moves.
+///
+/// Version 21 (ST-166): the <c>session</c> event gains <c>sent</c>, optional, what left this PC for that
+/// session, from its audit rows. A new member on a reply, so the version moves.
 /// </summary>
 public static class IpcContract
 {
-    public const int Version = 20;
+    public const int Version = 21;
 }

@@ -112,6 +112,7 @@ public sealed class MetricsSender(HttpClient http, Func<string?> token, IAuditLo
         }
         catch (Exception ex) when (ex is HttpRequestException || (ex is TaskCanceledException && !ct.IsCancellationRequested))
         {
+            await SentAudit.RecordUnansweredAsync(audit, ex, item.SessionId, bytes, request.RequestUri, _http.BaseAddress, logger).ConfigureAwait(false);
             return SendOutcome.Retry("The backend did not answer.");
         }
         catch (EgressBlockedException blocked)

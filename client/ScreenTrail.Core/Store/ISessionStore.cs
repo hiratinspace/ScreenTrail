@@ -278,6 +278,10 @@ public interface ISessionStore : IAsyncDisposable
 
     Task<IReadOnlyList<AuditEntry>> GetAuditAsync(string? sessionId = null, CancellationToken ct = default);
 
+    /// <summary>The rows with their details, for "What left this PC" (ST-166). A store that keeps none throws, which is said as unreadable.</summary>
+    Task<IReadOnlyList<Audit.AuditRecord>> GetAuditRecordsAsync(string? sessionId = null, CancellationToken ct = default) =>
+        Task.FromException<IReadOnlyList<Audit.AuditRecord>>(new NotSupportedException("This store keeps no audit records."));
+
     Task<int> GetSchemaVersionAsync(CancellationToken ct = default);
 }
 
@@ -401,6 +405,13 @@ public static class AuditTypes
 
     /// <summary>Bytes left the machine. <c>detail</c> is the destination host, <c>count</c> the bytes.</summary>
     public const string BundleSent = "bundle_sent";
+
+    /// <summary>
+    /// A draft or a metric went out and no answer came back, so whether its bytes arrived is unknown
+    /// (ST-166). <c>detail</c> is the destination host, <c>count</c> the bytes it carried. Never added to
+    /// <see cref="BundleSent"/>'s total.
+    /// </summary>
+    public const string SendUnanswered = "send_unanswered";
 
     /// <summary>A session began recording. <c>detail</c> is who began it (<see cref="Audit.SessionCause"/>).</summary>
     public const string SessionStarted = "session_started";

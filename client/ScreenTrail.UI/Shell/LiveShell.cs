@@ -651,7 +651,12 @@ public sealed class LiveShell : IAsyncDisposable
 
             // The receipt's Next to check reads History's rows and opens one the way a History row does.
             next: new NextSessions(ListSessionsAsync, _state.OpenSession),
-            openSettings: () => _state.NavigateToSettings("Integrations"));
+            openSettings: () => _state.NavigateToSettings("Integrations"),
+            sent: new SentViewModel(
+                session,
+                loaded.Sent,
+                published: loaded.PublishOutcomes is { Count: > 0 },
+                read: async c => (await frames.LoadAsync(sessionId, c).ConfigureAwait(true))?.Sent));
         if (session.SuggestedTicket is { } hinted)
         {
             _ = review.Publish.LookUpSuggestedAsync(

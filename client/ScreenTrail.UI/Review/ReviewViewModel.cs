@@ -34,6 +34,7 @@ public sealed class ReviewViewModel : IAsyncDisposable
     /// <param name="discardBlocked">Why Discard may not be asked about now (the session is still being captured), or null.</param>
     /// <param name="next">History's rows and the way to open one, for the receipt's Next to check (Spec v0.6.0 §5 S3).</param>
     /// <param name="openSettings">Opens Settings, for "See integrations".</param>
+    /// <param name="sent">What left this PC for this session (ST-166). Null says it could not be read.</param>
     public ReviewViewModel(
         Session session,
         IReviewFrames? frames,
@@ -47,7 +48,8 @@ public sealed class ReviewViewModel : IAsyncDisposable
         Func<string?>? discardBlocked = null,
         NextSessions? next = null,
         Action? openSettings = null,
-        Core.Notifications.DraftFailure? draftFailure = null)
+        Core.Notifications.DraftFailure? draftFailure = null,
+        SentViewModel? sent = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         SessionId = session.SessionId;
@@ -68,6 +70,8 @@ public sealed class ReviewViewModel : IAsyncDisposable
             next,
             openSettings,
             session.SessionId);
+        Sent = sent ?? new SentViewModel(session, sent: null);
+        Publish.Sent = Sent;
         Timeline = new TimelineViewModel(
             session,
             id =>
@@ -98,6 +102,9 @@ public sealed class ReviewViewModel : IAsyncDisposable
     public PublishViewModel Publish { get; }
 
     public TimelineViewModel Timeline { get; }
+
+    /// <summary>What left this PC for this session (ST-166), here and on the receipt.</summary>
+    public SentViewModel Sent { get; }
 
     /// <summary>
     /// Leaving Review (T-169): the last of what was typed is written rather than lost to the autosave's

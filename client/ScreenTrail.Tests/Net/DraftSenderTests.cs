@@ -542,6 +542,29 @@ public sealed class DraftSenderTests : IAsyncDisposable
         Assert.DoesNotContain(await store.GetAuditRecordsAsync("s1"), r => r.Type == AuditTypes.BundleSent);
     }
 
+    [Theory]
+    [InlineData(HttpRequestError.ConnectionError, 0)]
+    [InlineData(HttpRequestError.NameResolutionError, 0)]
+    [InlineData(HttpRequestError.ResponseEnded, 1)]
+    public async Task ARequestWithNoAnswerIsWrittenDownAsThatAndOnlyIfItWentOut(HttpRequestError error, int rows)
+    {
+        // ST-166: "What left this PC" must be able to say that something may have.
+        var store = await SessionAsync();
+
+        _ = await Sender(store, new ThrowingHandler(new HttpRequestException(error))).SendAsync(Item(), TestContext.Current.CancellationToken);
+
+        var records = await store.GetAuditRecordsAsync("s1");
+        Assert.DoesNotContain(records, r => r.Type == AuditTypes.BundleSent);
+        var unanswered = records.Where(r => r.Type == AuditTypes.SendUnanswered).ToList();
+        Assert.Equal(rows, unanswered.Count);
+        Assert.All(unanswered, r => Assert.True(r is { Count: > 0, Detail: "api.screentrail.example" }));
+    }
+
+    private sealed class ThrowingHandler(Exception error) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => throw error;
+    }
+
     [Fact]
     public async Task ABackendNobodyCouldReachIsTriedAgain()
     {

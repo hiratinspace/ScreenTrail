@@ -494,6 +494,7 @@ public sealed partial class PublishViewModel : ObservableObject
         }
 
         Refresh();
+        await RefreshSentAsync().ConfigureAwait(true);
     }
 
     [RelayCommand(CanExecute = nameof(CanSend))]
@@ -524,7 +525,14 @@ public sealed partial class PublishViewModel : ObservableObject
         {
             Refresh();
         }
+
+        await RefreshSentAsync().ConfigureAwait(true);
     }
+
+    /// <summary>What left this PC (ST-166), read again once a send is over. Set by the pane that holds both.</summary>
+    public SentViewModel? Sent { get; set; }
+
+    private Task RefreshSentAsync() => Sent?.RefreshAsync() ?? Task.CompletedTask;
 
     /// <summary>
     /// The prompt's answer (ST-097 AC2): the chosen company is remembered by the backend and the article
