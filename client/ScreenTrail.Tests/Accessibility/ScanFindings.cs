@@ -28,7 +28,15 @@ internal static partial class ScanFindings
     /// <param name="properties">The element's properties as the scanner read them, by UI Automation name.</param>
     public static bool IsNoClickablePointReadAsTheCorner(string rule, IReadOnlyDictionary<string, string>? properties)
     {
-        return false;
+        if (rule != ClickablePointOnScreenWpf || properties is null)
+        {
+            return false;
+        }
+
+        return properties.TryGetValue("IsOffscreen", out var offscreen) && offscreen == "True"
+            && properties.TryGetValue("ClickablePoint", out var point) && point == "{X=0,Y=0}"
+            && properties.TryGetValue("BoundingRectangle", out var rectangle) && Rectangle().Match(rectangle) is { Success: true } edges
+            && !(Edge(edges, "l") <= 0 && Edge(edges, "r") > 0 && Edge(edges, "t") <= 0 && Edge(edges, "b") > 0);
     }
 
     private static int Edge(Match edges, string name) => int.Parse(edges.Groups[name].Value, CultureInfo.InvariantCulture);
