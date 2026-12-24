@@ -2599,6 +2599,19 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** No
 - **Status:** Built (2026-12-20), draft pull request #466, not merged. The pinned scene writes nothing on a scroll frame whose progress has not changed, and reads each day's transform once: script time per scroll frame went from a median of 200.3 to 151.3 microseconds (about 24% lower), with 32 screenshots byte-identical before and after and two new end-to-end tests. One further idea showed no measured gain and was dropped. Waiting on the owner's look at the animated scene (AC4).
 
+### **ST-165 · The pilot runbook**
+- **Why:** A pilot MSP's admin and technicians need one page that takes them from the installer to the day they stop, and the people answering their questions need the same page.
+- **Acceptance criteria:**
+  - AC1 `docs/pilot/runbook.md` covers install, connecting a technician, the first session, getting help, uninstall and leaving, and is linked from `docs/README.md`.
+  - AC2 Every command is the one in `docs/dev/installer.md` or `docs/dev/deploy.md`, and the section names its source.
+  - AC3 It says that nothing publishes without a click, that recording always shows, and how to delete everything.
+  - AC4 It claims nothing the product does not do.
+  - AC5 What waits for the owner is a marked line at the top: the backend address, the download address, the support address, the response time and the update notice.
+  - AC6 A person who did not build it follows it alone on a clean Windows PC, installs, connects and records one session without asking. Every place they stopped is fixed.
+- **Blocked By:** ST-162 and ST-163 (part 4 describes them). AC6 needs a signed installer and a real backend address.
+- **Laptop:** AC6
+- **Status:** In progress (2026-12-24), branch `st-165-pilot-runbook`.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
