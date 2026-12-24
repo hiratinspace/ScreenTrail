@@ -29,7 +29,8 @@ internal static class TestMachine
 
     /// <param name="maker">The firmware's system manufacturer, or null when Windows has none.</param>
     /// <param name="product">The firmware's system product name, or null when Windows has none.</param>
-    public static bool IsVirtual(string? maker, string? product) => false;
+    public static bool IsVirtual(string? maker, string? product) =>
+        HypervisorMakers.Any(name => Has(maker, name)) || HypervisorProducts.Any(name => Has(product, name));
 
     private static bool Has(string? value, string name) =>
         value is not null && value.Contains(name, StringComparison.OrdinalIgnoreCase);
