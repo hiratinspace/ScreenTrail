@@ -39,6 +39,7 @@ Backend (environment variables, or `dotnet user-secrets` in Development):
 | `RateLimit__Window` | `00:01:00` | That window (1 second to 1 hour). The call past the limit gets 429 with `Retry-After` and no body. |
 | `ActivationWatch__WarnAt` | `50` | Device activations refused for their invite code (unknown, malformed, used or expired), from all addresses together, at which one warning is logged per window (1 to 1000000). Nobody is refused or slowed for it. |
 | `ActivationWatch__Window` | `00:10:00` | That window, in whole seconds (1 minute to 24 hours). The warning carries the count and the window in seconds, never a code, an address or a tenant. |
+| `Clients__MinimumVersion` | empty | The oldest Windows client served, as three numbers (`0.1.1700`). Empty serves every version. [deploy.md, "Retire an old client version"](deploy.md#retire-an-old-client-version). |
 | `ForwardedHeaders__KnownProxies__0`, `__1`, ... | empty | The reverse proxies in front of the API, as IP addresses. Only a connection from one of them has its `X-Forwarded-For` and `X-Forwarded-Proto` read. Empty: no forwarded header is read from anybody. |
 | `ForwardedHeaders__KnownNetworks__0`, ... | empty | The same, as networks in CIDR form (`10.0.0.0/24`). |
 | `ForwardedHeaders__ForwardLimit` | `1` | How many listed proxies in a row, counted back from the API (1 to 5). |

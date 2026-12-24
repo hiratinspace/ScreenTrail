@@ -15,7 +15,7 @@ public sealed class BackendHttpTests
     [Fact]
     public void TheBackendClientHoldsNoAnswerLargerThanEightMiB()
     {
-        using var http = BackendHttp.Create(new Answering(() => new EndlessSpaces(0)), new Uri("https://backend.invalid/"));
+        using var http = BackendHttp.Create(new Answering(() => new EndlessSpaces(0)), new Uri("https://backend.invalid/"), "0.1.1700");
 
         Assert.InRange(http.MaxResponseContentBufferSize, 1, 8L * 1024 * 1024);
         Assert.Equal(new Uri("https://backend.invalid/"), http.BaseAddress);
@@ -25,7 +25,7 @@ public sealed class BackendHttpTests
     public async Task ThePolicyFetchStopsReadingAnAnswerFarLargerThanAnyPolicy()
     {
         var body = new EndlessSpaces(Sent);
-        using var http = BackendHttp.Create(new Answering(() => body), new Uri("https://backend.invalid/"));
+        using var http = BackendHttp.Create(new Answering(() => body), new Uri("https://backend.invalid/"), "0.1.1700");
         var sync = new PolicySync(http, () => "token", new NoCache());
 
         var fetched = await sync.FetchAsync(TestContext.Current.CancellationToken);
@@ -40,7 +40,7 @@ public sealed class BackendHttpTests
         // The egress guard is the handler: the cap must not put anything between it and a request.
         var ct = TestContext.Current.CancellationToken;
         var handler = new Answering(() => new EndlessSpaces(2));
-        using var http = BackendHttp.Create(handler, new Uri("https://backend.invalid/"));
+        using var http = BackendHttp.Create(handler, new Uri("https://backend.invalid/"), "0.1.1700");
 
         _ = await http.GetStringAsync(new Uri("v1/a", UriKind.Relative), ct);
         _ = await http.GetStringAsync(new Uri("v1/b", UriKind.Relative), ct);
@@ -53,7 +53,7 @@ public sealed class BackendHttpTests
     {
         var host = File.ReadAllText(Path.Combine(Repository(), "client", "ScreenTrail.Service", "Host", "CaptureHost.cs"));
 
-        Assert.Contains("BackendHttp.Create(egress, backend)", host, StringComparison.Ordinal);
+        Assert.Contains("BackendHttp.Create(egress, backend, version)", host, StringComparison.Ordinal);
         Assert.DoesNotContain("new HttpClient(egress) { BaseAddress", host, StringComparison.Ordinal);
     }
 

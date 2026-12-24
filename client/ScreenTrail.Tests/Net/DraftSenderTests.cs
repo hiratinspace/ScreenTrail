@@ -314,6 +314,27 @@ public sealed class DraftSenderTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task AVersionTheBackendNoLongerServesKeepsTheDraftWaiting()
+    {
+        // ST-162. Held like a missing provider, and never counted as an attempt: a PC that waits a week for
+        // its update still has its drafts. The updated client is a new process, so the hold ends with it.
+        var store = await SessionAsync();
+        var handler = new RecordingHandler(ClientTooOldTests.TooOld());
+        var sender = Sender(store, handler);
+
+        var first = await sender.SendAsync(Item(), TestContext.Current.CancellationToken);
+        var held = await sender.SendAsync(Item(), TestContext.Current.CancellationToken);
+
+        Assert.All([first, held], outcome =>
+        {
+            Assert.Equal(OutboxState.Pending, outcome.State);
+            Assert.True(outcome.NothingSent);
+            Assert.Equal(ClientTooOld.Sentence, outcome.Message);
+        });
+        Assert.Equal(1, handler.Requests);
+    }
+
+    [Fact]
     public async Task ARefusalThatNamesAMonthIsHeldForADayAtMost()
     {
         // One header naming a month is a far end having a bad day: the hold is bounded like any
