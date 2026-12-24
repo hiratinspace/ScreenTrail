@@ -992,7 +992,19 @@ public sealed class IpcServerTests : IAsyncDisposable
 
         var reply = await RawHandshakeAsync(new HelloCommand { RequestId = 1, ContractVersion = 19, Token = IpcToken.Encode(_token), ClientName = "v19-ui" });
 
-        Assert.Equal(20, IpcContract.Version);
+        Assert.True(IpcContract.Version >= 20);
+        Assert.Equal(RejectReasons.ContractMismatch, Assert.IsType<Rejected>(reply).Reason);
+    }
+
+    [Fact]
+    public async Task AVersionTwentyUiIsTurnedAwayByAVersionTwentyOneService()
+    {
+        // Contract v21 (ST-166): the session event gains sent, which a v20 UI would fail to read.
+        await StartServerAsync();
+
+        var reply = await RawHandshakeAsync(new HelloCommand { RequestId = 1, ContractVersion = 20, Token = IpcToken.Encode(_token), ClientName = "v20-ui" });
+
+        Assert.Equal(21, IpcContract.Version);
         Assert.Equal(RejectReasons.ContractMismatch, Assert.IsType<Rejected>(reply).Reason);
     }
 

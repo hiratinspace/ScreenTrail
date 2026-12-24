@@ -278,8 +278,24 @@ public sealed partial class ReviewCommands(ISessionStore store, IFrameMasker mas
             DraftPending = pending.Contains(get.SessionId, StringComparer.Ordinal),
             DraftFailure = session.Draft is null ? await _store.DraftFailureReasonAsync(get.SessionId, ct).ConfigureAwait(false) : null,
             PublishOutcomes = await PublishOutcomesAsync(get.SessionId, ct).ConfigureAwait(false),
+            Sent = await SentAsync(get.SessionId, ct).ConfigureAwait(false),
         };
         return (reply, IpcFraming.MeasureBytes<IpcEvent>(reply));
+    }
+
+    /// <summary>What left this PC for this session (ST-166), or null when the audit log cannot be read: the session opens all the same.</summary>
+    private async Task<SentReported?> SentAsync(string sessionId, CancellationToken ct)
+    {
+        try
+        {
+            return SentLine.From(await _store.GetAuditRecordsAsync(sessionId, ct).ConfigureAwait(false), sessionId);
+        }
+#pragma warning disable CA1031 // Whatever stopped the read, the pane says the record could not be read.
+        catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
+        {
+            return null;
+        }
     }
 
     /// <summary>

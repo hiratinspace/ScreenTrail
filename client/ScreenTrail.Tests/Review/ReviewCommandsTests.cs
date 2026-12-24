@@ -98,6 +98,21 @@ public sealed class ReviewCommandsTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task TheSessionSaysWhatLeftThisPc()
+    {
+        // ST-166: from this session's own audit rows, and null rather than nothing once they cannot be read.
+        var commands = await CommandsAsync();
+        await SeedAsync(redacted: ["f1"], pending: []);
+        await _store!.RecordAsync(AuditTypes.BundleSent, "s1", 4096, "api.example.com");
+        await _store.RecordAsync(AuditTypes.BundleSent, "another", 99, "api.example.com");
+
+        var loaded = Assert.IsType<SessionLoaded>(await commands.ReplyToAsync(new GetSessionCommand { RequestId = 1, SessionId = "s1" }));
+
+        Assert.Equal(new Dictionary<string, long> { ["api.example.com"] = 4096 }, loaded.Sent!.Hosts);
+        Assert.Equal(0, loaded.Sent.Unanswered);
+    }
+
+    [Fact]
     public async Task ASessionThatDoesNotExistIsRefusedNotInvented()
     {
         var commands = await CommandsAsync();

@@ -163,6 +163,7 @@ public sealed class DraftSender(
             // the model. The backend settles a timed-out call at its estimate, so a duplicate is bounded
             // by the same daily cap as everything else, and a missing note costs the technician the
             // session, which is the larger of the two.
+            await SentAudit.RecordUnansweredAsync(_audit, ex, item.SessionId, body.Length, request.RequestUri, http.BaseAddress, logger).ConfigureAwait(false);
             return SendOutcome.Retry("The backend did not answer.");
         }
         catch (EgressBlockedException blocked)
@@ -185,8 +186,8 @@ public sealed class DraftSender(
                 // An answer came back, so the bytes left, whatever the answer was: a refused bundle
                 // crossed the network as surely as an accepted one. This is the row the audit export's
                 // "bytes sent, to which host" section is made of (2026-10-12 review, S-15). The host and
-                // the count, never the body (INV-10). A request that threw above is not recorded: whether
-                // its bytes left is unknown, and the audit log does not guess.
+                // the count, never the body (INV-10). A request that threw above has a row of its own:
+                // whether its bytes left is unknown, and the audit log does not guess.
                 // The same row, written the same way, as the publish call and the metric (SentAudit): never
                 // costing the draft, not cancellable once the bytes have left, a failure logged by type.
                 await SentAudit.RecordAsync(_audit, item.SessionId, body.Length, response.RequestMessage?.RequestUri ?? request.RequestUri, http.BaseAddress, logger).ConfigureAwait(false);

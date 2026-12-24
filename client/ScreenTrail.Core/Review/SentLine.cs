@@ -1,0 +1,105 @@
+using System.Globalization;
+using ScreenTrail.Core.Audit;
+using ScreenTrail.Core.Store;
+using ScreenTrail.Shared.Ipc;
+using ScreenTrail.Shared.Schema;
+
+namespace ScreenTrail.Core.Review;
+
+/// <param name="Line">One sentence: how much went and where, or that nothing did.</param>
+/// <param name="Details">What the line opens to. Empty when there is nothing to add.</param>
+public sealed record SentSummary(string Line, IReadOnlyList<string> Details);
+
+/// <summary>
+/// "What left this PC" for one session (ST-166), in Review and on the receipt. Every figure is an audit
+/// row's or the session's own count: bytes, hosts and numbers, never a path, a title or a word of the note
+/// (INV-10). It claims no more than the rows support, and says so when they cannot be read.
+/// </summary>
+public static class SentLine
+{
+    public const string Unreadable = "ScreenTrail could not read its record of what left this PC";
+    public const string Nothing = "Nothing left this PC";
+
+    /// <summary>Not local-only: a suggested ticket number may have been looked up, so the sentence names what did not go.</summary>
+    public const string NothingOfTheSession = "No screenshots, transcript or note left this PC";
+
+    /// <summary>The session has a note or a publish but no row says anything went, so the absence proves nothing.</summary>
+    public const string NoRecord = "There is no record of this session leaving this PC";
+
+    /// <summary>The service's half: one session's rows, added up.</summary>
+    public static SentReported From(IReadOnlyList<AuditRecord> rows, string sessionId)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        var summary = AuditExport.Summarise(rows, sessionId);
+        return new SentReported
+        {
+            Hosts = summary.BytesSent,
+            Unanswered = rows.Count(r => r.SessionId == sessionId && r.Type == AuditTypes.SendUnanswered),
+            ItemsMasked = summary.RedactionsByKind.Values.Sum(),
+            ScreenshotsPurged = summary.FramesPurgedUnredacted,
+        };
+    }
+
+    /// <param name="sent">Null when the audit log could not be read.</param>
+    /// <param name="published">An earlier or a new publish reached a destination, or may have.</param>
+    public static SentSummary Describe(SentReported? sent, Session session, bool published)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        if (sent is null)
+        {
+            return new SentSummary(Unreadable, []);
+        }
+
+        var details = new List<string>();
+        foreach (var (host, bytes) in sent.Hosts.OrderBy(h => h.Key, StringComparer.Ordinal))
+        {
+            details.Add($"{Size(bytes)} to {host}");
+        }
+
+        if (sent.Unanswered > 0)
+        {
+            details.Add($"{Count(sent.Unanswered, "request")} got no answer, so what {(sent.Unanswered == 1 ? "it" : "they")} carried may have left this PC");
+        }
+
+        if (sent.ItemsMasked > 0)
+        {
+            details.Add($"{Count(sent.ItemsMasked, "item")} masked before anything could be sent");
+        }
+
+        if (session.Frames.Count(f => f.ExcludedByUser) is > 0 and var left)
+        {
+            details.Add($"{Count(left, "screenshot")} left out by you");
+        }
+
+        if (sent.ScreenshotsPurged > 0)
+        {
+            details.Add($"{Count(sent.ScreenshotsPurged, "screenshot")} not kept because masking could not finish");
+        }
+
+        return new SentSummary(Headline(sent, session, published), details);
+    }
+
+    private static string Headline(SentReported sent, Session session, bool published)
+    {
+        var total = Size(sent.Hosts.Values.Sum());
+        return sent.Hosts.Count switch
+        {
+            1 => $"Sent from this PC: {total} to {sent.Hosts.Keys.First()}",
+            > 1 => $"Sent from this PC: {total} to {sent.Hosts.Count} addresses",
+            _ when sent.Unanswered > 0 => "Something may have left this PC: the backend did not answer",
+            _ when published || (session.Draft is not null && !session.LocalOnly) => NoRecord,
+            _ when session.LocalOnly => Nothing,
+            _ => NothingOfTheSession,
+        };
+    }
+
+    private static string Count(long count, string one) =>
+        string.Create(CultureInfo.InvariantCulture, $"{count} {one}{(count == 1 ? string.Empty : "s")}");
+
+    private static string Size(long bytes) => bytes switch
+    {
+        < 1024 => Count(bytes, "byte"),
+        < 1024 * 1024 => string.Create(CultureInfo.InvariantCulture, $"{Math.Round(bytes / 1024.0)} KB"),
+        _ => string.Create(CultureInfo.InvariantCulture, $"{bytes / (1024.0 * 1024):0.0} MB"),
+    };
+}

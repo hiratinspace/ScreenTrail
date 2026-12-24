@@ -322,6 +322,29 @@ public sealed record SessionLoaded : IpcEvent
 
     [JsonPropertyName("publish_outcomes")]
     public IReadOnlyDictionary<string, string>? PublishOutcomes { get; init; }
+
+    /// <summary>What left this PC for the session (ST-166, contract v21). Null when the audit log could not be read.</summary>
+    [JsonPropertyName("sent")]
+    public SentReported? Sent { get; init; }
+}
+
+/// <summary>One session's audit rows added up: hosts and numbers only (INV-10).</summary>
+public sealed record SentReported
+{
+    /// <summary>Bytes sent, by destination host. Empty when nothing was recorded as sent.</summary>
+    [JsonPropertyName("hosts")]
+    public required IReadOnlyDictionary<string, long> Hosts { get; init; }
+
+    /// <summary>Requests that went out and got no answer, so whether they arrived is unknown.</summary>
+    [JsonPropertyName("unanswered")]
+    public required int Unanswered { get; init; }
+
+    [JsonPropertyName("items_masked")]
+    public required long ItemsMasked { get; init; }
+
+    /// <summary>Screenshots deleted because they could not be masked.</summary>
+    [JsonPropertyName("screenshots_purged")]
+    public required long ScreenshotsPurged { get; init; }
 }
 
 /// <summary>Asks for one redacted frame's image. Answered by a <see cref="FrameLoaded"/>.</summary>
