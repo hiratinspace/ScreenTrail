@@ -22,6 +22,7 @@
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <TextBlock Grid.Row="0"
@@ -161,8 +162,27 @@
             </ScrollViewer>
         </Border>
 
-        <!-- Said once Copy has run, where the technician is looking, and read out. -->
-        <TextBlock Grid.Row="3"
+        <!-- ST-163: what a support file holds, said before one is saved. In the panel rather than a dialog,
+             so nothing modal opens until the technician chooses a folder. -->
+        <Border Grid.Row="3"
+                Margin="0,12,0,0"
+                Style="{StaticResource Card}"
+                Visibility="{Binding SupportVisibility}">
+            <StackPanel>
+                <TextBlock Style="{StaticResource Text.Label}" Text="A support file holds:" />
+                <TextBlock Margin="0,4,0,0" Style="{StaticResource Text.Body}" Text="{Binding SupportHolds}" TextWrapping="Wrap" />
+                <TextBlock Margin="0,8,0,0" Style="{StaticResource Text.Caption}" Text="{Binding SupportLeavesOut}" />
+                <Button Margin="0,12,0,0"
+                        HorizontalAlignment="Left"
+                        Style="{StaticResource Button.Secondary}"
+                        Content="Choose _where to save"
+                        Command="{Binding SaveSupportCommand}"
+                        AutomationProperties.Name="Choose where to save the support file" />
+            </StackPanel>
+        </Border>
+
+        <!-- Said once Copy or a save has run, where the technician is looking, and read out. -->
+        <TextBlock Grid.Row="4"
                    Margin="0,12,0,0"
                    Style="{StaticResource Text.Muted}"
                    Text="{Binding Copied}"
@@ -170,19 +190,26 @@
 
         <!-- The clipboard text is built from the diagnostics record alone. Close is the panel's one filled
              button, as on the shortcut sheet, and Esc presses it. -->
-        <Grid Grid.Row="4" Margin="0,16,0,0">
+        <Grid Grid.Row="5" Margin="0,16,0,0">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <Button Grid.Column="0"
-                    Style="{StaticResource Button.Secondary}"
-                    Content="Copy _diagnostics"
-                    Command="{Binding CopyCommand}"
-                    AutomationProperties.Name="Copy diagnostics to the clipboard" />
+            <!-- Wraps to two lines at a large text setting rather than running under Close. -->
+            <WrapPanel Grid.Column="0">
+                <Button Margin="0,0,8,0"
+                        Style="{StaticResource Button.Secondary}"
+                        Content="Copy _diagnostics"
+                        Command="{Binding CopyCommand}"
+                        AutomationProperties.Name="Copy diagnostics to the clipboard" />
+                <Button Style="{StaticResource Button.Secondary}"
+                        Content="_Save a support file"
+                        Command="{Binding ShowSupportCommand}"
+                        AutomationProperties.Name="Save a support file" />
+            </WrapPanel>
             <Button x:Name="CloseButton"
-                    Grid.Column="2"
+                    Grid.Column="1"
+                    VerticalAlignment="Bottom"
                     Style="{StaticResource Button.Secondary}"
                     Content="_Close"
                     IsCancel="True"

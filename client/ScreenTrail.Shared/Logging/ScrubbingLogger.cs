@@ -12,19 +12,23 @@ namespace ScreenTrail.Shared.Logging;
 /// whole line and any exception then pass through the path and address scrubber. Exceptions are written
 /// with their type, their scrubbed message and their scrubbed trace, one indented line each.
 /// </summary>
-public sealed class ScrubbingLoggerProvider(TextWriter sink, LogLevel minimum, TimeProvider? time = null) : ILoggerProvider
+/// <param name="exceptionMessages">
+/// False writes an exception's type and frames without its message, as <see cref="CrashReport"/> does: for a
+/// log that is kept, since a message is a library's own words.
+/// </param>
+public sealed class ScrubbingLoggerProvider(TextWriter sink, LogLevel minimum, TimeProvider? time = null, bool exceptionMessages = true) : ILoggerProvider
 {
     private readonly TextWriter _sink = sink ?? throw new ArgumentNullException(nameof(sink));
     private readonly TimeProvider _time = time ?? TimeProvider.System;
 
-    public ILogger CreateLogger(string categoryName) => new ScrubbingLogger(categoryName, _sink, minimum, _time);
+    public ILogger CreateLogger(string categoryName) => new ScrubbingLogger(categoryName, _sink, minimum, _time, exceptionMessages);
 
     public void Dispose()
     {
         // The sink is the caller's (stderr, a file they own); closing it here would close it under them.
     }
 
-    private sealed class ScrubbingLogger(string category, TextWriter sink, LogLevel minimum, TimeProvider time) : ILogger
+    private sealed class ScrubbingLogger(string category, TextWriter sink, LogLevel minimum, TimeProvider time, bool exceptionMessages) : ILogger
     {
         public IDisposable? BeginScope<TState>(TState state)
             where TState : notnull => null;
@@ -57,7 +61,9 @@ public sealed class ScrubbingLoggerProvider(TextWriter sink, LogLevel minimum, T
                 sink.WriteLine(line);
                 for (var current = exception; current is not null; current = current.InnerException)
                 {
-                    sink.WriteLine(string.Create(CultureInfo.InvariantCulture, $"    {current.GetType().FullName}: {LogScrubber.Scrub(current.Message)}"));
+                    sink.WriteLine(exceptionMessages
+                        ? string.Create(CultureInfo.InvariantCulture, $"    {current.GetType().FullName}: {LogScrubber.Scrub(current.Message)}")
+                        : $"    {current.GetType().FullName}");
                     if (current.StackTrace is { } trace)
                     {
                         foreach (var frame in trace.Split('\n'))

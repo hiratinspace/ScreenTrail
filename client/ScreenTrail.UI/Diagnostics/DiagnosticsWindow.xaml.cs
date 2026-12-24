@@ -124,7 +124,26 @@ public partial class DiagnosticsWindow : Window
     {
         InitializeComponent();
         Theme.FitToWorkArea.Apply(this);
-        DataContext = new DiagnosticsViewModel(panel);
+        DataContext = new DiagnosticsViewModel(panel, chooseFile: ChooseSupportFile);
+    }
+
+    /// <summary>Where the technician wants the support file. Over this window alone, so nothing covers a recording.</summary>
+    private string? ChooseSupportFile(string suggested)
+    {
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            FileName = suggested,
+            Filter = "ZIP (*.zip)|*.zip",
+            Title = "Save a support file",
+        };
+        return dialog.ShowDialog(this) == true ? dialog.FileName : null;
+    }
+
+    /// <summary>The panel with the support file's list open: the CI render and the accessibility scan.</summary>
+    internal DiagnosticsWindow WithSupportOpen()
+    {
+        ((DiagnosticsViewModel)DataContext).ShowSupportCommand.Execute(null);
+        return this;
     }
 
     /// <summary>Close, which Esc presses too (IsCancel), as on the shortcut sheet and in the dialog.</summary>

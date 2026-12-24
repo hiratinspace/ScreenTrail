@@ -27,7 +27,7 @@ internal static class Screens
         "review", "review-no-psa", "review-published", "review-partial", "review-needs-mapping", "review-timeline", "review-enlarged",
         "review-blur-box", "review-note-inferred", "review-note-masked", "review-strip", "review-step-enlarged", "rail-not-confirmed", "history", "settings", "settings-pending", "service-down",
         "onboarding-welcome", "onboarding-activate", "onboarding-permissions", "onboarding-tools", "onboarding-connect", "onboarding-tryit", "onboarding-done",
-        "diagnostics", "diagnostics-unanswered",
+        "diagnostics", "diagnostics-support", "diagnostics-unanswered",
         "confirm-discard", "confirm-bulk-discard", "confirm-erase", "confirm-mark-published", "confirm-quit", "confirm-not-discarded", "shortcut-sheet",
     ];
 
@@ -101,6 +101,9 @@ internal static class Screens
                 break;
             case "diagnostics":
                 window = await ShowAsync(new UI.Diagnostics.DiagnosticsWindow());
+                break;
+            case "diagnostics-support":
+                window = await ShowAsync(new UI.Diagnostics.DiagnosticsWindow().WithSupportOpen());
                 break;
             case "diagnostics-unanswered":
                 window = await ShowAsync(new UI.Diagnostics.DiagnosticsWindow(DiagnosticsPanel.Unanswered));

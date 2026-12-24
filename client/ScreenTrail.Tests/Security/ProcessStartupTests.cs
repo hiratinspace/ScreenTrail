@@ -22,8 +22,10 @@ public sealed class ProcessStartupTests
         var program = File.ReadAllText(Source("ScreenTrail.Service", "Program.cs"));
 
         Assert.Contains("Logging.ClearProviders()", program, StringComparison.Ordinal);
-        Assert.Single(Regex.Matches(program, @"\.AddProvider\("));
-        Assert.Contains(".AddProvider(new ScrubbingLoggerProvider(", program, StringComparison.Ordinal);
+        // Two: standard error, and the log a support file reads, which also leaves out exceptions' messages (ST-163).
+        Assert.Equal(2, Regex.Count(program, @"\.AddProvider\("));
+        Assert.Equal(2, Regex.Count(program, @"\.AddProvider\(new ScrubbingLoggerProvider\("));
+        Assert.Matches(@"new ScrubbingLoggerProvider\(localLog, .*exceptionMessages: false\)", program);
         foreach (var sink in (string[])["AddConsole", "AddSimpleConsole", "AddJsonConsole", "AddDebug", "AddEventLog", "AddEventSourceLogger"])
         {
             Assert.DoesNotContain(sink, program, StringComparison.Ordinal);
