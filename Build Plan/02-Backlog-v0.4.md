@@ -2659,6 +2659,21 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** AC7
 - **Status:** Built (2026-12-24), draft pull request #484, not merged. Merge after ST-173. AC7 needs Windows.
 
+### **ST-175 · Say it when notes wait because the PC is not activated**
+- **Why:** Activation can be skipped at setup. The PC then records as usual, every note waits, and nothing says why.
+- **Acceptance criteria:**
+  - AC1 The window's banner says notes are not drafted and why, with Activate, which opens Settings at Activation. A stopped capture service is said first.
+  - AC2 Between sessions the tray says it and offers Activate this PC. While a session is captured neither the tray nor the pill mentions it (INV-4).
+  - AC3 The pill, the tray and Review do not say the note is being drafted while it cannot be. Review says why, with no ring.
+  - AC4 A PC whose access was revoked is told to ask the admin.
+  - AC5 Activating clears it at once, and Review is read again.
+  - AC6 Nothing is said under local-only or with no backend: notes are written on the PC there.
+  - AC7 The pipe contract (v24) and the UX specification describe it.
+  - AC8 (Windows) Skip activation, record a session, then activate from the banner and from the tray. The note arrives. By keyboard and with Narrator.
+- **Blocked By:** ST-174 (both change the pipe contract and the same Review pane).
+- **Laptop:** AC8
+- **Status:** In progress (2026-12-24), branch `st-175-say-when-not-activated`.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
