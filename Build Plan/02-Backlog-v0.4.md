@@ -2634,6 +2634,17 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Blocked By:** Nothing
 - **Laptop:** No
 - **Status:** Built (2026-12-24), draft pull request #474, not merged. The 100 ms figure is gone; the test holds the deleting until the suppression has answered, which is the rule itself. 5815 client tests pass, three runs.
+### **ST-164 · The release checklist**
+- **Why:** The steps that give a customer a new installer are spread over several pages. One list, followed each time, makes a release the same careful steps every time.
+- **Acceptance criteria:**
+  - AC1 `docs/dev/release.md` names who does each step and what shows it was done, and is linked from `docs/README.md` and `docs/dev/installer.md`.
+  - AC2 It links to the installer and deployment pages instead of repeating them.
+  - AC3 It states the version scheme as CI has it, that a signing run is never re-run, and that the update trust file stays empty for the first pilot build.
+  - AC4 It says how to take a release back.
+  - AC5 (owner, once signing is on) The list is followed once end to end and corrected.
+- **Blocked By:** AC5 needs the signing identity and a download address
+- **Laptop:** No
+- **Status:** Written (2026-12-24), draft pull request #475, not merged. Read against the workflows, not yet followed: AC5 waits for the signing identity and a download address.
 
 ---
 

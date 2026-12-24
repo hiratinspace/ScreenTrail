@@ -222,6 +222,8 @@ ever committed.
 When signing first works, record it: run the signed package on a fresh Windows 11 with Defender on, and
 write down what SmartScreen says (ticket AC1). Artifact Signing builds reputation over the first downloads.
 
+To give a customer a signed build, follow [release.md](release.md).
+
 ## Updates (ST-113)
 
 Why it works this way is ADR-0008. In short: the capture service checks a signed manifest on a static
