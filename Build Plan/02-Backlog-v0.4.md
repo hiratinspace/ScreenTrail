@@ -2599,6 +2599,16 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** No
 - **Status:** Built (2026-12-20), draft pull request #466, not merged. The pinned scene writes nothing on a scroll frame whose progress has not changed, and reads each day's transform once: script time per scroll frame went from a median of 200.3 to 151.3 microseconds (about 24% lower), with 32 screenshots byte-identical before and after and two new end-to-end tests. One further idea showed no measured gain and was dropped. Waiting on the owner's look at the animated scene (AC4).
 
+### **ST-170 · Client tests: the bulk-discard test does not time the machine**
+- **Why:** `APasswordFieldIsSuppressedPromptlyDuringALargeBulkDiscard` asked for under 100 ms of real time. On a busy hosted runner it took 329 ms once and failed a pull request that had changed nothing near it. The test holds the deleting itself, so finishing before the deleting is released already proves the rule.
+- **Acceptance criteria:**
+  - AC1 The test still fails when a suppression waits for the deleting (INV-6): the deleting is held until after the suppression has answered.
+  - AC2 It holds no figure that depends on how busy the machine is, beyond the 2 second bound that stops a hang.
+  - AC3 The client suite passes with the same number of tests.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** In progress (2026-12-24), branch `st-170-discard-timing-test`.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
