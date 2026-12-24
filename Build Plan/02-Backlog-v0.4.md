@@ -2612,7 +2612,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC8 (Windows) The card in both themes, the Save dialog, and one real file read entry by entry.
 - **Blocked By:** Nothing
 - **Laptop:** AC8
-- **Status:** In progress (2026-12-24), branch `st-163-support-file`.
+- **Status:** Built (2026-12-24), draft pull request #477, not merged. The service also keeps two days of its scrubbed log on the PC, since an installed copy kept none. AC8 needs Windows.
 
 ---
 
