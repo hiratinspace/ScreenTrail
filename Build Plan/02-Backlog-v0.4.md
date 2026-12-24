@@ -2599,6 +2599,21 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** No
 - **Status:** Built (2026-12-20), draft pull request #466, not merged. The pinned scene writes nothing on a scroll frame whose progress has not changed, and reads each day's transform once: script time per scroll frame went from a median of 200.3 to 151.3 microseconds (about 24% lower), with 32 screenshots byte-identical before and after and two new end-to-end tests. One further idea showed no measured gain and was dropped. Waiting on the owner's look at the animated scene (AC4).
 
+### **ST-163 · Save a support file from Diagnostics**
+- **Why:** When a session did not record, support needs to see what happened without seeing a screenshot, a note or a customer's name. An installed copy also needs a log to look at.
+- **Acceptance criteria:**
+  - AC1 Diagnostics, Save a support file, lists what the file will hold, then asks where to save it, then says where it is. Nothing modal opens before the Save dialog, and capture is not paused.
+  - AC2 The file is a ZIP of four fixed entries: what is in it, the diagnostics as shown, versions, and the last 24 hours of the service's log.
+  - AC3 Marker words planted as a window title, screen text, transcript, note, company, ticket, token, path, address, user name, PC name and in an error's message do not reach it (INV-1, INV-10).
+  - AC4 A log line ScreenTrail's logger did not write is left out and counted.
+  - AC5 The service keeps its scrubbed log on the PC: today and yesterday, at most 1 MB a day, without errors' messages. "Delete everything" takes it and that run writes no more (INV-12).
+  - AC6 Saving is local: no request is made (INV-8). It works with the service not answering.
+  - AC7 `docs/security/data-flow.md` and the UX spec describe both.
+  - AC8 (Windows) The card in both themes, the Save dialog, and one real file read entry by entry.
+- **Blocked By:** Nothing
+- **Laptop:** AC8
+- **Status:** In progress (2026-12-24), branch `st-163-support-file`.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
