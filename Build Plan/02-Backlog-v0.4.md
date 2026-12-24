@@ -2643,7 +2643,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC7 (Windows) The sentence in Settings in both themes.
 - **Blocked By:** ST-161 and ST-162 (the same files).
 - **Laptop:** AC7
-- **Status:** In progress (2026-12-24), branch `st-171-pause-a-company`.
+- **Status:** Built (2026-12-24), draft pull request #481, not merged. Merge after ST-161 and ST-162. AC7 needs Windows.
 
 ---
 
