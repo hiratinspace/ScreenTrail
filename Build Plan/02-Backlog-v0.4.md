@@ -2612,7 +2612,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC8 (by hand) One look at the sentence in Settings in both themes.
 - **Blocked By:** Nothing
 - **Laptop:** AC8 only
-- **Status:** In progress (2026-12-24), branch `st-162-client-version-floor`.
+- **Status:** Built (2026-12-24), draft pull request #476, not merged. No minimum is set. The tray and the rail do not show the PC's standing, so the sentence is in Settings, activation, ticket search and Publish. AC8, one look by hand, is open.
 
 ---
 
