@@ -2672,7 +2672,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC8 (Windows) Skip activation, record a session, then activate from the banner and from the tray. The note arrives. By keyboard and with Narrator.
 - **Blocked By:** ST-174 (both change the pipe contract and the same Review pane).
 - **Laptop:** AC8
-- **Status:** In progress (2026-12-24), branch `st-175-say-when-not-activated`.
+- **Status:** Built (2026-12-24), draft pull request #485, not merged. Merge after ST-174. AC8 needs Windows.
 
 ---
 
