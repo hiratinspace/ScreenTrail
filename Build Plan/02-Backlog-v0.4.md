@@ -2599,6 +2599,18 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** No
 - **Status:** Built (2026-12-20), draft pull request #466, not merged. The pinned scene writes nothing on a scroll frame whose progress has not changed, and reads each day's transform once: script time per scroll frame went from a median of 200.3 to 151.3 microseconds (about 24% lower), with 32 screenshots byte-identical before and after and two new end-to-end tests. One further idea showed no measured gain and was dropped. Waiting on the owner's look at the animated scene (AC4).
 
+### **ST-164 · The release checklist**
+- **Why:** The steps that give a customer a new installer are spread over several pages. One list, followed each time, makes a release the same careful steps every time.
+- **Acceptance criteria:**
+  - AC1 `docs/dev/release.md` names who does each step and what shows it was done, and is linked from `docs/README.md` and `docs/dev/installer.md`.
+  - AC2 It links to the installer and deployment pages instead of repeating them.
+  - AC3 It states the version scheme as CI has it, that a signing run is never re-run, and that the update trust file stays empty for the first pilot build.
+  - AC4 It says how to take a release back.
+  - AC5 (owner, once signing is on) The list is followed once end to end and corrected.
+- **Blocked By:** AC5 needs the signing identity and a download address
+- **Laptop:** No
+- **Status:** In progress (2026-12-24), branch `st-164-release-checklist`.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
