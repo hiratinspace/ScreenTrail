@@ -44,6 +44,22 @@ public sealed class DraftsWaitTests
         Assert.True(state.Snapshot.BannerActivates);
     }
 
+    [Theory]
+    [InlineData(DraftsWaitReasons.Paused, "paused for your organization")]
+    [InlineData(DraftsWaitReasons.TooOld, "too old to connect")]
+    public void WhereOnlyTheAdminCanActTheBannerSaysSoAndHasNoButton(string reason, string words)
+    {
+        var state = new ShellState();
+        state.Connected(Capture(CaptureStates.Idle, reason));
+
+        Assert.Contains(words, state.Snapshot.Banner, StringComparison.Ordinal);
+        Assert.Contains("Ask your ScreenTrail admin", state.Snapshot.Banner, StringComparison.Ordinal);
+        Assert.Equal((false, false), (state.Snapshot.BannerActivates, state.Snapshot.BannerActs));
+
+        state.Lost();
+        Assert.True(state.Snapshot.BannerActs);
+    }
+
     [Fact]
     public void NothingSaysTheNoteIsBeingDraftedWhileItIsNot()
     {
@@ -56,16 +72,18 @@ public sealed class DraftsWaitTests
     }
 
     [Theory]
-    [InlineData(DraftsWaitReasons.NotActivated)]
-    [InlineData(DraftsWaitReasons.Revoked)]
-    public void TheTraySaysItBetweenSessionsWithinItsLimitAndOffersToActivate(string reason)
+    [InlineData(DraftsWaitReasons.NotActivated, 1)]
+    [InlineData(DraftsWaitReasons.Revoked, 1)]
+    [InlineData(DraftsWaitReasons.Paused, 0)]
+    [InlineData(DraftsWaitReasons.TooOld, 0)]
+    public void TheTraySaysItBetweenSessionsWithinItsLimitAndOffersToActivateWhereThatHelps(string reason, int offers)
     {
         var resting = Snapshot(Capture(CaptureStates.Idle, reason));
         var presence = TrayPresence.From(resting);
 
         Assert.Equal($"ScreenTrail · Not recording · {DraftsWaitWords.Count(reason)}", presence.Tooltip);
         var rows = TrayMenu.For(resting, pillHidden: false);
-        Assert.Single(rows, r => r.Command == TrayCommand.Activate && r.Enabled);
+        Assert.Equal(offers, rows.Count(r => r.Command == TrayCommand.Activate && r.Enabled));
         var keys = rows.Where(r => r.Kind == TrayRowKind.Item).Select(r => r.AccessKey).ToList();
         Assert.Equal(keys.Count, keys.Distinct().Count());
 

@@ -228,7 +228,7 @@ public static class TrayMenu
             rows.Add(new TrayRow(TrayRowKind.Item, TrayCommand.DiscardHeld, DiscardHeldText, null, Enabled: true));
         }
 
-        if (resting && capture!.DraftsWait is not null)
+        if (resting && DraftsWaitWords.Activates(capture!.DraftsWait))
         {
             rows.Add(new TrayRow(TrayRowKind.Item, TrayCommand.Activate, DraftsWaitWords.TrayText, null, Enabled: true));
         }

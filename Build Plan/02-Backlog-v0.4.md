@@ -2625,6 +2625,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Blocked By:** Nothing
 - **Laptop:** No
 - **Status:** Built (2026-12-24), branch `st-161-change-seats`, not merged. `OperatorCommands.SetSeatsAsync` reads the old seats, counts the devices in use and writes the new number in one transaction that takes the tenant's row lock first, as activation does. No migration, no route and no web change. 20 new tests: 1883 in all, 1871 passing on the Mac and 12 skipped. Two of the skipped ones are the new Postgres races (an activation during a change, and a change during an activation); waiting on the hosted Backend job to run them.
+
 ### **ST-170 · Client tests: the bulk-discard test does not time the machine**
 - **Why:** `APasswordFieldIsSuppressedPromptlyDuringALargeBulkDiscard` asked for under 100 ms of real time. On a busy hosted runner it took 329 ms once and failed a pull request that had changed nothing near it. The test holds the deleting itself, so finishing before the deleting is released already proves the rule.
 - **Acceptance criteria:**
@@ -2634,6 +2635,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Blocked By:** Nothing
 - **Laptop:** No
 - **Status:** Built (2026-12-24), draft pull request #474, not merged. The 100 ms figure is gone; the test holds the deleting until the suppression has answered, which is the rule itself. 5815 client tests pass, three runs.
+
 ### **ST-164 · The release checklist**
 - **Why:** The steps that give a customer a new installer are spread over several pages. One list, followed each time, makes a release the same careful steps every time.
 - **Acceptance criteria:**
@@ -2645,6 +2647,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Blocked By:** AC5 needs the signing identity and a download address
 - **Laptop:** No
 - **Status:** Written (2026-12-24), draft pull request #475, not merged. Read against the workflows, not yet followed: AC5 waits for the signing identity and a download address.
+
 ### **ST-162 · A minimum client version**
 - **Why:** A deployment needs a way to retire an old installation, and the technician needs to be told to update rather than watch drafts wait.
 - **Acceptance criteria:**
@@ -2659,6 +2662,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Blocked By:** Nothing
 - **Laptop:** AC8 only
 - **Status:** Built (2026-12-24), draft pull request #476, not merged. No minimum is set. The tray and the rail do not show the PC's standing, so the sentence is in Settings, activation, ticket search and Publish. AC8, one look by hand, is open.
+
 ### **ST-163 · Save a support file from Diagnostics**
 - **Why:** When a session did not record, support needs to see what happened without seeing a screenshot, a note or a customer's name. An installed copy also needs a log to look at.
 - **Acceptance criteria:**
@@ -2673,6 +2677,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Blocked By:** Nothing
 - **Laptop:** AC8
 - **Status:** Built (2026-12-24), draft pull request #477, not merged. The service also keeps two days of its scrubbed log on the PC, since an installed copy kept none. AC8 needs Windows.
+
 ### **ST-167 · Settings, About**
 - **Why:** "Which version are you on, and which backend?" is the first question support asks, and the answer should be one glance and one copy away. An approver should be one click from the pages that say where data goes.
 - **Acceptance criteria:**
@@ -2701,6 +2706,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Blocked By:** ST-167 (the same contract file).
 - **Laptop:** AC8
 - **Status:** Built (2026-12-24), draft pull request #479, not merged. Contract v21. Merge after ST-167. AC8 needs Windows.
+
 ### **ST-165 · The pilot runbook**
 - **Why:** A pilot MSP's admin and technicians need one page that takes them from the installer to the day they stop, and the people answering their questions need the same page.
 - **Acceptance criteria:**
@@ -2727,6 +2733,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Blocked By:** ST-161 and ST-162 (the same files).
 - **Laptop:** AC7
 - **Status:** Built (2026-12-24), draft pull request #481, not merged. Merge after ST-161 and ST-162. AC7 needs Windows.
+
 ### **ST-172 · Switch a technician back on**
 - **Why:** Switching a technician off by mistake, or one who comes back, could only be undone in the database.
 - **Acceptance criteria:**

@@ -245,6 +245,7 @@
                             theme:Density.Compact="True"
                             Content="{Binding BannerButton}"
                             Command="{Binding ActOnBannerCommand}"
+                            Visibility="{Binding BannerButtonVisibility}"
                             AutomationProperties.Name="{Binding BannerButtonName}" />
                 </Grid>
             </ContentControl>

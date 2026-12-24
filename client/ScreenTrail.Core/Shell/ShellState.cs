@@ -43,6 +43,9 @@ public sealed record ShellSnapshot(
     /// <summary>Whether the banner is about the activation, and its button opens Settings there (ST-175); otherwise it starts the service.</summary>
     public bool BannerActivates { get; init; }
 
+    /// <summary>Whether the banner has a button at all: none where only the admin can act.</summary>
+    public bool BannerActs { get; init; }
+
     /// <summary>
     /// What capture is doing <i>now</i>, or null when nobody is answering.
     ///
@@ -208,7 +211,8 @@ public sealed class ShellState
     private ShellSnapshot Build() => new(_connection, _capture, _view, BannerFor(_connection, _capture), _reviewing)
     {
         ReviewReads = _reviewReads,
-        BannerActivates = _connection == ServiceConnection.Connected && _capture?.DraftsWait is not null,
+        BannerActivates = _connection == ServiceConnection.Connected && DraftsWaitWords.Activates(_capture?.DraftsWait),
+        BannerActs = _connection == ServiceConnection.Unavailable || (_connection == ServiceConnection.Connected && DraftsWaitWords.Activates(_capture?.DraftsWait)),
     };
 
     /// <summary>

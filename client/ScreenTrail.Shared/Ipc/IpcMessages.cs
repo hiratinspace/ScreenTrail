@@ -1220,6 +1220,12 @@ public static class DraftsWaitReasons
 
     /// <summary>The backend no longer accepts this PC's activation.</summary>
     public const string Revoked = "revoked";
+
+    /// <summary>The organization is paused (ST-171). Only its ScreenTrail admin can do anything.</summary>
+    public const string Paused = "paused";
+
+    /// <summary>The backend no longer serves this version (ST-162). The admin installs a newer one.</summary>
+    public const string TooOld = "too_old";
 }
 
 /// <summary>State names on the wire (Spec §5 S1/S2; ST-020 owns the machine).</summary>

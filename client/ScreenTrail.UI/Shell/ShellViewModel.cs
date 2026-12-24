@@ -182,6 +182,9 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial string BannerButton { get; set; } = "Start";
 
+    [ObservableProperty]
+    public partial Visibility BannerButtonVisibility { get; set; } = Visibility.Visible;
+
     /// <summary>What a screen reader calls it.</summary>
     [ObservableProperty]
     public partial string BannerButtonName { get; set; } = "Start the capture service";
@@ -240,6 +243,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
             return;
         }
 
+        BannerButtonVisibility = snapshot.BannerActs ? Visibility.Visible : Visibility.Collapsed;
         BannerButton = snapshot.BannerActivates ? DraftsWaitWords.ButtonText : "Start";
         BannerButtonName = snapshot.BannerActivates ? "Activate this PC" : "Start the capture service";
         Banner = snapshot.Banner ?? string.Empty;

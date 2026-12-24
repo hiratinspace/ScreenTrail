@@ -144,6 +144,8 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
     public string? DraftsWait =>
         Revoked ? Shared.Ipc.DraftsWaitReasons.Revoked
         : _credentials.Load() is null && fallbackToken?.Invoke() is not { Length: > 0 } ? Shared.Ipc.DraftsWaitReasons.NotActivated
+        : TooOld ? Shared.Ipc.DraftsWaitReasons.TooOld
+        : Paused ? Shared.Ipc.DraftsWaitReasons.Paused
         : null;
 
     /// <summary>One sentence for the diagnostics panel and Settings.</summary>
