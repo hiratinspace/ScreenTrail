@@ -8,6 +8,8 @@
 import { Image } from 'astro:assets';
 import Base from '../layouts/Base.astro';
 import MaskBand from '../components/MaskBand.astro';
+import Shot from '../components/Shot.astro';
+import WinBar from '../components/WinBar.astro';
 import '../styles/home.css';
 import glyphLight from '../assets/brand/glyph-small-light.svg';
 import glyphDark from '../assets/brand/glyph-small-dark.svg';
@@ -122,21 +124,9 @@ const days = perDay.map((count, d) => {
             <h3>Steps</h3>
             <!-- Each step beside the screenshot it happened on, at its time in the session (13:54 to 14:05);
                  step 2's password is painted over, as it was on screen. Drawn, not photographed. -->
-            <div class="ln st"><span>1.</span><span>Found the Print Spooler service stopped.</span><figure class="sshot"><svg class="shot-svg" viewBox="0 0 160 90" aria-hidden="true"><rect class="w-frame" x=".5" y=".5" width="159" height="89" rx="4"/><path class="w-bar" d="M1 4.5a4 4 0 0 1 4-4h150a4 4 0 0 1 4 4V13H1z"/><text class="w-title" x="7" y="9.5">Services</text><path class="w-ctl" d="M136 7h5M145 5h4v4h-4zM153 5l4 4M157 5l-4 4"/><text class="w-head" x="8" y="23">Name</text><text class="w-head" x="104" y="23">Status</text><path class="w-rule" d="M6 26h148"/>
-<text class="w-t" x="8" y="36">Plug and Play</text><text class="w-mute" x="104" y="36">Running</text>
-<rect class="w-badrow" x="4" y="40" width="152" height="13" rx="2"/><text class="w-bad b" x="8" y="49">Print Spooler</text><text class="w-bad" x="104" y="49">Stopped</text>
-<text class="w-t" x="8" y="62">Remote Registry</text><text class="w-mute" x="104" y="62">Manual</text>
-<text class="w-t" x="8" y="74">Windows Update</text><text class="w-mute" x="104" y="74">Running</text>
-<path class="w-cursor" d="M92 47l0 11 3-3 2 5 2-1-2-5h4z"/></svg><figcaption>13:57</figcaption></figure></div>
-            <div class="ln st"><span>2.</span><span>Started the service and set it to restart automatically on failure.</span><figure class="sshot"><svg class="shot-svg" viewBox="0 0 160 90" aria-hidden="true"><rect class="w-frame" x=".5" y=".5" width="159" height="89" rx="4"/><path class="w-bar" d="M1 4.5a4 4 0 0 1 4-4h150a4 4 0 0 1 4 4V13H1z"/><text class="w-title" x="7" y="9.5">Print Spooler Properties</text><path class="w-ctl" d="M136 7h5M145 5h4v4h-4zM153 5l4 4M157 5l-4 4"/><text class="w-tab on" x="8" y="23">General</text><text class="w-tab" x="40" y="23">Log On</text><text class="w-tab" x="70" y="23">Recovery</text><path class="w-rule" d="M6 26h148"/>
-<text class="w-t" x="8" y="38">Startup type</text><rect class="w-field" x="62" y="31" width="90" height="10" rx="2"/><text class="w-t" x="66" y="38.5">Automatic</text><path class="w-ctl" d="M144 35l2 2 2-2"/>
-<text class="w-t" x="8" y="52">Log on as</text><rect class="w-field" x="62" y="45" width="90" height="10" rx="2"/><rect class="w-mask" x="64" y="47" width="64" height="6" rx="1"/><text class="w-masktext" x="131" y="52">masked</text>
-<text class="w-t" x="8" y="66">On failure</text><rect class="w-field" x="62" y="59" width="90" height="10" rx="2"/><text class="w-t" x="66" y="66.5">Restart the service</text>
-<rect class="w-btn" x="118" y="74" width="34" height="11" rx="2"/><text class="w-btntext" x="135" y="81.5" text-anchor="middle">Start</text></svg><figcaption>14:02 · masked</figcaption></figure></div>
-            <div class="ln st"><span>3.</span><span>Cleared the stuck queue and printed a test page.</span><figure class="sshot"><svg class="shot-svg" viewBox="0 0 160 90" aria-hidden="true"><rect class="w-frame" x=".5" y=".5" width="159" height="89" rx="4"/><path class="w-bar" d="M1 4.5a4 4 0 0 1 4-4h150a4 4 0 0 1 4 4V13H1z"/><text class="w-title" x="7" y="9.5">Reception printer</text><path class="w-ctl" d="M136 7h5M145 5h4v4h-4zM153 5l4 4M157 5l-4 4"/><text class="w-head" x="8" y="23">Document</text><text class="w-head" x="104" y="23">Status</text><path class="w-rule" d="M6 26h148"/>
-<text class="w-mute" x="8" y="38">Queue cleared, 0 documents</text>
-<path class="w-ghost" d="M8 46h96M8 55h80M8 64h88"/>
-<rect class="w-toast" x="62" y="68" width="92" height="16" rx="3"/><path class="w-okmark" d="M68 76l2.5 2.5L75 73.5"/><text class="w-toasttext" x="79" y="79">Test page printed</text></svg><figcaption>14:04</figcaption></figure></div>
+            <div class="ln st"><span>1.</span><span>Found the Print Spooler service stopped.</span><figure class="sshot"><Shot kind="services" /><figcaption>13:57</figcaption></figure></div>
+            <div class="ln st"><span>2.</span><span>Started the service and set it to restart automatically on failure.</span><figure class="sshot"><Shot kind="spooler" /><figcaption>14:02 · masked</figcaption></figure></div>
+            <div class="ln st"><span>3.</span><span>Cleared the stuck queue and printed a test page.</span><figure class="sshot"><Shot kind="printer" /><figcaption>14:04</figcaption></figure></div>
             <h3>Result</h3>
             <div class="ln"><span></span><span>Printing works again from the reception PC.</span><span></span></div>
           </div>
@@ -255,21 +245,9 @@ const days = perDay.map((count, d) => {
           <h3 class="i0">Problem</h3>
           <div class="ln i1"><span></span><span>Nothing would print from the reception workstation; jobs sat in the queue.</span><span></span></div>
           <h3 class="i2">Steps</h3>
-          <div class="ln i3"><span>1.</span><span>Found the Print Spooler service stopped.</span><span class="shot"><svg class="shot-svg mini" viewBox="0 0 160 90" aria-hidden="true"><rect class="w-frame" x=".5" y=".5" width="159" height="89" rx="4"/><path class="w-bar" d="M1 4.5a4 4 0 0 1 4-4h150a4 4 0 0 1 4 4V13H1z"/><text class="w-title" x="7" y="9.5">Services</text><path class="w-ctl" d="M136 7h5M145 5h4v4h-4zM153 5l4 4M157 5l-4 4"/><text class="w-head" x="8" y="23">Name</text><text class="w-head" x="104" y="23">Status</text><path class="w-rule" d="M6 26h148"/>
-<text class="w-t" x="8" y="36">Plug and Play</text><text class="w-mute" x="104" y="36">Running</text>
-<rect class="w-badrow" x="4" y="40" width="152" height="13" rx="2"/><text class="w-bad b" x="8" y="49">Print Spooler</text><text class="w-bad" x="104" y="49">Stopped</text>
-<text class="w-t" x="8" y="62">Remote Registry</text><text class="w-mute" x="104" y="62">Manual</text>
-<text class="w-t" x="8" y="74">Windows Update</text><text class="w-mute" x="104" y="74">Running</text>
-<path class="w-cursor" d="M92 47l0 11 3-3 2 5 2-1-2-5h4z"/></svg></span></div>
-          <div class="ln flag i4"><span>2.</span><span>Started the service and set it to restart automatically on failure. <span class="badge warn sm">Inferred from screen only</span></span><span class="shot"><svg class="shot-svg mini" viewBox="0 0 160 90" aria-hidden="true"><rect class="w-frame" x=".5" y=".5" width="159" height="89" rx="4"/><path class="w-bar" d="M1 4.5a4 4 0 0 1 4-4h150a4 4 0 0 1 4 4V13H1z"/><text class="w-title" x="7" y="9.5">Print Spooler Properties</text><path class="w-ctl" d="M136 7h5M145 5h4v4h-4zM153 5l4 4M157 5l-4 4"/><text class="w-tab on" x="8" y="23">General</text><text class="w-tab" x="40" y="23">Log On</text><text class="w-tab" x="70" y="23">Recovery</text><path class="w-rule" d="M6 26h148"/>
-<text class="w-t" x="8" y="38">Startup type</text><rect class="w-field" x="62" y="31" width="90" height="10" rx="2"/><text class="w-t" x="66" y="38.5">Automatic</text><path class="w-ctl" d="M144 35l2 2 2-2"/>
-<text class="w-t" x="8" y="52">Log on as</text><rect class="w-field" x="62" y="45" width="90" height="10" rx="2"/><rect class="w-mask" x="64" y="47" width="64" height="6" rx="1"/><text class="w-masktext" x="131" y="52">masked</text>
-<text class="w-t" x="8" y="66">On failure</text><rect class="w-field" x="62" y="59" width="90" height="10" rx="2"/><text class="w-t" x="66" y="66.5">Restart the service</text>
-<rect class="w-btn" x="118" y="74" width="34" height="11" rx="2"/><text class="w-btntext" x="135" y="81.5" text-anchor="middle">Start</text></svg></span></div>
-          <div class="ln i5"><span>3.</span><span>Cleared the stuck queue and printed a test page.</span><span class="shot"><svg class="shot-svg mini" viewBox="0 0 160 90" aria-hidden="true"><rect class="w-frame" x=".5" y=".5" width="159" height="89" rx="4"/><path class="w-bar" d="M1 4.5a4 4 0 0 1 4-4h150a4 4 0 0 1 4 4V13H1z"/><text class="w-title" x="7" y="9.5">Reception printer</text><path class="w-ctl" d="M136 7h5M145 5h4v4h-4zM153 5l4 4M157 5l-4 4"/><text class="w-head" x="8" y="23">Document</text><text class="w-head" x="104" y="23">Status</text><path class="w-rule" d="M6 26h148"/>
-<text class="w-mute" x="8" y="38">Queue cleared, 0 documents</text>
-<path class="w-ghost" d="M8 46h96M8 55h80M8 64h88"/>
-<rect class="w-toast" x="62" y="68" width="92" height="16" rx="3"/><path class="w-okmark" d="M68 76l2.5 2.5L75 73.5"/><text class="w-toasttext" x="79" y="79">Test page printed</text></svg></span></div>
+          <div class="ln i3"><span>1.</span><span>Found the Print Spooler service stopped.</span><span class="shot"><Shot kind="services" mini /></span></div>
+          <div class="ln flag i4"><span>2.</span><span>Started the service and set it to restart automatically on failure. <span class="badge warn sm">Inferred from screen only</span></span><span class="shot"><Shot kind="spooler" mini /></span></div>
+          <div class="ln i5"><span>3.</span><span>Cleared the stuck queue and printed a test page.</span><span class="shot"><Shot kind="printer" mini /></span></div>
           <h3 class="i6">Result</h3>
           <div class="ln i7"><span></span><span>Printing works again from the reception PC.</span><span></span></div>
           <div class="note-foot"><span class="publish">Publish <kbd>Ctrl+Enter</kbd></span></div>
@@ -310,14 +288,14 @@ const days = perDay.map((count, d) => {
     <h2 id="h-real">The real app, not a mock-up.</h2>
     <p class="sub">The screens a technician works in, shown here with sample tickets and companies.</p>
     <figure class="frame-fig win big">
-      <div class="win-bar" aria-hidden="true"><img src={mark.src} alt="" width="16" height="16" /><span class="win-title">ScreenTrail · Review</span><span class="win-note">Sample data</span><span class="win-ctl" aria-hidden="true"><svg viewBox="0 0 30 10"><path d="M1 5h7"/><rect x="12.5" y="1.5" width="6" height="6" rx="1"/><path d="M23 1.5l6 6M29 1.5l-6 6"/></svg></span></div>
+      <WinBar title="ScreenTrail · Review" note="Sample data" />
       <div class="pan"><Image src={review} widths={[760, 1136, 1520, 2272, 2528]} sizes="(max-width: 700px) 760px, (max-width: 1264px) calc(100vw - 64px), 1136px" quality={92} loading="lazy" alt="The ScreenTrail Review screen: the drafted note for ticket 48213, Printer offline: print spooler stopped, with Problem and Steps beside their screenshots, the ticket matched from the ScreenConnect window title, a 15-minute time entry and a Publish button." /></div>
     </figure>
     <p class="pan-hint">Swipe the screen sideways to see all of it.</p>
     <div class="realapp-row">
-      <figure><div class="frame-fig win"><div class="win-bar" aria-hidden="true"><img src={mark.src} alt="" width="16" height="16" /><span class="win-title">ScreenTrail · Receipt</span><span class="win-ctl" aria-hidden="true"><svg viewBox="0 0 30 10"><path d="M1 5h7"/><rect x="12.5" y="1.5" width="6" height="6" rx="1"/><path d="M23 1.5l6 6M29 1.5l-6 6"/></svg></span></div><Image src={receipt} widths={[360, 720, 1080, 1240]} sizes="(max-width: 960px) calc(100vw - 64px), 360px" quality={92} loading="lazy" alt="The receipt after publishing to ticket 48213: the ticket note, the time entry and the KB article each marked Sent, with a link to open each one." /></div><figcaption><b>Receipt</b>What landed, with a link to each.</figcaption></figure>
-      <figure><div class="frame-fig win"><div class="win-bar" aria-hidden="true"><img src={mark.src} alt="" width="16" height="16" /><span class="win-title">ScreenTrail · All sessions</span><span class="win-ctl" aria-hidden="true"><svg viewBox="0 0 30 10"><path d="M1 5h7"/><rect x="12.5" y="1.5" width="6" height="6" rx="1"/><path d="M23 1.5l6 6M29 1.5l-6 6"/></svg></span></div><Image src={sessions} widths={[360, 720, 1080, 1240]} sizes="(max-width: 960px) calc(100vw - 64px), 360px" quality={92} loading="lazy" alt="All sessions: each session's start time, duration and status (Partial capture, Draft, Published, Discarded, Not confirmed), with filters for status, tool and time." /></div><figcaption><b>All sessions</b>Every session, by status, tool and time.</figcaption></figure>
-      <figure><div class="frame-fig win"><div class="win-bar" aria-hidden="true"><img src={mark.src} alt="" width="16" height="16" /><span class="win-title">ScreenTrail · Settings</span><span class="win-ctl" aria-hidden="true"><svg viewBox="0 0 30 10"><path d="M1 5h7"/><rect x="12.5" y="1.5" width="6" height="6" rx="1"/><path d="M23 1.5l6 6M29 1.5l-6 6"/></svg></span></div><Image src={settings} widths={[360, 720, 1080, 1240]} sizes="(max-width: 960px) calc(100vw - 64px), 360px" quality={92} loading="lazy" alt="Settings: the device activated, the remote tools that start a session (ScreenConnect and Remote Desktop on, AnyDesk off)." /></div><figcaption><b>Settings</b>Which remote tools start a session.</figcaption></figure>
+      <figure><div class="frame-fig win"><WinBar title="ScreenTrail · Receipt" /><Image src={receipt} widths={[360, 720, 1080, 1240]} sizes="(max-width: 960px) calc(100vw - 64px), 360px" quality={92} loading="lazy" alt="The receipt after publishing to ticket 48213: the ticket note, the time entry and the KB article each marked Sent, with a link to open each one." /></div><figcaption><b>Receipt</b>What landed, with a link to each.</figcaption></figure>
+      <figure><div class="frame-fig win"><WinBar title="ScreenTrail · All sessions" /><Image src={sessions} widths={[360, 720, 1080, 1240]} sizes="(max-width: 960px) calc(100vw - 64px), 360px" quality={92} loading="lazy" alt="All sessions: each session's start time, duration and status (Partial capture, Draft, Published, Discarded, Not confirmed), with filters for status, tool and time." /></div><figcaption><b>All sessions</b>Every session, by status, tool and time.</figcaption></figure>
+      <figure><div class="frame-fig win"><WinBar title="ScreenTrail · Settings" /><Image src={settings} widths={[360, 720, 1080, 1240]} sizes="(max-width: 960px) calc(100vw - 64px), 360px" quality={92} loading="lazy" alt="Settings: the device activated, the remote tools that start a session (ScreenConnect and Remote Desktop on, AnyDesk off)." /></div><figcaption><b>Settings</b>Which remote tools start a session.</figcaption></figure>
     </div>
   </section>
 
@@ -329,11 +307,9 @@ const days = perDay.map((count, d) => {
       <h3 class="flow-h core">Runs on</h3>
       <h3 class="flow-h out">Publishes to</h3>
       <ul class="flow-list in">
-        <li><span class="fi"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="1.75" y="2.5" width="12.5" height="8.5" rx="1.5"/><path d="M5.5 13.5h5M8 11v2.5" stroke-linecap="round"/></svg></span><span>ScreenConnect</span></li>
-        <li><span class="fi"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="1.75" y="2.5" width="12.5" height="8.5" rx="1.5"/><path d="M5.5 13.5h5M8 11v2.5" stroke-linecap="round"/></svg></span><span>Splashtop</span></li>
-        <li><span class="fi"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="1.75" y="2.5" width="12.5" height="8.5" rx="1.5"/><path d="M5.5 13.5h5M8 11v2.5" stroke-linecap="round"/></svg></span><span>Remote Desktop</span></li>
-        <li><span class="fi"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="1.75" y="2.5" width="12.5" height="8.5" rx="1.5"/><path d="M5.5 13.5h5M8 11v2.5" stroke-linecap="round"/></svg></span><span>TeamViewer</span></li>
-        <li><span class="fi"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="1.75" y="2.5" width="12.5" height="8.5" rx="1.5"/><path d="M5.5 13.5h5M8 11v2.5" stroke-linecap="round"/></svg></span><span>AnyDesk</span></li>
+        {['ScreenConnect', 'Splashtop', 'Remote Desktop', 'TeamViewer', 'AnyDesk'].map((tool) => (
+          <li><span class="fi"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="1.75" y="2.5" width="12.5" height="8.5" rx="1.5"/><path d="M5.5 13.5h5M8 11v2.5" stroke-linecap="round"/></svg></span><span>{tool}</span></li>
+        ))}
       </ul>
       <svg class="wires in" viewBox="0 0 100 320" preserveAspectRatio="none" fill="none" aria-hidden="true"><path d="M0 28 C 55 28, 45 160, 100 160"/><path d="M0 94 C 55 94, 45 160, 100 160"/><path d="M0 160 C 55 160, 45 160, 100 160"/><path d="M0 226 C 55 226, 45 160, 100 160"/><path d="M0 292 C 55 292, 45 160, 100 160"/></svg>
       <div class="flow-core">
@@ -397,7 +373,7 @@ const days = perDay.map((count, d) => {
         </div>
       </div>
       <figure class="plain-fig">
-        <div class="frame-fig win"><div class="win-bar" aria-hidden="true"><img src={mark.src} alt="" width="16" height="16" /><span class="win-title">ScreenTrail · What's being captured</span><span class="win-ctl" aria-hidden="true"><svg viewBox="0 0 30 10"><path d="M1 5h7"/><rect x="12.5" y="1.5" width="6" height="6" rx="1"/><path d="M23 1.5l6 6M29 1.5l-6 6"/></svg></span></div><Image src={panel} width={380} height={550} widths={[380, 760, 808]} sizes="380px" quality={92} loading="lazy" alt="What's being captured right now: capturing ScreenConnect, local-only on, nothing suppressed, the redaction queue, frames dropped, egress blocked, the policy in force, and a Copy diagnostics button." /></div>
+        <div class="frame-fig win"><WinBar title="ScreenTrail · What's being captured" /><Image src={panel} width={380} height={550} widths={[380, 760, 808]} sizes="380px" quality={92} loading="lazy" alt="What's being captured right now: capturing ScreenConnect, local-only on, nothing suppressed, the redaction queue, frames dropped, egress blocked, the policy in force, and a Copy diagnostics button." /></div>
         <figcaption>Any technician can open "What's being captured right now?" from the tray.</figcaption>
       </figure>
     </div>

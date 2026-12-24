@@ -2575,6 +2575,19 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 
 ---
 
+### **ST-159 · Site: remove style rules nothing uses and markup written twice**
+- **Why:** The marketing site carries style rules no page uses, a few rules written twice, and one block of page source written twice. Removing them makes the pages slightly smaller and leaves less to keep in step. Nothing a visitor sees changes.
+- **Acceptance criteria:**
+  - AC1 Screenshots of all pages, desktop and phone, are identical before and after.
+  - AC2 End-to-end tests and accessibility scans pass.
+  - AC3 The built CSS size before and after is in the pull request.
+  - AC4 By hand (owner): the home page looks the same.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-20), draft pull request #465, not merged. The home page's repeated screenshot block and window bar are two components; unused and doubled style rules are gone (built CSS 82,369 to 81,025 bytes). All 16 page screenshots (8 pages, desktop and phone) are byte-identical before and after; end-to-end 78 passed, 4 skipped, unchanged. Waiting on the owner's look at the home page (AC4).
+
+---
+
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
 
 The v0.4 sprint plan stopped describing the build once tickets were taken out of order (ST-079 in "Sprint 14"
