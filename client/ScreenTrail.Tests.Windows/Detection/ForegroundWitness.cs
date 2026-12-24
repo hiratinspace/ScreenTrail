@@ -79,10 +79,12 @@ internal sealed class ForegroundWitness : IDisposable
     }
 
     /// <summary>
-    /// How many foreground events were handed over while Windows named the tracked window as the one in
-    /// front: each is a moment a hook like the watcher's could learn that it was.
+    /// How many foreground events were about the tracked window and handed over while Windows named it as
+    /// the one in front: each is Windows saying, to a hook like the watcher's, that it had come forward.
+    /// An event about another window does not count even when the tracked one is in front by the time it
+    /// is handed over, because a hook that was handed it a moment sooner saw the other window.
     /// </summary>
-    public int ToldWithTheWindowInFront => Volatile.Read(ref _toldInFront);
+    public int ToldTheWindowCameForward => Volatile.Read(ref _toldInFront);
 
     public void Dispose()
     {
@@ -121,7 +123,7 @@ internal sealed class ForegroundWitness : IDisposable
     private void OnWinEvent(IntPtr hook, uint eventType, IntPtr window, int objectId, int childId, uint thread, uint time)
     {
         var front = GetForegroundWindow();
-        if (front == _tracked && front != IntPtr.Zero)
+        if (window == _tracked && front == _tracked && front != IntPtr.Zero)
         {
             _ = Interlocked.Increment(ref _toldInFront);
         }
