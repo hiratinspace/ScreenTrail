@@ -2614,7 +2614,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Not in this ticket:** a seat control in the web admin; seats counted per person; billing; revoking devices when seats are lowered.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** In progress (2026-12-24), branch `st-161-change-seats`.
+- **Status:** Built (2026-12-24), branch `st-161-change-seats`, not merged. `OperatorCommands.SetSeatsAsync` reads the old seats, counts the devices in use and writes the new number in one transaction that takes the tenant's row lock first, as activation does. No migration, no route and no web change. 20 new tests: 1883 in all, 1871 passing on the Mac and 12 skipped. Two of the skipped ones are the new Postgres races (an activation during a change, and a change during an activation); waiting on the hosted Backend job to run them.
 
 ---
 
