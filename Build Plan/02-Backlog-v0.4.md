@@ -2673,6 +2673,19 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Blocked By:** Nothing
 - **Laptop:** AC8
 - **Status:** Built (2026-12-24), draft pull request #477, not merged. The service also keeps two days of its scrubbed log on the PC, since an installed copy kept none. AC8 needs Windows.
+### **ST-167 · Settings, About**
+- **Why:** "Which version are you on, and which backend?" is the first question support asks, and the answer should be one glance and one copy away. An approver should be one click from the pages that say where data goes.
+- **Acceptance criteria:**
+  - AC1 Settings ends with About: the version, the update channel and the backend's host name, with Copy these details.
+  - AC2 The version is the one Updates and Diagnostics show, from the same answer. The window's own shows while the service is not answering.
+  - AC3 No backend address reads "Not set"; a value the service has not given reads as unknown.
+  - AC4 The service gives the host name alone, never the whole address (`device`, contract v20).
+  - AC5 Links to the published security pages show in About and in Privacy only once an address is set in the build, and only a plain https one. None is set yet, so no card shows.
+  - AC6 About asks nothing of its own (INV-8), and holds nothing from a session (INV-10).
+  - AC7 (Windows) The section in both themes and high contrast.
+- **Blocked By:** Nothing. The links wait for the pages to be published.
+- **Laptop:** AC7
+- **Status:** Built (2026-12-24), draft pull request #478, not merged. Contract v20. No security page is published, so no link shows. AC7 needs Windows.
 
 ---
 

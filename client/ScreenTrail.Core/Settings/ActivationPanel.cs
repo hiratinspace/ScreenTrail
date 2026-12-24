@@ -4,7 +4,7 @@ using ScreenTrail.Shared.Ipc;
 namespace ScreenTrail.Core.Settings;
 
 /// <param name="Standing">One sentence: activated with whom, how long since the backend answered, or that access was revoked.</param>
-public sealed record DeviceStanding(bool Activated, string? TenantName, int DaysOffline, bool BeyondGrace, bool Revoked, string Standing);
+public sealed record DeviceStanding(bool Activated, string? TenantName, int DaysOffline, bool BeyondGrace, bool Revoked, string Standing, string? BackendHost = null);
 
 /// <param name="TenantName">Set when activation succeeded.</param>
 /// <param name="Refusal">The backend's own sentence when it did not.</param>
@@ -45,6 +45,12 @@ public sealed class ActivationPanel(IDeviceGateway gateway, string deviceName)
 
     public bool Revoked { get; private set; }
 
+    /// <summary>The backend's host name, or null when none is set (<see cref="Answered"/> tells that from not knowing).</summary>
+    public string? BackendHost { get; private set; }
+
+    /// <summary>The service answered the last load.</summary>
+    public bool Answered { get; private set; }
+
     public string Code
     {
         get;
@@ -69,6 +75,7 @@ public sealed class ActivationPanel(IDeviceGateway gateway, string deviceName)
         if (standing is null)
         {
             Activated = false;
+            Answered = false;
             Standing = "The capture service did not answer, so this PC's standing is unknown.";
             return;
         }
@@ -97,7 +104,7 @@ public sealed class ActivationPanel(IDeviceGateway gateway, string deviceName)
 
             Code = string.Empty;
             var standing = await _gateway.StandingAsync(ct).ConfigureAwait(false);
-            Apply(standing ?? new DeviceStanding(true, answer.TenantName, 0, false, false, $"Activated with {answer.TenantName}."));
+            Apply(standing ?? new DeviceStanding(true, answer.TenantName, 0, false, false, $"Activated with {answer.TenantName}.", BackendHost));
             return true;
         }
         finally
@@ -112,6 +119,8 @@ public sealed class ActivationPanel(IDeviceGateway gateway, string deviceName)
         TenantName = standing.TenantName;
         Revoked = standing.Revoked;
         Standing = standing.Standing;
+        BackendHost = standing.BackendHost;
+        Answered = true;
     }
 
     private string? Validate()
@@ -140,7 +149,7 @@ public sealed class PipeDevice(CaptureConnection connection) : IDeviceGateway
     public async Task<DeviceStanding?> StandingAsync(CancellationToken ct = default)
     {
         var reported = await _connection.RequestAsync<DeviceReported>(id => new GetDeviceCommand { RequestId = id }, ct).ConfigureAwait(false);
-        return reported is null ? null : new DeviceStanding(reported.Activated, reported.TenantName, reported.DaysOffline, reported.BeyondGrace, reported.Revoked, reported.Standing);
+        return reported is null ? null : new DeviceStanding(reported.Activated, reported.TenantName, reported.DaysOffline, reported.BeyondGrace, reported.Revoked, reported.Standing, reported.BackendHost);
     }
 
     public async Task<ActivationAnswer> ActivateAsync(string code, string deviceName, CancellationToken ct = default)
