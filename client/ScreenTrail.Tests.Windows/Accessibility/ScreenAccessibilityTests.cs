@@ -36,7 +36,7 @@ public sealed class ScreenAccessibilityTests(TheApplication app)
     private static readonly string[] PillStateNames =
     [
         "recording", "paused-user", "suppressed-password", "suppressed-excluded", "suppressed-elevated",
-        "out-of-scope", "no-mic", "offline", "unknown", "redacting",
+        "out-of-scope", "no-mic", "offline", "unknown", "redacting", "held",
     ];
 
     public static TheoryData<string> PillStates => [.. PillStateNames];
