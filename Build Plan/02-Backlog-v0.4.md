@@ -2599,6 +2599,16 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** No
 - **Status:** Built (2026-12-20), draft pull request #466, not merged. The pinned scene writes nothing on a scroll frame whose progress has not changed, and reads each day's transform once: script time per scroll frame went from a median of 200.3 to 151.3 microseconds (about 24% lower), with 32 screenshots byte-identical before and after and two new end-to-end tests. One further idea showed no measured gain and was dropped. Waiting on the owner's look at the animated scene (AC4).
 
+### **ST-169 · Site: update both lock files together**
+- **Why:** The site has two lock files, `site/` and `site/deploy/`, and a check that they agree. An automatic update changes one at a time, so its pull request can never pass. One change moves both.
+- **Acceptance criteria:**
+  - AC1 `scripts/ci/check_site_deploy.py` passes: every package of the deploy lock is in the site lock at the same version, address and integrity.
+  - AC2 Unit tests, end-to-end tests, lint, typecheck and build pass with the same counts.
+  - AC3 No package in either lock was published less than a week before the change, and none comes from outside the npm registry.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-24), draft pull request #472, not merged. Both lock files moved together; every changed package was at least 8 days old. Unit 62, end-to-end 82 passed and 4 skipped, unchanged.
+
 ---
 
 ### **ST-161 · Change a company's seats**
