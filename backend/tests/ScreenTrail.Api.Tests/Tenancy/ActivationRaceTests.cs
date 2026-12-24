@@ -149,6 +149,24 @@ public sealed class ActivationRaceTests(ApiFixture api) : IClassFixture<ApiFixtu
     }
 
     [Fact]
+    public async Task SettingSeatsLocksTheTenantBeforeItReadsTheSeatsAndCountsTheDevices()
+    {
+        var (tenantId, _) = await TenantAsync(seats: 5, invites: 0);
+        var recorder = new Recorder();
+        using var host = api.WithWebHostBuilder(b => b.ConfigureServices(s => s.ConfigureDbContext<ScreenTrailContext>(o => o.AddInterceptors(recorder))));
+        using var scope = host.Services.CreateScope();
+
+        var exit = await OperatorCommands.SetSeatsAsync(scope.ServiceProvider.GetRequiredService<ScreenTrailContext>(), tenantId.ToString(), "8", TextWriter.Null, TextWriter.Null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, exit);
+        var commands = recorder.Commands.ToList();
+        Assert.True(IsTenantLock(commands[0].Sql), commands[0].Sql);
+        Assert.NotNull(commands[0].Transaction);
+        Assert.All(commands, c => Assert.Same(commands[0].Transaction, c.Transaction));
+        Assert.True(commands.FindIndex(c => c.Sql.Contains("COUNT(*)", StringComparison.Ordinal) && c.Sql.Contains("FROM \"devices\"", StringComparison.Ordinal)) > 0);
+    }
+
+    [Fact]
     public async Task AnInviteThatExpiresBetweenTheReadAndTheClaimIsExpiredNotUsed()
     {
         var clock = new HeldClock();

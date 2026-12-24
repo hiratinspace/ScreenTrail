@@ -132,6 +132,73 @@ public sealed class PostgresActivationRaceTests(PostgresApiFixture api) : IClass
         Assert.Equal(1, await api.UseAsync(db => db.Devices.CountAsync(d => d.TenantId == tenantId)));
     }
 
+    [Fact]
+    public async Task AnActivationDuringASeatChangeIsHeldToTheNewSeatsOnPostgres()
+    {
+        // Two seats, one in use, lowered to one. The activation starts once the change has counted the
+        // devices: with the tenant's row lock it waits for the change to commit and is refused.
+        api.RequirePostgres();
+        var (tenantId, invites) = await TenantAsync(seats: 2, invites: 2);
+        using var client = api.CreateClient();
+        using var first = await client.PostAsJsonAsync(Activate, new ActivateDeviceRequest(invites[0].Code, "FIRST"), TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Task<HttpResponseMessage>? rivalCall = null;
+        var racer = new ActivationRaceTests.AfterRead(
+            CountsDevices,
+            () =>
+            {
+                rivalCall = client.PostAsJsonAsync(Activate, new ActivateDeviceRequest(invites[1].Code, "RIVAL"), TestContext.Current.CancellationToken);
+                return rivalCall;
+            },
+            waitFor: TimeSpan.FromSeconds(2));
+        using var host = api.WithWebHostBuilder(b => b.ConfigureServices(s => s.ConfigureDbContext<ScreenTrailContext>(o => o.AddInterceptors(racer))));
+        using var scope = host.Services.CreateScope();
+        using var output = new StringWriter();
+
+        var exit = await OperatorCommands.SetSeatsAsync(scope.ServiceProvider.GetRequiredService<ScreenTrailContext>(), tenantId.ToString(), "1", output, TextWriter.Null, TestContext.Current.CancellationToken);
+        Assert.True(racer.Fired);
+        using var theirs = await rivalCall!;
+
+        Assert.Equal(0, exit);
+        Assert.Contains("seats 2 -> 1  1 in use", output.ToString(), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.Conflict, theirs.StatusCode);
+        Assert.Equal(1, await api.UseAsync(db => db.Devices.CountAsync(d => d.TenantId == tenantId && d.RevokedAt == null)));
+    }
+
+    [Fact]
+    public async Task ASeatChangeDuringAnActivationCountsItsDeviceOnPostgres()
+    {
+        // The other order: the change starts once the activation has counted a free seat, waits for it to
+        // commit, and says the tenant is over the new limit rather than missing the new device.
+        api.RequirePostgres();
+        var (tenantId, invites) = await TenantAsync(seats: 2, invites: 2);
+        using var first = api.CreateClient();
+        using var seated = await first.PostAsJsonAsync(Activate, new ActivateDeviceRequest(invites[0].Code, "FIRST"), TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, seated.StatusCode);
+        using var output = new StringWriter();
+        Task<int>? change = null;
+        var racer = new ActivationRaceTests.AfterRead(
+            CountsDevices,
+            () =>
+            {
+                change = Task.Run(() => api.UseAsync(db => OperatorCommands.SetSeatsAsync(db, tenantId.ToString(), "1", output, TextWriter.Null, TestContext.Current.CancellationToken)), TestContext.Current.CancellationToken);
+                return change;
+            },
+            waitFor: TimeSpan.FromSeconds(2));
+        using var host = api.WithWebHostBuilder(b => b.ConfigureServices(s => s.ConfigureDbContext<ScreenTrailContext>(o => o.AddInterceptors(racer))));
+        using var client = host.CreateClient();
+
+        using var mine = await client.PostAsJsonAsync(Activate, new ActivateDeviceRequest(invites[1].Code, "MINE"), TestContext.Current.CancellationToken);
+        Assert.True(racer.Fired);
+
+        Assert.Equal(0, await change!);
+        Assert.Equal(HttpStatusCode.OK, mine.StatusCode);
+        Assert.Contains("2 in use, over the new limit by 1", output.ToString(), StringComparison.Ordinal);
+    }
+
+    private static bool CountsDevices(string sql) =>
+        sql.Contains("count(*)", StringComparison.OrdinalIgnoreCase) && sql.Contains("devices", StringComparison.Ordinal);
+
     private async Task<(Guid TenantId, IReadOnlyList<IssuedInvite> Invites)> TenantAsync(int seats, int invites)
     {
         var tenantId = Guid.NewGuid();
