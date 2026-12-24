@@ -1,4 +1,5 @@
 using ScreenTrail.Core.Outbox;
+using ScreenTrail.Core.Shell;
 using ScreenTrail.Shared.Ipc;
 
 namespace ScreenTrail.Core.Notifications;
@@ -68,8 +69,7 @@ public static class Notices
         }
 
         // Spec §4: never interrupt recording. Everything below waits until the session is over.
-        if (capture.State is CaptureStates.Recording or CaptureStates.Paused
-            or CaptureStates.Suppressed or CaptureStates.Finalizing)
+        if (SessionDiscard.Capturing(capture))
         {
             return null;
         }

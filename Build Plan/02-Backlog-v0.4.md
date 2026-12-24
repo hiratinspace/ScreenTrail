@@ -2484,6 +2484,19 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 
 ---
 
+### **ST-151 · Client: one definition of busy and of the confirmed-action results**
+- **Why:** "A session is being captured" and the results of the confirmed actions (mark as published, discard, delete everything) are each written out in more than one place. One definition each is less to keep in step. No behavior changes.
+- **Acceptance criteria:**
+  - AC1 Mark as published, discard and delete everything refuse and block in the same cases with the same words (tests).
+  - AC2 Retention code is not changed by this ticket.
+  - AC3 The test count changes only by tests named in the pull request.
+  - AC4 No new warnings.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-20), draft pull request #457, not merged. The three confirmed actions share `ConfirmedResult.Blocked` and `ConfirmedResult.RefusedBy`; mark as published and the notices ask `SessionDiscard.Capturing`; `ShellState.Connected` calls `Observe`; the unused `MarkAsPublished.QuestionFor` and `ShellState.Capture` are gone. 5807 tests became 5816 (ten added first, one deleted with its dead code). Left alone: the retention job (hardware-checked folder), the tray menu and the update notices.
+
+---
+
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
 
 The v0.4 sprint plan stopped describing the build once tickets were taken out of order (ST-079 in "Sprint 14"

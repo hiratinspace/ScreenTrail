@@ -150,8 +150,8 @@ public sealed class ShellStateTests
 
         state.Lost();
 
-        Assert.Equal("recording", state.Capture?.State);
-        Assert.Equal("s1", state.Capture?.SessionId);
+        Assert.Equal("recording", state.Snapshot.Capture?.State);
+        Assert.Equal("s1", state.Snapshot.Capture?.SessionId);
     }
 
     [Fact]
