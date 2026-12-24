@@ -15,4 +15,9 @@
   <ItemGroup>
     <PackageReference Include="Axe.Windows" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- ST-168: which of the scanner's errors is its own misreading; the rule is held by the Mac suite. -->
+    <Compile Include="..\ScreenTrail.Tests\Accessibility\ScanFindings.cs" Link="ScanFindings.cs" />
+  </ItemGroup>
 </Project>

@@ -83,6 +83,8 @@ Three things close that hole.
 
 All three were measured on 2026-09-16, not guessed.
 
+**One kind of skip is named and outside the number (ST-168).** An environment in the baseline can carry a `machineLacks` list: a test, the words its skip must say, and why. It is for a check a machine cannot make for want of hardware. There is one entry: since 2026-12 the hardware checks run on a virtual machine that is given no microphone on purpose, so the sign-out case of `StopTimeTests` holds the stop time, the closed store and the recovery there, and then ends as skipped with `NO-MICROPHONE (virtual machine)` for the part it could not check, the same stop with the microphone open and the speech model in memory. The gate lists such a skip under its own heading in every run. The same test skipping with any other words, any other test, and a `mustRun` test count as before, and the test writes those words only on a virtual machine with no capture device, so a laptop whose microphone is unplugged still fails. The list is for missing hardware, never for a check that is slow or unsteady. `scripts/windows/check-skips.Tests.ps1` holds the cases.
+
 **The budgets may only go down.** A pull request that raises one fails the `The skip budget has not been raised` check in `ci.yml`. Lowering needs no ceremony, and a job says so whenever it skips fewer than its budget.
 
 **The path filter lives in two places and they have to agree exactly**: `hardware-checks.yml`'s `paths:`

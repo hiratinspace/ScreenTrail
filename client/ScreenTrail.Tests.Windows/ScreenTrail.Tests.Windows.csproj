@@ -43,6 +43,8 @@
     <Compile Include="..\ScreenTrail.Tests\Privacy\PictureCanvas.cs" Link="Privacy\PictureCanvas.cs" />
     <!-- B-01: the time limit every wait of the pipe tests goes through; its behaviour and their use of it are held by the Mac suite. -->
     <Compile Include="..\ScreenTrail.Tests\PipeSteps.cs" Link="Ipc\PipeSteps.cs" />
+    <!-- ST-168: the rule that tells a virtual test machine from a laptop by its firmware's names; held by the Mac suite. -->
+    <Compile Include="..\ScreenTrail.Tests\TestMachine.cs" Link="TestMachine.cs" />
   </ItemGroup>
 
   <ItemGroup>

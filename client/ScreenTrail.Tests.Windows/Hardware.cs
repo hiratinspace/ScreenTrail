@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
 using ScreenTrail.Core.Capabilities;
 using ScreenTrail.Service.Capabilities;
+using ScreenTrail.Service.Speech;
 
 namespace ScreenTrail.Tests.Windows;
 
@@ -29,6 +30,51 @@ internal static class Hardware
     /// <summary>Whether a timing measured on this machine is worth enforcing a budget against.</summary>
     public static bool PerformanceCounts => !string.Equals(
         Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT"), "github-hosted", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Whether this is a virtual machine, by what its firmware calls itself (<see cref="TestMachine"/>,
+    /// ST-168). The hardware checks run on one since the spare laptop went. A machine whose firmware names
+    /// no hypervisor is a real one, and everything is enforced on it.
+    /// </summary>
+    public static bool IsVirtualMachine => Firmware.Value.Virtual;
+
+    /// <summary>"VMware, Inc. VMware20,1": the firmware's maker and product, for a report. Not a name anyone chose.</summary>
+    public static string MachineModel => Firmware.Value.Model;
+
+    private static readonly Lazy<(bool Virtual, string Model)> Firmware = new(() =>
+    {
+        using var bios = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\BIOS");
+        var maker = bios?.GetValue("SystemManufacturer") as string;
+        var product = bios?.GetValue("SystemProductName") as string;
+        return (TestMachine.IsVirtual(maker, product), $"{maker ?? "unnamed"} {product ?? "unnamed"}".Trim());
+    });
+
+    /// <summary>The words a skip says when the one thing missing is a microphone, on a virtual machine.</summary>
+    public const string NoMicrophoneMarker = "NO-MICROPHONE (virtual machine)";
+
+    /// <summary>
+    /// Whether this is a virtual machine with no capture endpoint at all, which is how the virtual test
+    /// machine is set up on purpose: nothing it runs may listen to the room it is in. A laptop with its
+    /// microphone unplugged or switched off is not this, and a test that needs one still fails there.
+    /// </summary>
+    public static bool IsVirtualMachineWithoutAMicrophone => IsVirtualMachine && new WindowsMicrophone().Devices().Count == 0;
+
+    /// <summary>
+    /// Ends a test as skipped, after everything else it checks has passed, because the part that needs a
+    /// microphone cannot run on a virtual machine that has none. Recorded first, and named for the skip
+    /// gate, which lets exactly this test skip with exactly these words (<c>skip-baseline.json</c>).
+    /// </summary>
+    public static void SkipForNoMicrophone(string held, string notChecked, [CallerMemberName] string test = "")
+    {
+        if (!IsVirtualMachineWithoutAMicrophone)
+        {
+            throw new InvalidOperationException("Only a virtual machine with no microphone may skip for want of one.");
+        }
+
+        var why = $"{NoMicrophoneMarker}: {test}: {held} Not checked on this machine ({MachineModel}): {notChecked}";
+        Measurements.Record(why);
+        Assert.Skip(why);
+    }
 
     /// <summary>Skips unless this machine has an interactive desktop, recording why when it does not.</summary>
     public static void RequireDesktop([CallerMemberName] string test = "") =>
