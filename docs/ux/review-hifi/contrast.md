@@ -22,19 +22,19 @@ glyph, the word "Inferred", and a left rule.
 | dark | `text.primary` | `bg.surface` | 13.70:1 | ✅ |
 | light | `text.primary` | `bg.surface` | 17.73:1 | ✅ |
 | dark | `text.primary` | `bg.raised` | 11.96:1 | ✅ |
-| light | `text.primary` | `bg.raised` | 16.52:1 | ✅ |
+| light | `text.primary` | `bg.raised` | 17.73:1 | ✅ |
 | dark | `text.secondary` | `bg.base` | 11.59:1 | ✅ |
 | light | `text.secondary` | `bg.base` | 9.80:1 | ✅ |
 | dark | `text.secondary` | `bg.surface` | 10.02:1 | ✅ |
 | light | `text.secondary` | `bg.surface` | 10.39:1 | ✅ |
 | dark | `text.secondary` | `bg.raised` | 8.74:1 | ✅ |
-| light | `text.secondary` | `bg.raised` | 9.69:1 | ✅ |
+| light | `text.secondary` | `bg.raised` | 10.39:1 | ✅ |
 | dark | `text.muted` | `bg.base` | 7.98:1 | ✅ |
 | light | `text.muted` | `bg.base` | 6.42:1 | ✅ |
 | dark | `text.muted` | `bg.surface` | 6.90:1 | ✅ |
 | light | `text.muted` | `bg.surface` | 6.81:1 | ✅ |
 | dark | `text.muted` | `bg.raised` | 6.02:1 | ✅ |
-| light | `text.muted` | `bg.raised` | 6.35:1 | ✅ |
+| light | `text.muted` | `bg.raised` | 6.81:1 | ✅ |
 | dark | `accent.primary` | `bg.surface` | 6.98:1 | ✅ |
 | light | `accent.primary` | `bg.surface` | 6.54:1 | ✅ |
 | dark | `text.on-accent` | `accent.primary` | 9.00:1 | ✅ |
@@ -44,7 +44,7 @@ glyph, the word "Inferred", and a left rule.
 
 | Theme | Foreground | Background | Ratio | Verdict |
 |---|---|---|---|---|
-| dark | `confidence.low` | `bg.surface` | 9.18:1 | ✅ |
+| dark | `confidence.low` | `bg.surface` | 7.51:1 | ✅ |
 | light | `confidence.low` | `bg.surface` | 4.83:1 | ✅ |
 | dark | `state.published` | `bg.surface` | 8.30:1 | ✅ |
 | light | `state.published` | `bg.surface` | 5.41:1 | ✅ |

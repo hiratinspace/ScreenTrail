@@ -167,7 +167,8 @@ public sealed record SettingsRead(ClientSettings Settings, bool Refused);
 /// be read, is taken at its strictest (DEC-06): read as the defaults it would lift a local-only, custom
 /// patterns and exclusions the technician had chosen, and the first save would write the defaults over them.
 ///
-/// Beside it, <see cref="AppliedPath"/> keeps the document the service last saved or applied. The strict
+/// Beside it, <see cref="AppliedPath"/> keeps the document the service last saved or applied; a save over the
+/// pipe brings it up to date only once its audit rows are written (F-04). The strict
 /// reading keeps the technician's patterns and exclusions from it, and the start compares against it to
 /// record a change made to the file while the service was not running (A-03 (c)). Both are plain JSON in
 /// the technician's profile: this notices damage and edits, it does not stand against a process running
@@ -223,7 +224,41 @@ public sealed class ClientSettingsStore(string path)
         return true;
     }
 
-    /// <summary>Records what the service applied at start, for the next start to compare against.</summary>
+    /// <summary>
+    /// Writes the file and leaves the copy beside it as it was (F-04). A save over the pipe brings the copy up
+    /// to date with <see cref="RecordApplied"/> once the change's audit rows are written, so a change whose
+    /// rows could not be written is found again by the next start (<see cref="SettingsAtStart"/>). True when
+    /// the file was written.
+    /// </summary>
+    public bool SaveFile(ClientSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return Write(path, settings);
+    }
+
+    /// <summary>
+    /// Puts the file back as a save found it: <paramref name="earlier"/>, the document that was in force, or
+    /// no file when there was none. True when it is back.
+    /// </summary>
+    public bool PutBack(ClientSettings? earlier)
+    {
+        if (earlier is not null)
+        {
+            return Write(path, earlier);
+        }
+
+        try
+        {
+            File.Delete(path);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Records what the service applied at start, or a save whose rows are written, for the next start to compare against.</summary>
     public bool RecordApplied(ClientSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);

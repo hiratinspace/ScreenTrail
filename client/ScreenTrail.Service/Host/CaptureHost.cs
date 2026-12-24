@@ -500,7 +500,10 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
                 settings => applySettings(settings),
                 new Core.Audit.AuditExporter(store.ReadAuditAsync, Path.Combine(paths.DataDirectory, Core.Audit.AuditExporter.DirectoryName)).ExportAsync,
                 audit: store,
-                builtInRulesLocked: installed),
+                builtInRulesLocked: installed,
+                log: logger,
+                // F-04: a save kept without its audit rows is said where an installed build keeps it.
+                unrecorded: () => _ = Platform.Lifecycle.RefusalEventLog.WriteSettingsUnrecorded()),
             new CaptureSettingsCommands(
                 captureStore,
                 () => [.. registry.Tools.Select(t => new ToolRow(t.Id, t.DisplayName)), .. registry.BrowserPatterns.Select(b => new ToolRow(b.Id, b.DisplayName))],
@@ -514,7 +517,10 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
                     _ = applyCapture(capture);
                 },
                 meter,
-                audit: store),
+                audit: store,
+                log: logger,
+                // C-62: as the privacy save above.
+                unrecorded: () => _ = Platform.Lifecycle.RefusalEventLog.WriteSettingsUnrecorded()),
             () => diagnostics() with { BackendNote = address.AdministratorNote },
             _ =>
             {

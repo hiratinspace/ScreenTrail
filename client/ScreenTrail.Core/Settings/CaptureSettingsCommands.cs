@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using ScreenTrail.Core.Audit;
 using ScreenTrail.Core.Ipc;
 using ScreenTrail.Core.Net;
@@ -60,7 +61,40 @@ public sealed class CaptureSettingsStore(string path)
         return true;
     }
 
-    /// <summary>Records what the service applied at start, for the next start to compare against.</summary>
+    /// <summary>
+    /// Writes the file and leaves the copy beside it as it was, as <see cref="ClientSettingsStore.SaveFile"/>
+    /// does (C-62): the copy is brought up to date once the change's audit rows are written. True when the
+    /// file was written.
+    /// </summary>
+    public bool SaveFile(CaptureSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return Write(path, settings);
+    }
+
+    /// <summary>
+    /// Puts the file back as a save found it: <paramref name="earlier"/>, the document that was in force, or
+    /// no file when there was none. True when it is back.
+    /// </summary>
+    public bool PutBack(CaptureSettings? earlier)
+    {
+        if (earlier is not null)
+        {
+            return Write(path, earlier);
+        }
+
+        try
+        {
+            File.Delete(path);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Records what the service applied at start, or a save whose rows are written, for the next start to compare against.</summary>
     public bool RecordApplied(CaptureSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -172,6 +206,12 @@ public static class CaptureSettingsDocument
 /// Where a save that widens or narrows what is captured is recorded, as <c>settings_changed</c> with a
 /// fixed label (ST-045, INV-10). The store, in the service.
 /// </param>
+/// <param name="log">Told, by the fault's type alone, of a save whose audit row could not be written.</param>
+/// <param name="unrecorded">
+/// Told when a change was saved and is in force but its audit rows could not be written, so the next start
+/// writes them (C-62, as <see cref="SettingsCommands"/>): the service's Application log.
+/// </param>
+#pragma warning disable CA1001 // The semaphore never hands out its wait handle, so there is nothing for a Dispose to release.
 public sealed class CaptureSettingsCommands(
     CaptureSettingsStore store,
     Func<IReadOnlyList<ToolRow>> tools,
@@ -180,7 +220,10 @@ public sealed class CaptureSettingsCommands(
     Func<int> defaultGraceSeconds,
     Action<CaptureSettings> apply,
     MicrophoneMeter? meter = null,
-    IAuditLog? audit = null)
+    IAuditLog? audit = null,
+    ILogger? log = null,
+    Action? unrecorded = null)
+#pragma warning restore CA1001
 {
     /// <summary>The <c>request_confirmation</c> action whose token a capture save carries (contract v17).</summary>
     public const string ConfirmAction = "change_capture_settings";
@@ -188,13 +231,16 @@ public sealed class CaptureSettingsCommands(
     /// <summary>What a save that needed a token and had none, or a spent one, is told.</summary>
     public const string UnconfirmedLine = "Capturing every window was not confirmed, so nothing was saved. Save again from Settings.";
 
+    /// <summary>What a save that turned all windows on is told when its audit row could not be written and the file was put back (C-62).</summary>
+    public const string UnrecordedLine = "Capturing every window could not be recorded in the audit log, so nothing was saved. Save again from Settings.";
+
     private readonly Confirmations _confirmations = new();
 
     private readonly CaptureSettingsStore _store = store ?? throw new ArgumentNullException(nameof(store));
 
-    // Save and apply as one step, for the reason SettingsCommands gives: the file and the scope in force
-    // must end on the same document when two connections save at once.
-    private readonly Lock _saving = new();
+    // Save, record and apply as one step, for the reason SettingsCommands gives: the file and the scope in
+    // force must end on the same document when two connections save at once.
+    private readonly SemaphoreSlim _saving = new(1, 1);
 
     public async Task<IpcEvent?> ReplyToAsync(IpcCommand command, CancellationToken ct = default)
     {
@@ -262,26 +308,12 @@ public sealed class CaptureSettingsCommands(
                 return new CommandResult { RequestId = command.RequestId, Ok = false, Error = "The level meter is not available in this build." };
 
             default:
-                {
-                    var saved = Save(command, caller, out var changed);
-
-                    // After the save took, so every row is a change that is in force (ST-045).
-                    if (audit is not null)
-                    {
-                        foreach (var (change, count) in changed)
-                        {
-                            await audit.RecordAsync(AuditTypes.SettingsChanged, null, count, AuditDetail.Of(change), ct).ConfigureAwait(false);
-                        }
-                    }
-
-                    return saved;
-                }
+                return await SaveAsync(command, caller, ct).ConfigureAwait(false);
         }
     }
 
-    private CommandResult? Save(IpcCommand command, Guid caller, out IReadOnlyList<(SettingChange Change, long? Count)> changed)
+    private async Task<CommandResult?> SaveAsync(IpcCommand command, Guid caller, CancellationToken ct)
     {
-        changed = [];
         switch (command)
         {
             case SetCaptureSettingsCommand set:
@@ -300,27 +332,57 @@ public sealed class CaptureSettingsCommands(
                         return new CommandResult { RequestId = command.RequestId, Ok = false, Error = problems[0] };
                     }
 
-                    lock (_saving)
+                    await _saving.WaitAsync(ct).ConfigureAwait(false);
+                    try
                     {
                         var before = _store.Load();
 
                         // A presented token is spent whether or not it was needed: single use.
                         var confirmed = _confirmations.Spend(set.Confirmation, DestructiveAction.ChangeCaptureSettings, caller);
-                        if (settings.CaptureAllWindows && !before.CaptureAllWindows && !confirmed)
+                        var widens = settings.CaptureAllWindows && !before.CaptureAllWindows;
+                        if (widens && !confirmed)
                         {
                             return new CommandResult { RequestId = command.RequestId, Ok = false, Error = UnconfirmedLine };
                         }
 
-                        if (!_store.Save(settings))
+                        // As SettingsCommands (F-04, C-62): the rows from the copy beside the file, written
+                        // before the change is applied; the copy brought up to date once they are.
+                        var existed = File.Exists(_store.Path);
+                        var recorded = _store.LoadApplied() ?? before;
+                        if (!_store.SaveFile(settings))
                         {
                             return new CommandResult { RequestId = command.RequestId, Ok = false, Error = "The settings could not be written to disk." };
                         }
 
-                        apply(settings);
-                        changed = SettingChanges.Between(before, settings);
-                    }
+                        var fault = await SettingsRows.RecordAsync(audit, SettingChanges.Between(recorded, settings), stopAtFirstFault: widens, ct).ConfigureAwait(false);
+                        if (fault is null)
+                        {
+                            apply(settings);
+                            _ = _store.RecordApplied(settings);
+                            return new CommandResult { RequestId = command.RequestId, Ok = true };
+                        }
 
-                    return new CommandResult { RequestId = command.RequestId, Ok = true };
+                        if (widens && _store.PutBack(existed ? before : null))
+                        {
+                            SettingsRows.Told(log, fault, SettingsRows.PutBack);
+                            return new CommandResult { RequestId = command.RequestId, Ok = false, Error = UnrecordedLine };
+                        }
+
+                        // Kept, and the copy left behind the file so the next start writes the rows.
+                        apply(settings);
+                        if (_store.LoadApplied() is null)
+                        {
+                            _ = _store.RecordApplied(recorded);
+                        }
+
+                        SettingsRows.Told(log, fault, SettingsRows.Kept);
+                        unrecorded?.Invoke();
+                        return new CommandResult { RequestId = command.RequestId, Ok = true };
+                    }
+                    finally
+                    {
+                        _ = _saving.Release();
+                    }
                 }
 
             case GetCaptureSettingsCommand:
