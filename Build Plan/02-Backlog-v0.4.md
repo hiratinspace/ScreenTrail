@@ -2607,7 +2607,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC3 No package in either lock was published less than a week before the change, and none comes from outside the npm registry.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** In progress (2026-12-24), branch `st-169-site-dependencies-together`.
+- **Status:** Built (2026-12-24), draft pull request #472, not merged. Both lock files moved together; every changed package was at least 8 days old. Unit 62, end-to-end 82 passed and 4 skipped, unchanged.
 
 ---
 
