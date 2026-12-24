@@ -88,6 +88,23 @@ public sealed class AdminEndpointsTests(AdminApiFixture api) : IClassFixture<Adm
     }
 
     [Fact]
+    public async Task SeatsTheOperatorSetsAreOnTheTechniciansPagesNextLoad()
+    {
+        var mine = await api.SeedOwnerAsync(seats: 5);
+        var theirs = await api.SeedOwnerAsync("Birch Legal", seats: 5);
+        using var client = api.Owner(mine);
+        using var other = api.Owner(theirs);
+
+        var exit = await api.UseAsync(db => OperatorCommands.SetSeatsAsync(db, mine.TenantId.ToString(), "8", TextWriter.Null, TextWriter.Null, TestContext.Current.CancellationToken));
+
+        Assert.Equal(0, exit);
+        var list = await client.GetFromJsonAsync<TechniciansResponse>(new Uri("/v1/admin/technicians", UriKind.Relative), TestContext.Current.CancellationToken);
+        var otherList = await other.GetFromJsonAsync<TechniciansResponse>(new Uri("/v1/admin/technicians", UriKind.Relative), TestContext.Current.CancellationToken);
+        Assert.Equal(new SeatUsage(0, 8), list!.Seats);
+        Assert.Equal(new SeatUsage(0, 5), otherList!.Seats);
+    }
+
+    [Fact]
     public async Task AnInvitesCodeIsShownOnceAndOnlyItsHashIsKept()
     {
         var owner = await api.SeedOwnerAsync();

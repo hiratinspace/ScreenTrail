@@ -26,6 +26,8 @@ public static class OperatorCommands
 
     public const string OffboardUsage = "--offboard-tenant <tenant-id> [--confirm <tenant name>]";
 
+    public const string SetSeatsUsage = "--set-seats <tenant-id> <seats>";
+
     /// <summary>
     /// Issues an invite for a tenant, or for a new one (<c>new:Name[:seats]</c>), and prints its code once.
     /// The address is held to the web admin's rule and lower-cased as the web admin stores it, so one
@@ -108,6 +110,17 @@ public static class OperatorCommands
         await output.WriteLineAsync($"code    {issued.Code}").ConfigureAwait(false);
         return 0;
     }
+
+    /// <summary>
+    /// Sets how many devices a tenant may have active, 1 to <see cref="MaxSeats"/>.
+    /// </summary>
+    public static Task<int> SetSeatsAsync(
+        ScreenTrailContext db,
+        string? tenantId,
+        string? seats,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken ct = default) => throw new NotImplementedException();
 
     /// <summary>
     /// Deletes every row of a tenant, but only when <paramref name="confirm"/> is the tenant's name as
