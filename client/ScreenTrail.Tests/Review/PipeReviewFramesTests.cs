@@ -1,4 +1,3 @@
-using System.IO.Pipes;
 using System.Security.Cryptography;
 using ScreenTrail.Core.Ipc;
 using ScreenTrail.Core.Privacy;
@@ -206,7 +205,7 @@ public sealed class PipeReviewFramesTests : IAsyncDisposable
         await _store.FinalizeSessionAsync("s1", new FinalizeInfo(10_000, false));
 
         var handler = new ReviewOnlyController(new ReviewCommands(_store, new PaintingMasker(painted ?? PaintedBytes)));
-        _server = new IpcServer(IpcServer.DefaultPipeFactory(_pipeName), _token, new AcceptAll(), handler, _store, "0.0.1-test");
+        _server = new IpcServer(IpcServer.DefaultPipeFactory(_pipeName), _token, new AnyClient(), handler, _store, "0.0.1-test");
         _server.Start();
 
         _connection = new CaptureConnection(
@@ -280,11 +279,6 @@ public sealed class PipeReviewFramesTests : IAsyncDisposable
     private sealed class PaintingMasker(byte[] painted) : IFrameMasker
     {
         public MaskedImage Mask(ReadOnlyMemory<byte> image, IReadOnlyList<MaskedRegion> regions, int maxEdge) => new(painted, 1600, 900);
-    }
-
-    private sealed class AcceptAll : IClientVerifier
-    {
-        public ValueTask<string?> VerifyAsync(PipeStream connection, CancellationToken ct = default) => ValueTask.FromResult<string?>(null);
     }
 
     private sealed class FixedKey(byte[] key) : IStoreKeyProvider

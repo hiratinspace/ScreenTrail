@@ -907,17 +907,4 @@ public sealed class ScopePolicyTests
     /// </param>
     private static ForegroundWindowInfo Browser(string title, string? url = null) =>
         Window("chrome", title) with { BrowserUrl = url };
-
-    private sealed class ManualTime(DateTimeOffset start) : TimeProvider
-    {
-        private long _ticks = start.UtcTicks;
-
-        public override DateTimeOffset GetUtcNow() => new(_ticks, TimeSpan.Zero);
-
-        public override long GetTimestamp() => _ticks;
-
-        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-
-        public void Advance(TimeSpan by) => _ticks += by.Ticks;
-    }
 }

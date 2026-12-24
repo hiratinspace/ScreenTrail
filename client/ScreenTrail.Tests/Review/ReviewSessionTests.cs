@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Security.Cryptography;
 using ScreenTrail.Core.Review;
 using ScreenTrail.Core.Sessions;
@@ -62,7 +63,7 @@ public sealed class ReviewSessionTests : IAsyncDisposable
     {
         // Every method here is addressed by id, and the discard is irreversible. An empty id would match no
         // row and quietly do nothing, which reads exactly like a discard that worked.
-        Assert.Throws<ArgumentException>(() => new ReviewSession(new UnusedStore(), "  "));
+        Assert.Throws<ArgumentException>(() => new ReviewSession(DispatchProxy.Create<ISessionStore, UnusedStore>(), "  "));
     }
 
     public async ValueTask DisposeAsync()
@@ -102,102 +103,12 @@ public sealed class ReviewSessionTests : IAsyncDisposable
         public byte[] GetKey() => (byte[])key.Clone();
     }
 
-    /// <summary>Never touched: the constructor must refuse before it can reach a store at all.</summary>
-    private sealed class UnusedStore : ISessionStore
+    /// <summary>
+    /// Never touched: the constructor must refuse before it can reach a store at all. Every call throws.
+    /// Not sealed, because DispatchProxy derives from it.
+    /// </summary>
+    public class UnusedStore : DispatchProxy
     {
-        public Task<IReadOnlyDictionary<string, long>> GetFrameImageSizesAsync(string sessionId, CancellationToken ct = default) =>
-            throw new NotSupportedException();
-
-        public Task CreateSessionAsync(NewSession session, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<bool> AppendEventAsync(string sessionId, SessionEvent sessionEvent, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<bool> AppendTranscriptAsync(string sessionId, TranscriptSegment segment, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task RecordPurgedFramesAsync(string sessionId, int count, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<bool> SaveRedactedFrameAsync(string sessionId, StagedFrame frame, RedactionOutcome outcome, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<int> CountPendingFramesAsync(string sessionId, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<int> CountAllPendingFramesAsync(CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task DiscardPendingFrameAsync(string frameId, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<int> PurgePendingFramesAsync(string sessionId, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task SetFrameExcludedAsync(string frameId, bool excluded, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task SaveDraftAsync(string sessionId, DraftNote draft, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<DraftNote?> LoadOriginalDraftAsync(string sessionId, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task FinalizeSessionAsync(string sessionId, FinalizeInfo info, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task SetSessionStateAsync(string sessionId, string state, string? reason, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<bool> SetSessionStateUnlessSettledAsync(string sessionId, string state, string? reason, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task SaveReadyDraftAsync(string sessionId, DraftNote draft, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<bool> SetSessionStateIfAsync(string sessionId, string expected, string state, string? reason, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<IReadOnlyList<string>> ListSessionsInStatesAsync(IReadOnlyCollection<string> states, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<long> GetLastTimestampAsync(string sessionId, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<IReadOnlyList<string>> ListSessionsWithRawDataOlderThanAsync(DateTimeOffset cutoff, string? activeSessionId = null, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<int> PurgeRawDataAsync(string sessionId, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<int> DiscardSessionAsync(string sessionId, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<int> DiscardSessionsAsync(IReadOnlyList<string> sessionIds, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<IReadOnlyList<string>> ListUnfinishedDiscardsAsync(CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<bool> PurgeDiscardedContentAsync(string sessionId, int chunk, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<bool> MarkPublishedAsync(string sessionId, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<PublishRecord?> GetPublishRecordAsync(string sessionId, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<bool> SavePublishRecordAsync(string sessionId, IReadOnlyDictionary<string, string> outcomes, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<bool> SavePublishedTicketAsync(string sessionId, string ticketId, string? company, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<int> CountUnconfirmedPublishesAsync(CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<bool> DeleteFrameAsync(string frameId, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task ApplyUserBlurAsync(string frameId, ReadOnlyMemory<byte> image, MaskedRegion region, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<double> FreeSpaceFractionAsync(CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task VacuumAsync(CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<Session?> LoadSessionAsync(string sessionId, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<string?> DraftFailureReasonAsync(string sessionId, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<byte[]?> GetRedactedFrameImageAsync(string frameId, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<StoredFrameImage?> GetRedactedFrameForBlurAsync(string frameId, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<FrameText?> GetRedactedFrameTextAsync(string frameId, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task DeleteSessionAsync(string sessionId, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<IReadOnlyList<SessionSummary>> ListSessionsAsync(int limit = 1000, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<SessionSummary?> GetSessionSummaryAsync(string sessionId, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<LastQueuedDraft?> GetLastDraftPendingAsync(CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<IReadOnlyList<AuditEntry>> GetAuditAsync(string? sessionId = null, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<int> GetSchemaVersionAsync(CancellationToken ct = default) => throw new NotSupportedException();
-
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => throw new NotSupportedException();
     }
 }

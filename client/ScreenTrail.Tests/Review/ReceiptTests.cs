@@ -171,20 +171,6 @@ public sealed class ReceiptTests
         Assert.All(copy, line => Assert.DoesNotContain("—", line ?? string.Empty, StringComparison.Ordinal));
     }
 
-    private static Frame Frame(string id, int masked) => new()
-    {
-        Id = id,
-        TsMs = 0,
-        Trigger = FrameTrigger.Click,
-        Image = $"{id}.png",
-        Width = 1920,
-        Height = 1080,
-        RedactionPending = false,
-        MaskedRegions = [.. Enumerable.Range(0, masked).Select(_ => new MaskedRegion { X = 0, Y = 0, Width = 10, Height = 10, Kind = MaskKind.Password })],
-        SensitiveContext = false,
-        ExcludedByUser = false,
-    };
-
     private static PublishPanel Panel(Func<Destination, DestinationResult> result, DraftNote? draft = null) => new(
         Session(draft: draft ?? Draft()),
         Both,

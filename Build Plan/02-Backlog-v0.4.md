@@ -2419,6 +2419,19 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 
 ---
 
+### **ST-145 · Client tests: share the helpers that are exact copies**
+- **Why:** Several test files in `client/ScreenTrail.Tests` carry private copies of the same small fake or helper. One shared copy each is less code to keep in step. No product code changes.
+- **Acceptance criteria:**
+  - AC1 Each helper that existed as exact copies exists once; the private copies are gone.
+  - AC2 The Mac test run reports the same 5807 tests, all passing; the list of test names is unchanged.
+  - AC3 No assertion is removed or weakened; a guard test file changes nothing but the shared fake it uses.
+  - AC4 No new warnings.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-13), draft pull request #442, not merged. Eleven helpers shared (26 test files, 430 lines removed, 109 added; the idle timer tests keep their own clock, which one of their tests needs); the Mac run is 5807 tests before and after with the same names. Left alone because the copies differ: the three Diagnostics builders and the contrast parser in `RenderHarnessTests`.
+
+---
+
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
 
 The v0.4 sprint plan stopped describing the build once tickets were taken out of order (ST-079 in "Sprint 14"

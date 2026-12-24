@@ -23,7 +23,7 @@ public sealed class OutboxDrainTests : IAsyncDisposable
     {
         var ct = TestContext.Current.CancellationToken;
         var at = DateTimeOffset.UtcNow;
-        var store = new ThrowsOnceStore();
+        var store = new FakeOutboxStore { NextTakeFails = new IOException("database or disk is full") };
         store.Items.Add(Item("o1", "s1", OutboxKind.Draft, at.AddMinutes(-1)));
         var sent = new List<string>();
         var outbox = new Core.Outbox.Outbox(store, (item, _) =>
@@ -219,41 +219,6 @@ public sealed class OutboxDrainTests : IAsyncDisposable
         {
             File.Delete(_path + suffix);
         }
-    }
-
-    /// <summary>The queue in a list whose first look for due work fails, as a full disk makes it fail.</summary>
-    private sealed class ThrowsOnceStore : IOutboxStore
-    {
-        private int _takes;
-
-        public List<OutboxItem> Items { get; } = [];
-
-        public Task<bool> EnqueueAsync(OutboxItem item, CancellationToken ct = default)
-        {
-            Items.Add(item);
-            return Task.FromResult(true);
-        }
-
-        public Task<OutboxItem?> TakeDueAsync(DateTimeOffset now, CancellationToken ct = default) =>
-            ++_takes == 1
-                ? throw new IOException("database or disk is full")
-                : Task.FromResult(Items.FirstOrDefault(item => item.State == OutboxState.Pending && item.DueAt <= now));
-
-        public Task<OutboxItem?> TakeUncertainAsync(CancellationToken ct = default) => Task.FromResult<OutboxItem?>(null);
-
-        public Task<bool> UpdateAsync(OutboxItem item, CancellationToken ct = default)
-        {
-            var at = Items.FindIndex(existing => existing.Id == item.Id);
-            if (at >= 0)
-            {
-                Items[at] = item;
-            }
-
-            return Task.FromResult(at >= 0);
-        }
-
-        public Task<OutboxWaiting> CountWaitingAsync(CancellationToken ct = default) =>
-            Task.FromResult(new OutboxWaiting(Items.Count(item => item.State == OutboxState.Pending), 0, 0));
     }
 
     private sealed class FixedKey(byte[] key) : IStoreKeyProvider
