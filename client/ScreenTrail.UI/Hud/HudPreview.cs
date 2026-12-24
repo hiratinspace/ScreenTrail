@@ -38,6 +38,9 @@ internal static class HudPreview
         // Redaction backlog, which shares the pill with everything else and is the piece most likely to
         // run into its neighbours.
         yield return ("redacting", For(CaptureStates.Recording, elapsedMs: 761_000, pending: 3), HudTone.Recording);
+
+        // A finished session's draft waiting to be sent, with its two buttons (ST-173).
+        yield return ("held", Held(), HudTone.Idle);
     }
 
     public static async Task CaptureAsync(string directory)
@@ -97,7 +100,7 @@ internal static class HudPreview
         }
 
         // The pill at 150% and in a 200% render (C-H13), in dark and light, recording and clicked open.
-        foreach (var (name, model) in new[] { ("recording", For(CaptureStates.Recording, elapsedMs: 761_000)), ("expanded", Expanded()) })
+        foreach (var (name, model) in new[] { ("recording", For(CaptureStates.Recording, elapsedMs: 761_000)), ("expanded", Expanded()), ("held", Held()) })
         {
             var window = new HudWindow { DataContext = model, WindowStartupLocation = WindowStartupLocation.Manual, Left = -4000, Top = -4000 };
             window.Show();
@@ -159,6 +162,10 @@ internal static class HudPreview
         offline.Expanded = true;
         yield return ("expanded-offline-no-mic", offline, HudTone.Recording);
     }
+
+    /// <summary>A finished session's draft with 25 seconds of its hold left (ST-173).</summary>
+    private static HudViewModel Held() =>
+        Session(new PreviewTime(), Capture(CaptureStates.DraftPending) with { HeldSessionId = "preview", HeldMs = 25_000 }).Model;
 
     /// <summary>
     /// The pill's buttons hovered, pressed and with keyboard focus (C-H13), every button in the state at

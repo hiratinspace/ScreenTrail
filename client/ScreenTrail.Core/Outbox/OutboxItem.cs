@@ -50,7 +50,30 @@ public enum OutboxState
 /// JSON for the sender. It never holds anything the session does not already hold, and it is deleted with
 /// the session's raw data rather than outliving it.
 /// </param>
-public sealed record NewOutboxItem(string SessionId, OutboxKind Kind, string IdempotencyKey, string Payload);
+public sealed record NewOutboxItem(string SessionId, OutboxKind Kind, string IdempotencyKey, string Payload)
+{
+    /// <summary>How long it waits before its first attempt (ST-173), so it can be taken back untouched. None by default.</summary>
+    public TimeSpan Hold { get; init; }
+}
+
+/// <param name="DueAt">When the hold ends and the draft may be sent.</param>
+public sealed record HeldDraft(string SessionId, DateTimeOffset DueAt);
+
+/// <summary>
+/// Drafts waiting out their hold (ST-173): queued, never tried, not due yet. Each change is one statement on
+/// the queue, so a draft is either taken back or released before the sender can see it, or not at all.
+/// </summary>
+public interface IHeldDrafts
+{
+    /// <summary>The held draft queued last, or null.</summary>
+    Task<HeldDraft?> GetHeldDraftAsync(DateTimeOffset now, CancellationToken ct = default);
+
+    /// <summary>Makes the session's held draft due now. False when nothing was held for it.</summary>
+    Task<bool> ReleaseHeldDraftAsync(string sessionId, DateTimeOffset now, CancellationToken ct = default);
+
+    /// <summary>Takes the session's held draft out of the queue, so no request is ever made. False when nothing was held for it.</summary>
+    Task<bool> TakeBackHeldDraftAsync(string sessionId, DateTimeOffset now, CancellationToken ct = default);
+}
 
 /// <param name="Attempts">How many times it has been sent. The backoff and the ceiling read this.</param>
 /// <param name="DueAt">Not before this. A drain that runs early leaves it alone.</param>

@@ -68,14 +68,20 @@ public sealed record HudSnapshot(
     public long? SessionMs { get; init; }
 
     /// <summary>
+    /// What is left of the hold before a finished session's draft is sent (ST-173), in the clock's place
+    /// after "Sending the draft in". Null when nothing is held, and while a session is under way (INV-4).
+    /// </summary>
+    public long? HeldMs { get; init; }
+
+    /// <summary>
     /// The masking segment's words beside the shield: "Masking 3"; null with nothing to mask. A shield beside
     /// a bare number read as "3 masked", the opposite of 3 screenshots still hidden until masking finishes
     /// (review finding C-H11, design system amendment 20).
     /// </summary>
     public string? Masking => PendingRedactions > 0 ? string.Create(CultureInfo.InvariantCulture, $"Masking {PendingRedactions}") : null;
 
-    /// <summary>The session's clock, mm:ss or h:mm:ss; null outside a session.</summary>
-    public string? Timer => SessionMs is { } ms ? HudState.Elapsed(ms) : null;
+    /// <summary>The session's clock, mm:ss or h:mm:ss, or what is left of the hold, m:ss; null otherwise.</summary>
+    public string? Timer => HeldMs is { } left ? HudState.Left(left) : SessionMs is { } ms ? HudState.Elapsed(ms) : null;
 
     /// <summary>
     /// What a screen reader says for the pill (Spec §7: "Recording, 12 minutes 41 seconds, 3 items
@@ -88,6 +94,11 @@ public sealed record HudSnapshot(
         get
         {
             var parts = new List<string> { Announcement };
+            if (HeldMs is { } left)
+            {
+                parts.Add($"{HudState.SpokenDuration(HudState.WholeSeconds(left) * 1000)} left");
+            }
+
             if (SessionMs is { } ms)
             {
                 parts.Add(HudState.SpokenDuration(ms));
@@ -117,7 +128,7 @@ public sealed record HudSnapshot(
     /// The state without the clock: what is announced when it changes. The clock changes every second and
     /// is read when the technician asks, never interrupting them.
     /// </summary>
-    public string Announcement => RecordingMs is not null ? "Recording" : State.Tooltip is { } why ? $"{State.Text}. {why}" : State.Text;
+    public string Announcement => HeldMs is not null ? HudState.HeldAnnouncement : RecordingMs is not null ? "Recording" : State.Tooltip is { } why ? $"{State.Text}. {why}" : State.Text;
 }
 
 /// <summary>
@@ -144,7 +155,8 @@ public static class HudState
         bool online = true,
         bool hidden = false)
     {
-        var state = Segment(capture);
+        var held = Held(capture);
+        var state = held is null ? Segment(capture) : new HudSegment(HudTone.Idle, HudGlyphs.Busy, HeldText, HeldTooltip);
 
         return new HudSnapshot(
             state,
@@ -157,6 +169,7 @@ public static class HudState
             // silent-capture path wearing a convenience's clothes. The tray icon remains either way.
             Visible: !hidden || !KnownIdle(capture))
         {
+            HeldMs = held,
             RecordingMs = capture?.State == CaptureStates.Recording ? Math.Max(0, capture.ElapsedMs ?? 0) : null,
             SessionMs = capture switch
             {
@@ -166,6 +179,27 @@ public static class HudState
             },
         };
     }
+
+    public const string HeldText = "Sending the draft in";
+
+    public const string HeldTooltip = "Nothing of this session has been sent. Discard deletes it from this PC.";
+
+    /// <summary>Said once when the hold starts, with no number in it, so the countdown is not read out.</summary>
+    public const string HeldAnnouncement = "Not recording. The draft is sent shortly. Nothing has been sent yet: choose Discard or Send now.";
+
+    /// <summary>
+    /// What is left of the hold, where the pill may say so (ST-173): between sessions only. While one is
+    /// captured the pill is about that and nothing else (INV-4), and the tray has the countdown.
+    /// </summary>
+    public static long? Held(CaptureStateSnapshot? capture) =>
+        capture is { State: CaptureStates.DraftPending or CaptureStates.Idle, HeldSessionId.Length: > 0, HeldMs: > 0 and var left } ? left : null;
+
+    /// <summary>A countdown's whole seconds, rounded up: it reads 0:01 until the draft goes.</summary>
+    public static long WholeSeconds(long milliseconds) => (Math.Max(0, milliseconds) + 999) / 1000;
+
+    /// <summary>"0:25", a countdown.</summary>
+    public static string Left(long milliseconds) =>
+        WholeSeconds(milliseconds) is var s ? string.Create(CultureInfo.InvariantCulture, $"{s / 60}:{s % 60:00}") : string.Empty;
 
     /// <summary>"12 minutes 41 seconds", the clock in words for a screen reader.</summary>
     public static string SpokenDuration(long milliseconds)

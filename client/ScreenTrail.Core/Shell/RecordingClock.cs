@@ -90,7 +90,7 @@ public sealed class RecordingClock : IDisposable
     /// </summary>
     public CaptureStateSnapshot? Show(CaptureStateSnapshot? capture)
     {
-        if (capture?.ElapsedMs is not { } reported)
+        if (capture is null or { ElapsedMs: null, HeldMs: null })
         {
             return capture;
         }
@@ -102,9 +102,21 @@ public sealed class RecordingClock : IDisposable
                 return capture;
             }
 
-            var now = Now(capture, reported);
-            _shownMs = now;
-            return now == reported ? capture : capture with { ElapsedMs = now };
+            if (capture.ElapsedMs is { } reported)
+            {
+                var now = Now(capture, reported);
+                _shownMs = now;
+                capture = now == reported ? capture : capture with { ElapsedMs = now };
+            }
+
+            // The hold counts down the same way (ST-173). At nothing left it is over: the draft may be on its way.
+            return HeldLeft() switch
+            {
+                { } left when left == capture.HeldMs => capture,
+                > 0 and var left => capture with { HeldMs = left },
+                null => capture,
+                _ => capture with { HeldMs = null, HeldSessionId = null },
+            };
         }
     }
 
@@ -165,7 +177,7 @@ public sealed class RecordingClock : IDisposable
                 _shownMs = 0;
             }
 
-            _running = capture is { State: CaptureStates.Recording, ElapsedMs: not null };
+            _running = Counting();
             Arm();
         }
     }
@@ -200,9 +212,17 @@ public sealed class RecordingClock : IDisposable
 
         lock (_gate)
         {
+            _running = _running && Counting();
             Arm();
         }
     }
+
+    /// <summary>Whether anything moves: a session recording, or a draft waiting out its hold. Under the gate.</summary>
+    private bool Counting() => _observed is { State: CaptureStates.Recording, ElapsedMs: not null } || HeldLeft() > 0;
+
+    /// <summary>What is left of the hold now, 0 once it is over, null when nothing was held. Under the gate.</summary>
+    private long? HeldLeft() =>
+        _observed?.HeldMs is { } held ? Math.Max(0, held - (long)_time.GetElapsedTime(_receivedAt).TotalMilliseconds) : null;
 
     /// <summary>
     /// One shot, aimed just past the next whole second of the time as it now stands, and aimed again from
@@ -211,15 +231,26 @@ public sealed class RecordingClock : IDisposable
     /// </summary>
     private void Arm()
     {
-        if (!_running || _disposed || _observed?.ElapsedMs is not { } reported)
+        if (!_running || _disposed || _observed is null)
         {
             _ = _timer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
             return;
         }
 
         var second = (long)TickEvery.TotalMilliseconds;
-        var now = Now(_observed, reported);
-        var due = TimeSpan.FromMilliseconds(second - (now % second)) + PastTheSecond;
+        var next = second;
+        if (_observed is { State: CaptureStates.Recording, ElapsedMs: { } reported })
+        {
+            next = second - (Now(_observed, reported) % second);
+        }
+
+        if (HeldLeft() is > 0 and var left)
+        {
+            // Counting down, the number turns as the remainder runs out.
+            next = Math.Min(next, left % second is > 0 and var part ? part : second);
+        }
+
+        var due = TimeSpan.FromMilliseconds(next) + PastTheSecond;
         _ = _timer.Change(due, Timeout.InfiniteTimeSpan);
     }
 

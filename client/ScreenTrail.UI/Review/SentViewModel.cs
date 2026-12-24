@@ -26,6 +26,9 @@ public sealed partial class SentViewModel : ObservableObject
         Show(sent);
     }
 
+    /// <summary>The answer the line was written from, for the discard dialog (ST-173).</summary>
+    public SentReported? Sent { get; private set; }
+
     [ObservableProperty]
     public partial string Line { get; private set; } = string.Empty;
 
@@ -67,6 +70,7 @@ public sealed partial class SentViewModel : ObservableObject
 
     private void Show(SentReported? sent)
     {
+        Sent = sent;
         var summary = SentLine.Describe(sent, _session, _published);
         Line = summary.Line;
         Details = summary.Details;

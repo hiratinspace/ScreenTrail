@@ -29,6 +29,14 @@ public sealed partial class HudViewModel : ObservableObject
     private readonly Lock _refreshing = new();
     private readonly HudTimeline _timeline;
     private bool _hiddenForThisSession;
+    private readonly TimeProvider _time;
+    private long? _heldSince;
+
+    /// <summary>
+    /// How long Discard and Send now ignore a press after they appear (ST-173): they come up where Stop was,
+    /// and the second half of a double-click on Stop must not throw the session away.
+    /// </summary>
+    internal static readonly TimeSpan HeldGuard = TimeSpan.FromSeconds(1);
 
     /// <param name="shell">The store the pill reads.</param>
     /// <param name="clock">
@@ -45,6 +53,7 @@ public sealed partial class HudViewModel : ObservableObject
         _shell = shell;
         _clock = clock;
         _timeline = new HudTimeline(time);
+        _time = time ?? TimeProvider.System;
         _shell.Changed += _ => Refresh(observe: true);
 
         // The clock's tick redraws the number, and only the number moves: the state is re-read from the
@@ -67,6 +76,12 @@ public sealed partial class HudViewModel : ObservableObject
 
     /// <summary>Raised by the pill's Stop button: stop and draft, as the tray's item does.</summary>
     public event Action? StopRequested;
+
+    /// <summary>Raised by the pill's Discard while a finished session's draft is held (ST-173).</summary>
+    public event Action? DiscardHeldRequested;
+
+    /// <summary>Raised by the pill's Send now, beside it.</summary>
+    public event Action? SendHeldRequested;
 
     [ObservableProperty]
     private HudSnapshot _snapshot = HudState.For(null);
@@ -114,6 +129,9 @@ public sealed partial class HudViewModel : ObservableObject
 
     /// <inheritdoc cref="MarkButton"/>
     public HudControl StopButton => StopControl ?? HudControls.Stop;
+
+    /// <summary>Discard and Send now, while a finished session's draft is held (ST-173).</summary>
+    public bool ShowHeldControls { get; private set; }
 
     public bool ShowMarkControl => MarkControl is not null;
 
@@ -228,6 +246,32 @@ public sealed partial class HudViewModel : ObservableObject
     [RelayCommand]
     private void Stop() => StopRequested?.Invoke();
 
+    [RelayCommand]
+    private void DiscardHeld()
+    {
+        if (HeldIsUp())
+        {
+            DiscardHeldRequested?.Invoke();
+        }
+    }
+
+    [RelayCommand]
+    private void SendHeld()
+    {
+        if (HeldIsUp())
+        {
+            SendHeldRequested?.Invoke();
+        }
+    }
+
+    private bool HeldIsUp()
+    {
+        lock (_refreshing)
+        {
+            return _heldSince is { } since && _time.GetElapsedTime(since) >= HeldGuard;
+        }
+    }
+
     /// <summary>The service accepted a mark the pill sent: it joins the expanded pill's events.</summary>
     public void MomentMarked()
     {
@@ -268,6 +312,9 @@ public sealed partial class HudViewModel : ObservableObject
             MarkControl = controls.FirstOrDefault(c => c.Action is HudAction.Mark);
             PauseControl = controls.FirstOrDefault(c => c.Action is HudAction.Pause or HudAction.Resume);
             StopControl = controls.FirstOrDefault(c => c.Action is HudAction.Stop);
+
+            ShowHeldControls = controls.Any(c => c.Action is HudAction.DiscardHeld);
+            _heldSince = ShowHeldControls ? _heldSince ?? _time.GetTimestamp() : null;
 
             if (observe && _timeline.Observe(capture))
             {
@@ -317,6 +364,7 @@ public sealed partial class HudViewModel : ObservableObject
         OnPropertyChanged(nameof(MarkButton));
         OnPropertyChanged(nameof(PauseButton));
         OnPropertyChanged(nameof(StopButton));
+        OnPropertyChanged(nameof(ShowHeldControls));
         OnPropertyChanged(nameof(ShowMarkControl));
         OnPropertyChanged(nameof(ShowPauseControl));
         OnPropertyChanged(nameof(ShowStopControl));

@@ -14,6 +14,8 @@ namespace ScreenTrail.Shared.Ipc;
 [JsonDerivedType(typeof(StopCommand), "stop")]
 [JsonDerivedType(typeof(DiscardCommand), "discard")]
 [JsonDerivedType(typeof(DiscardSessionsCommand), "discard_sessions")]
+[JsonDerivedType(typeof(SendHeldDraftCommand), "send_held_draft")]
+[JsonDerivedType(typeof(DiscardHeldDraftCommand), "discard_held_draft")]
 [JsonDerivedType(typeof(MarkMomentCommand), "mark_moment")]
 [JsonDerivedType(typeof(GetStateCommand), "get_state")]
 [JsonDerivedType(typeof(GetCapabilitiesCommand), "get_capabilities")]
@@ -102,6 +104,24 @@ public sealed record PauseCommand : IpcCommand;
 public sealed record ResumeCommand : IpcCommand;
 
 public sealed record StopCommand : IpcCommand;
+
+/// <summary>Sends a held draft now instead of when its hold ends (ST-173, contract v22). Refused once nothing is held for that session.</summary>
+public sealed record SendHeldDraftCommand : IpcCommand
+{
+    [JsonPropertyName("session_id")]
+    public required string SessionId { get; init; }
+}
+
+/// <summary>
+/// Throws away a session whose draft is still held (ST-173, contract v22). One step, with no confirmation
+/// token: nothing of the session has left this PC, and the service refuses once the hold has ended, when
+/// <see cref="DiscardSessionsCommand"/> and its typed word are the way.
+/// </summary>
+public sealed record DiscardHeldDraftCommand : IpcCommand
+{
+    [JsonPropertyName("session_id")]
+    public required string SessionId { get; init; }
+}
 
 /// <summary>
 /// Throws away the session being recorded, and everything captured in it.
@@ -1151,6 +1171,19 @@ public sealed record CaptureStateSnapshot
     [JsonPropertyName("draft_company")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DraftCompany { get; init; }
+
+    /// <summary>
+    /// The finished session whose draft is held before it is sent (ST-173, contract v22), with
+    /// <see cref="HeldMs"/>. It may not be <see cref="SessionId"/>: another session can start meanwhile.
+    /// </summary>
+    [JsonPropertyName("held_session_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? HeldSessionId { get; init; }
+
+    /// <summary>How much of the hold was left when this snapshot was made. Absent when nothing is held.</summary>
+    [JsonPropertyName("held_ms")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? HeldMs { get; init; }
 
     public static CaptureStateSnapshot Idle { get; } = new() { State = CaptureStates.Idle };
 }

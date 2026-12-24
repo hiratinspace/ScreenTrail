@@ -135,7 +135,7 @@ internal sealed class TrayMenuRenderer : Forms.ToolStripRenderer
     }
 
     /// <summary>Whether the row deletes something: "Discard session…", drawn in the danger colour (review finding C-T4).</summary>
-    internal static bool Destructive(Forms.ToolStripItem item) => (item.Tag as TrayRowTag)?.Command == Core.Shell.TrayCommand.Discard;
+    internal static bool Destructive(Forms.ToolStripItem item) => (item.Tag as TrayRowTag)?.Command is Core.Shell.TrayCommand.Discard or Core.Shell.TrayCommand.DiscardHeld;
 
     /// <summary>The chord's face: 12 px, as TrayIconHost sets it from the tokens; the row's own when unset.</summary>
     internal Font? ShortcutFont { get; set; }

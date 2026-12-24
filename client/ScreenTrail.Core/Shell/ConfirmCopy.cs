@@ -48,6 +48,21 @@ public static class ConfirmCopy
         "Keep it",
         ConfirmTone.Danger);
 
+    public const string AlreadySent = "The draft request for this session has already left this PC. ScreenTrail's server does not keep it.";
+
+    public const string MaybeSent = "The draft request for this session may already have left this PC. ScreenTrail's server does not keep it.";
+
+    /// <summary>
+    /// The same question, with one honest line more when the session's audit rows say its draft request went
+    /// (ST-173). Rows that cannot be read add nothing: the dialog claims only what is known.
+    /// </summary>
+    public static ConfirmWords DiscardAfter(Shared.Ipc.SentReported? sent) => sent switch
+    {
+        { Hosts.Count: > 0 } => DiscardSession with { Consequence = $"{DiscardSession.Consequence}\n\n{AlreadySent}" },
+        { Unanswered: > 0 } => DiscardSession with { Consequence = $"{DiscardSession.Consequence}\n\n{MaybeSent}" },
+        _ => DiscardSession,
+    };
+
     /// <summary>Spec §5 S6 Delete everything, typed with the phrase the service gives.</summary>
     public static ConfirmWords DeleteEverything { get; } = new(
         "Delete everything on this PC?",

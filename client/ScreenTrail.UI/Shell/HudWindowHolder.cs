@@ -52,6 +52,8 @@ internal sealed class HudWindowHolder
         _model.PauseRequested += () => _ = connection.SendAsync(id => new PauseCommand { RequestId = id });
         _model.ResumeRequested += () => _ = connection.SendAsync(id => new ResumeCommand { RequestId = id });
         _model.StopRequested += () => _ = connection.SendAsync(id => new StopCommand { RequestId = id });
+        _model.DiscardHeldRequested += () => DiscardHeldRequested?.Invoke();
+        _model.SendHeldRequested += () => SendHeldRequested?.Invoke();
         var gestures = new HudGestures(_model, () => _hud.Visible);
         gestures.ReviewRequested += () => ReviewRequested?.Invoke();
         gestures.HideRequested += () => HideRequested?.Invoke();
@@ -75,6 +77,11 @@ internal sealed class HudWindowHolder
 
     /// <summary>The technician double-clicked the pill: Review for the running session (Spec §5 S2).</summary>
     public event Action? ReviewRequested;
+
+    /// <summary>The pill's Discard and Send now while a draft is held (ST-173). The shell sends them, as the tray's.</summary>
+    public event Action? DiscardHeldRequested;
+
+    public event Action? SendHeldRequested;
 
     /// <summary>
     /// The technician right-clicked the pill away. The shell owns the hidden flag, because the tray's menu

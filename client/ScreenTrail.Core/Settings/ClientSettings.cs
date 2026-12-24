@@ -24,6 +24,11 @@ public static class ClientSettingsRules
             problems.Add($"Retention is between {ClientSettings.MinRetentionDays} and {ClientSettings.MaxRetentionDays} days.");
         }
 
+        if (settings.SendHoldSeconds is < 0 or > ClientSettings.MaxSendHoldSeconds)
+        {
+            problems.Add($"The wait before a draft is sent is between 0 and {ClientSettings.MaxSendHoldSeconds} seconds.");
+        }
+
         foreach (var pattern in settings.CustomPatterns)
         {
             if (RedactionPolicy.ValidateCustomPattern(pattern) is { } problem)
@@ -99,7 +104,7 @@ public static class ClientSettingsRules
     /// <summary>
     /// Whether going from <paramref name="before"/> to <paramref name="after"/> needs a confirmation token on
     /// the pipe (DEC-06, A-03 (d)): any redaction switch changed, either way, or a custom pattern, an excluded
-    /// app or the technician's own local-only taken away. Adding protection needs none.
+    /// app or the technician's own local-only taken away, or the wait before sending made shorter. Adding protection needs none.
     /// </summary>
     public static bool NeedsConfirmation(ClientSettings before, ClientSettings after)
     {
@@ -113,6 +118,7 @@ public static class ClientSettingsRules
             || before.Passwords != after.Passwords
             || before.Emails != after.Emails
             || (before.LocalOnly && !after.LocalOnly)
+            || after.SendHoldSeconds < before.SendHoldSeconds
             || before.CustomPatterns.Except(after.CustomPatterns, StringComparer.Ordinal).Any()
             || before.ExcludedProcesses.Except(after.ExcludedProcesses, StringComparer.OrdinalIgnoreCase).Any();
     }
@@ -132,8 +138,10 @@ public static class ClientSettingsRules
         var defaults = new ClientSettings();
         int[] retentions = [.. new[] { found?.RetentionDays, lastApplied?.RetentionDays }.OfType<int>()];
         var retention = retentions.Where(d => d is >= ClientSettings.MinRetentionDays and <= ClientSettings.MaxRetentionDays).DefaultIfEmpty(defaults.RetentionDays).First();
+        int[] holds = [.. new[] { found?.SendHoldSeconds, lastApplied?.SendHoldSeconds }.OfType<int>().Where(s => s is >= 0 and <= ClientSettings.MaxSendHoldSeconds)];
         return new ClientSettings
         {
+            SendHoldSeconds = holds.Append(defaults.SendHoldSeconds).Max(),
             LocalOnly = true,
             Telemetry = false,
             RetentionDays = retention,

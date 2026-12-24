@@ -30,6 +30,12 @@ public enum TrayCommand
     /// <summary>The typed-confirmation discard of the session the service is on (Spec §3, v0.4.1 Q3).</summary>
     Discard,
 
+    /// <summary><c>discard_held_draft</c>: the last session goes before anything of it is sent (ST-173).</summary>
+    DiscardHeld,
+
+    /// <summary><c>send_held_draft</c>: the held draft goes now.</summary>
+    SendHeld,
+
     /// <summary>The shell, on Review of the newest draft, or on Review when there is none.</summary>
     OpenLastDraft,
 
@@ -119,6 +125,11 @@ public static class TrayMenu
 
     public const string DiscardText = "&Discard session…";
 
+    /// <summary>While a draft is held (ST-173). It acts at once, so no ellipsis.</summary>
+    public const string DiscardHeldText = "Dis&card the last session before it is sent";
+
+    public const string SendHeldText = "Send the last session's draft &now";
+
     /// <summary>The rail's name for the table (review finding E-07; it was "Session history").</summary>
     public const string HistoryText = "&All sessions";
 
@@ -172,7 +183,7 @@ public static class TrayMenu
         else if (resting)
         {
             rows.Add(new TrayRow(TrayRowKind.Item, TrayCommand.Start, StartText, StartHotkey, Enabled: true));
-            if (capture!.State != CaptureStates.Idle)
+            if (capture!.State != CaptureStates.Idle && !(capture.HeldMs > 0 && capture.HeldSessionId == capture.SessionId))
             {
                 rows.Add(new TrayRow(TrayRowKind.Item, TrayCommand.Discard, DiscardText, null, Enabled: true));
             }
@@ -204,6 +215,14 @@ public static class TrayMenu
 
             // The service discards from any state with a session, finishing up included.
             rows.Add(new TrayRow(TrayRowKind.Item, TrayCommand.Discard, DiscardText, null, capture is not null && capture.State != CaptureStates.Idle));
+        }
+
+        // A held draft, whatever the state (ST-173). While it is the session the machine rests on, these take
+        // the place of the typed discard above.
+        if (capture is { HeldSessionId: not null, HeldMs: > 0 })
+        {
+            rows.Add(new TrayRow(TrayRowKind.Item, TrayCommand.SendHeld, SendHeldText, null, Enabled: true));
+            rows.Add(new TrayRow(TrayRowKind.Item, TrayCommand.DiscardHeld, DiscardHeldText, null, Enabled: true));
         }
 
         rows.Add(TrayRow.Separator);
@@ -277,6 +296,14 @@ public static class TrayMenu
 
         var words = string.IsNullOrWhiteSpace(result.Error) ? StartRefused : result.Error;
         return new Notification(words, NotificationAction.None, $"tray-start-refused:{words}", "Capture not started");
+    }
+
+    /// <summary>What the balloon says when a held draft could not be discarded or sent, or null when there is nothing to say (ST-173).</summary>
+    public static Notification? HeldRefused(CommandResult result, bool discarding)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        var words = string.IsNullOrWhiteSpace(result.Error) ? ConfirmedAction.NotConnected : result.Error;
+        return result.Ok ? null : new Notification(words, NotificationAction.None, $"held-refused:{words}", discarding ? "Session not discarded" : "Draft not sent yet");
     }
 
     /// <summary>The reason a row cannot be chosen while the service is not answering (the state line says "Capture service not running").</summary>

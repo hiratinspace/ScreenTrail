@@ -13,7 +13,7 @@ namespace ScreenTrail.Core.Store;
 /// <see cref="ISessionStore"/> on SQLite + SQLCipher. One connection, commands serialized, WAL journal.
 /// Open with <see cref="OpenAsync"/>; it keys the connection and applies pending migrations.
 /// </summary>
-public sealed class SqliteSessionStore : ISessionStore, IAuditLog, IOutboxStore, ICoverageStore
+public sealed class SqliteSessionStore : ISessionStore, IAuditLog, IOutboxStore, IHeldDrafts, ICoverageStore
 {
     private static readonly Lock BatteriesLock = new();
     private static readonly Lazy<int> LatestVersion = new(() => LoadMigrations().Max(m => m.Version));
@@ -1522,6 +1522,25 @@ public sealed class SqliteSessionStore : ISessionStore, IAuditLog, IOutboxStore,
             return false;
         }
     }
+
+    /// <summary>
+    /// A draft waiting out its hold: pending, never tried, not due. A retry waits with an attempt or a reason
+    /// recorded, so it is never one of these.
+    /// </summary>
+    private const string HeldDraftFilter = "kind = 'Draft' AND state = 'pending' AND attempts = 0 AND last_error IS NULL AND due_at > @now";
+
+    public Task<HeldDraft?> GetHeldDraftAsync(DateTimeOffset now, CancellationToken ct = default) =>
+        QueryAsync(
+            $"SELECT session_id, due_at FROM outbox WHERE {HeldDraftFilter} ORDER BY rowid DESC LIMIT 1",
+            async reader => await reader.ReadAsync(ct).ConfigureAwait(false) ? new HeldDraft(reader.GetString(0), ParseIso(reader.GetString(1))) : null,
+            ct,
+            ("@now", Iso(now)));
+
+    public async Task<bool> ReleaseHeldDraftAsync(string sessionId, DateTimeOffset now, CancellationToken ct = default) =>
+        await RunAsync($"UPDATE outbox SET due_at = @now WHERE session_id = @id AND {HeldDraftFilter}", ct, ("@id", sessionId), ("@now", Iso(now))).ConfigureAwait(false) > 0;
+
+    public async Task<bool> TakeBackHeldDraftAsync(string sessionId, DateTimeOffset now, CancellationToken ct = default) =>
+        await RunAsync($"DELETE FROM outbox WHERE session_id = @id AND {HeldDraftFilter}", ct, ("@id", sessionId), ("@now", Iso(now))).ConfigureAwait(false) > 0;
 
     public Task<OutboxItem?> TakeDueAsync(DateTimeOffset now, CancellationToken ct = default) =>
         TakeReadableAsync(

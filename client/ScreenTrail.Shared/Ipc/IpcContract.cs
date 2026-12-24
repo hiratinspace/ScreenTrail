@@ -110,8 +110,12 @@ namespace ScreenTrail.Shared.Ipc;
 ///
 /// Version 21 (ST-166): the <c>session</c> event gains <c>sent</c>, optional, what left this PC for that
 /// session, from its audit rows. A new member on a reply, so the version moves.
+///
+/// Version 22 (ST-173): a finished session's draft is held before it is sent. The state snapshot gains
+/// <c>held_session_id</c> and <c>held_ms</c>, the settings document <c>send_hold_seconds</c>, and two commands
+/// act on the held draft: <c>send_held_draft</c> and <c>discard_held_draft</c>.
 /// </summary>
 public static class IpcContract
 {
-    public const int Version = 21;
+    public const int Version = 22;
 }
