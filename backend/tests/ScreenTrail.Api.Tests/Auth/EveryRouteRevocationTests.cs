@@ -11,7 +11,6 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using ScreenTrail.Api.Auth;
-using ScreenTrail.Api.Data;
 
 namespace ScreenTrail.Api.Tests.Auth;
 
@@ -154,7 +153,7 @@ public sealed partial class EveryRouteRevocationTests(ApiFixture api) : IClassFi
         // A handler takes a Caller parameter. Behind the policy it gets the one the policy proved; on a
         // route somebody maps outside the group it is checked there and then, and a caller who may not
         // act binds to nothing, so the handler never runs.
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using (var scope = api.Services.CreateScope())
         {
             Assert.Equal(deviceId, (await Caller.BindAsync(Request(scope, tenantId, userId, deviceId)))?.DeviceId);
@@ -176,7 +175,7 @@ public sealed partial class EveryRouteRevocationTests(ApiFixture api) : IClassFi
         // request would quietly read the device and the tenant twice and every other test would stay
         // green, because the fallback check succeeds too. Revoking the device between the two steps
         // tells them apart: the hand-over still gives the caller, a second read would give nothing.
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var scope = api.Services.CreateScope();
         var http = Request(scope, tenantId, userId, deviceId);
         var authorization = scope.ServiceProvider.GetRequiredService<IAuthorizationService>();
@@ -209,7 +208,7 @@ public sealed partial class EveryRouteRevocationTests(ApiFixture api) : IClassFi
             }));
         }));
 
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = outside.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
 
@@ -309,7 +308,7 @@ public sealed partial class EveryRouteRevocationTests(ApiFixture api) : IClassFi
     /// <summary>A correctly signed token for a device in the given standing, or a good one for null.</summary>
     private async Task<string> TokenForAsync(Standing? standing)
     {
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         switch (standing)
         {
             case Standing.RevokedDevice:
@@ -325,7 +324,7 @@ public sealed partial class EveryRouteRevocationTests(ApiFixture api) : IClassFi
                 deviceId = Guid.NewGuid();
                 break;
             case Standing.AnotherTenantsDevice:
-                var (otherTenant, otherUser, _) = await SeedAsync();
+                var (otherTenant, otherUser, _) = await api.SeedTechnicianAsync();
                 return api.Issuer.ForDevice(otherTenant, otherUser, deviceId).Token;
             case null:
                 break;
@@ -334,20 +333,5 @@ public sealed partial class EveryRouteRevocationTests(ApiFixture api) : IClassFi
         }
 
         return api.Issuer.ForDevice(tenantId, userId, deviceId).Token;
-    }
-
-    private async Task<(Guid TenantId, Guid UserId, Guid DeviceId)> SeedAsync()
-    {
-        var tenantId = Guid.NewGuid();
-        var userId = Guid.NewGuid();
-        var deviceId = Guid.NewGuid();
-        _ = await api.UseAsync(async db =>
-        {
-            db.Tenants.Add(new Tenant { Id = tenantId, Name = "Acme IT", Seats = 5, CreatedAt = DateTimeOffset.UtcNow });
-            db.Users.Add(new User { Id = userId, TenantId = tenantId, Email = $"{userId:N}@acme.example", DisplayName = "A Technician", CreatedAt = DateTimeOffset.UtcNow });
-            db.Devices.Add(new Device { Id = deviceId, TenantId = tenantId, UserId = userId, Name = "TECH-LAPTOP", TokenHash = DeviceTokens.Hash(DeviceTokens.Create()), ActivatedAt = DateTimeOffset.UtcNow });
-            return await db.SaveChangesAsync();
-        });
-        return (tenantId, userId, deviceId);
     }
 }

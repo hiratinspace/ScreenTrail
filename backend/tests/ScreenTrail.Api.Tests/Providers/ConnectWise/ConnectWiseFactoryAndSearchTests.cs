@@ -9,7 +9,6 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http;
-using ScreenTrail.Api.Auth;
 using ScreenTrail.Api.Data;
 using ScreenTrail.Api.Endpoints;
 using ScreenTrail.Api.Providers;
@@ -114,7 +113,7 @@ public sealed class TicketSearchEndpointTests(ApiFixture api) : IClassFixture<Ap
     {
         var cw = new ScriptedConnectWise();
         using var host = HostWith(cw);
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(host, api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
         using var put = await client.StoreIntegrationAsOwnerAsync(api, "connectwise", new StoreIntegrationRequest("https://na.myconnectwise.net", "acme+PUB:PRIV-1234"));
 
@@ -131,7 +130,7 @@ public sealed class TicketSearchEndpointTests(ApiFixture api) : IClassFixture<Ap
     public async Task WithNoPsaConnectedTheSearchSaysSo()
     {
         using var host = HostWith(new ScriptedConnectWise());
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(host, api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
 
         using var response = await client.GetAsync(new Uri("/v1/psa/tickets?q=printer", UriKind.Relative), TestContext.Current.CancellationToken);
@@ -147,7 +146,7 @@ public sealed class TicketSearchEndpointTests(ApiFixture api) : IClassFixture<Ap
     {
         var cw = new ScriptedConnectWise { Failing = HttpStatusCode.Unauthorized };
         using var host = HostWith(cw);
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(host, api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
         using var put = await client.StoreIntegrationAsOwnerAsync(api, "connectwise", new StoreIntegrationRequest("https://na.myconnectwise.net", "acme+PUBLIC:WRONG"));
 
@@ -166,7 +165,7 @@ public sealed class TicketSearchEndpointTests(ApiFixture api) : IClassFixture<Ap
         // client told to wait two days for a ticket search is told something no caller should act on.
         var cw = new ScriptedConnectWise { FailingRoute = ("/service/tickets", HttpStatusCode.TooManyRequests), FailingRouteRetryAfter = TimeSpan.FromDays(2) };
         using var host = HostWith(cw);
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(host, api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
         using var put = await client.StoreIntegrationAsOwnerAsync(api, "connectwise", new StoreIntegrationRequest("https://na.myconnectwise.net", "acme+PUB:PRIV-1234"));
 
@@ -184,7 +183,7 @@ public sealed class TicketSearchEndpointTests(ApiFixture api) : IClassFixture<Ap
         // The picker on focus (Spec §5 S3): nothing typed is not too short, it is a different question.
         var cw = new ScriptedConnectWise();
         using var host = HostWith(cw);
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(host, api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
         using var put = await client.StoreIntegrationAsOwnerAsync(api, "connectwise", new StoreIntegrationRequest("https://na.myconnectwise.net", "acme+PUB:PRIV-1234"));
 
@@ -201,7 +200,7 @@ public sealed class TicketSearchEndpointTests(ApiFixture api) : IClassFixture<Ap
     {
         var cw = new ScriptedConnectWise();
         using var host = HostWith(cw);
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(host, api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
 
         using var response = await client.GetAsync(new Uri("/v1/psa/tickets?q=pr", UriKind.Relative), TestContext.Current.CancellationToken);
@@ -215,7 +214,7 @@ public sealed class TicketSearchEndpointTests(ApiFixture api) : IClassFixture<Ap
     {
         var cw = new ScriptedConnectWise();
         using var host = HostWith(cw);
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(host, api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
         using var put = await client.StoreIntegrationAsOwnerAsync(api, "connectwise", new StoreIntegrationRequest("https://na.myconnectwise.net", "acme+PUB:PRIV-1234"));
         Assert.Equal(HttpStatusCode.NoContent, put.StatusCode);
@@ -246,28 +245,5 @@ public sealed class TicketSearchEndpointTests(ApiFixture api) : IClassFixture<Ap
         var client = host.Factory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return client;
-    }
-
-    private async Task<(Guid TenantId, Guid UserId, Guid DeviceId)> SeedAsync()
-    {
-        var tenantId = Guid.NewGuid();
-        var userId = Guid.NewGuid();
-        var deviceId = Guid.NewGuid();
-        _ = await api.UseAsync(async db =>
-        {
-            db.Tenants.Add(new Tenant { Id = tenantId, Name = "Acme IT", Seats = 5, CreatedAt = DateTimeOffset.UtcNow });
-            db.Users.Add(new User { Id = userId, TenantId = tenantId, Email = $"{userId:N}@acme.example", DisplayName = "A Technician", CreatedAt = DateTimeOffset.UtcNow });
-            db.Devices.Add(new Device { Id = deviceId, TenantId = tenantId, UserId = userId, Name = "TECH-LAPTOP", TokenHash = DeviceTokens.Hash(DeviceTokens.Create()), ActivatedAt = DateTimeOffset.UtcNow });
-            return await db.SaveChangesAsync();
-        });
-        return (tenantId, userId, deviceId);
-    }
-
-    /// <summary>Owns the derived factory so each test's handler is disposed with it.</summary>
-    private sealed class WebApplicationFactoryHost(Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> factory) : IDisposable
-    {
-        public Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> Factory { get; } = factory;
-
-        public void Dispose() => Factory.Dispose();
     }
 }

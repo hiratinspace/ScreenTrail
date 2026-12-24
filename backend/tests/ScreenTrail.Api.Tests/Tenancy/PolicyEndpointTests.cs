@@ -2,7 +2,6 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Reflection;
 using System.Text.Json;
-using ScreenTrail.Api.Auth;
 using ScreenTrail.Api.Data;
 using ScreenTrail.Api.Endpoints;
 using ScreenTrail.Api.Tenancy;
@@ -18,7 +17,7 @@ public sealed class PolicyEndpointTests(ApiFixture api) : IClassFixture<ApiFixtu
     [Fact]
     public async Task WithNoPolicySetTheDefaultsComeBack()
     {
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
 
         var policy = await client.GetFromJsonAsync<TenantPolicyResponse>(new Uri("/v1/policy", UriKind.Relative), TestContext.Current.CancellationToken);
@@ -33,8 +32,8 @@ public sealed class PolicyEndpointTests(ApiFixture api) : IClassFixture<ApiFixtu
     [Fact]
     public async Task TheLatestPolicyIsTheOneADeviceGetsAndAnotherTenantsIsNot()
     {
-        var (tenantId, userId, deviceId) = await SeedAsync();
-        var (otherTenant, otherUser, otherDevice) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
+        var (otherTenant, otherUser, otherDevice) = await api.SeedTechnicianAsync();
         // A version is the time to the millisecond, so the two are set a minute apart rather than on the
         // wall clock, where a warm run can land both in the same millisecond.
         var now = DateTimeOffset.UtcNow;
@@ -58,7 +57,7 @@ public sealed class PolicyEndpointTests(ApiFixture api) : IClassFixture<ApiFixtu
         // shared/contracts/tenant-policy.v1.json is what the client reads. A field renamed here would read
         // as false there, and a locked local-only would arrive unlocked (INV-11), so the names and the
         // types are compared for the defaults and for a policy the admin set.
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
         using var contract = JsonDocument.Parse(Contract("response"));
 
@@ -79,7 +78,7 @@ public sealed class PolicyEndpointTests(ApiFixture api) : IClassFixture<ApiFixtu
     {
         // Security review D-02: the operator's flag sets what it names and nothing else. Retention on a
         // tenant whose policy locks local-only on must not lift the lock.
-        var (tenantId, _, _) = await SeedAsync();
+        var (tenantId, _, _) = await api.SeedTechnicianAsync();
         var now = DateTimeOffset.UtcNow;
         _ = await api.UseAsync(db => Policies.SetAsync(db, tenantId, retentionDays: 7, localOnly: true, localOnlyLocked: true, captureAllWindows: false, new Policies.UpdateSettings("pilot", ChannelLocked: true, CheckHours: 6, UnderLocalOnly: true), new At(now.AddMinutes(-1))));
 
@@ -101,7 +100,7 @@ public sealed class PolicyEndpointTests(ApiFixture api) : IClassFixture<ApiFixtu
     [InlineData("local-only=false")]
     public async Task LiftingALockedLocalOnlyNeedsTheOperatorToSaySo(string argument)
     {
-        var (tenantId, _, _) = await SeedAsync();
+        var (tenantId, _, _) = await api.SeedTechnicianAsync();
         var now = DateTimeOffset.UtcNow;
         var before = await api.UseAsync(db => Policies.SetAsync(db, tenantId, retentionDays: 7, localOnly: true, localOnlyLocked: true, captureAllWindows: false, new At(now.AddMinutes(-2))));
 
@@ -121,7 +120,7 @@ public sealed class PolicyEndpointTests(ApiFixture api) : IClassFixture<ApiFixtu
     [InlineData("retention=3", "retention=4")]
     public async Task AnArgumentTheFlagDoesNotKnowIsRefusedAndNothingIsWritten(params string[] arguments)
     {
-        var (tenantId, _, _) = await SeedAsync();
+        var (tenantId, _, _) = await api.SeedTechnicianAsync();
 
         _ = await Assert.ThrowsAsync<ArgumentException>(() => api.UseAsync(db => PolicyArguments.SetAsync(db, tenantId, arguments, TimeProvider.System, TestContext.Current.CancellationToken)));
         Assert.Null(await api.UseAsync(db => Policies.LatestAsync(db, tenantId)));
@@ -132,7 +131,7 @@ public sealed class PolicyEndpointTests(ApiFixture api) : IClassFixture<ApiFixtu
     {
         // Keep working: on a tenant with no policy the documented example sets what it names, and the
         // rest are the defaults a device already has.
-        var (tenantId, _, _) = await SeedAsync();
+        var (tenantId, _, _) = await api.SeedTechnicianAsync();
 
         var set = await api.UseAsync(db => PolicyArguments.SetAsync(db, tenantId, ["retention=3", "local-only=true", "locked=true"], TimeProvider.System, TestContext.Current.CancellationToken));
 
@@ -171,20 +170,5 @@ public sealed class PolicyEndpointTests(ApiFixture api) : IClassFixture<ApiFixtu
     private sealed class At(DateTimeOffset now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now;
-    }
-
-    private async Task<(Guid TenantId, Guid UserId, Guid DeviceId)> SeedAsync()
-    {
-        var tenantId = Guid.NewGuid();
-        var userId = Guid.NewGuid();
-        var deviceId = Guid.NewGuid();
-        _ = await api.UseAsync(async db =>
-        {
-            db.Tenants.Add(new Tenant { Id = tenantId, Name = "Acme IT", Seats = 5, CreatedAt = DateTimeOffset.UtcNow });
-            db.Users.Add(new User { Id = userId, TenantId = tenantId, Email = $"{userId:N}@acme.example", DisplayName = "A Technician", CreatedAt = DateTimeOffset.UtcNow });
-            db.Devices.Add(new Device { Id = deviceId, TenantId = tenantId, UserId = userId, Name = "TECH-LAPTOP", TokenHash = DeviceTokens.Hash(DeviceTokens.Create()), ActivatedAt = DateTimeOffset.UtcNow });
-            return await db.SaveChangesAsync();
-        });
-        return (tenantId, userId, deviceId);
     }
 }

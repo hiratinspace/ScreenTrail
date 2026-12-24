@@ -2432,6 +2432,19 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 
 ---
 
+### **ST-146 · Backend tests: one seed helper, one host wrapper, one sample publish body**
+- **Why:** Many test classes in `backend/tests/ScreenTrail.Api.Tests` carry private copies of the same seeding method, the same test host wrapper and the same sample publish body. One shared copy each is less code to keep in step. No product code changes.
+- **Acceptance criteria:**
+  - AC1 Each of the three helpers exists once where the copies were identical; the private copies are gone.
+  - AC2 The backend test run reports the same 1830 tests with the same names, all passing (the ten that need a real database stay skipped on a machine without one).
+  - AC3 No assertion is removed or weakened; no file changed by an open pull request is touched.
+  - AC4 No new warnings.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-13), draft pull request #443, not merged. Nine seeding copies now call `ApiFixture.SeedTechnicianAsync()`, one `WebApplicationFactoryHost`, two shared sample notes in `Publish/PublishNotes.cs` (17 test files, 299 lines removed, 142 added); 1830 tests before and after with the same names. Copies that differ were left alone.
+
+---
+
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
 
 The v0.4 sprint plan stopped describing the build once tickets were taken out of order (ST-079 in "Sprint 14"
