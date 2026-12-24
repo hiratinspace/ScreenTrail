@@ -2643,7 +2643,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC10 (Windows) On a real remote session: Stop, the countdown, Discard, then the audit export shows nothing sent. The two buttons by keyboard and with Narrator.
 - **Blocked By:** ST-166 (it adds the record of what was sent, and both change the pipe contract).
 - **Laptop:** AC10
-- **Status:** In progress (2026-12-24), branch `st-173-hold-before-sending`.
+- **Status:** Built (2026-12-24), draft pull request #483, not merged. Merge after ST-166. AC10 needs Windows.
 
 ---
 
