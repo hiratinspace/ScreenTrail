@@ -102,6 +102,7 @@ public sealed class LiveShell : IAsyncDisposable
     /// without this a dropped pipe would announce a draft that has been ready for an hour.
     /// </summary>
     private readonly Notifier _notifier = new();
+    private readonly UnseenPublishes _unseenPublishes = new();
 
     /// <summary>The state and session the "Draft ready" toasts were last checked against (F-09).</summary>
     private (string? State, string? Session) _toastsLookedAt;
@@ -186,7 +187,15 @@ public sealed class LiveShell : IAsyncDisposable
         _tray.HidePill += HidePillForThisSession;
         _tray.ShowPill += ShowPillAgain;
         NetworkChange.NetworkAvailabilityChanged += OnNetworkChanged;
-        _tray.NotificationClicked += _ => ShowWindow();
+        _tray.NotificationClicked += notice =>
+        {
+            if (notice.SessionId is { } session)
+            {
+                _state.OpenSession(session);
+            }
+
+            ShowWindow();
+        };
         _tray.Quit += QuitWithoutLeavingCaptureRunning;
     }
 
@@ -338,6 +347,7 @@ public sealed class LiveShell : IAsyncDisposable
             WindowsToasts.RemoveStale(snapshot.KnownCapture);
         }
 
+        TellUnseenPublishes(snapshot);
         if (_notifier.Observe(snapshot.Capture) is { } notice)
         {
             _tray.Notify(notice);
@@ -345,6 +355,30 @@ public sealed class LiveShell : IAsyncDisposable
         }
 
         _ = AnnounceUpdateAsync(snapshot.Capture);
+    }
+
+    /// <summary>A publish ended (ST-176). Said when its receipt is not what the technician is looking at.</summary>
+    private void PublishEnded(PublishPanel panel, string sessionId, bool answered)
+    {
+        if (!_dispatcher.CheckAccess())
+        {
+            _ = _dispatcher.BeginInvoke(() => PublishEnded(panel, sessionId, answered));
+            return;
+        }
+
+        if (!_disposed)
+        {
+            _unseenPublishes.Ended(sessionId, PublishNotices.For(panel, sessionId, answered));
+            TellUnseenPublishes(_state.Snapshot);
+        }
+    }
+
+    private void TellUnseenPublishes(ShellSnapshot snapshot)
+    {
+        foreach (var notice in _unseenPublishes.Take(snapshot, _window is { IsActive: true }))
+        {
+            _tray.Notify(notice);
+        }
     }
 
     // ST-113 AC1: an update that is ready is announced once per version, and only when no session is
@@ -626,6 +660,7 @@ public sealed class LiveShell : IAsyncDisposable
             draftFailure: draftFailure,
             earlierOutcomes: PipePublisher.Earlier(loaded.PublishOutcomes),
             reloadEarlier: c => publisher.EarlierAsync(sessionId, c));
+        publish.SendEnded = answered => PublishEnded(publish, sessionId, answered);
 
         // ST-077: the ticket number the coordinator read off the window when the session started. The
         // PSA is asked for it by id so the pane can show its summary and company beside the Suggested

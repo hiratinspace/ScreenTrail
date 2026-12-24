@@ -26,8 +26,8 @@ internal static class WindowsToasts
     public static void Identify() => _ = SetCurrentProcessExplicitAppUserModelID(ToastContent.AppId);
 
     /// <summary>Shows the toast; false when Windows would not, and nothing was shown.</summary>
-    /// <param name="pressed">Run on <paramref name="dispatcher"/> with the action a press names.</param>
-    public static bool TryShow(Notification notice, Dispatcher dispatcher, Action<NotificationAction> pressed)
+    /// <param name="pressed">Run on <paramref name="dispatcher"/> when a press names something to open.</param>
+    public static bool TryShow(Notification notice, Dispatcher dispatcher, Action pressed)
     {
         ArgumentNullException.ThrowIfNull(notice);
         ArgumentNullException.ThrowIfNull(dispatcher);
@@ -55,10 +55,9 @@ internal static class WindowsToasts
             };
             toast.Activated += (sender, args) =>
             {
-                var action = ToastContent.ActionOf((args as ToastActivatedEventArgs)?.Arguments);
-                if (action != NotificationAction.None)
+                if (ToastContent.ActionOf((args as ToastActivatedEventArgs)?.Arguments) != NotificationAction.None)
                 {
-                    _ = dispatcher.BeginInvoke(() => pressed(action));
+                    _ = dispatcher.BeginInvoke(pressed);
                 }
             };
             notifier.Show(toast);
