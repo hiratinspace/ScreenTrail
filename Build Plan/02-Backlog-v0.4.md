@@ -2393,6 +2393,19 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 
 ---
 
+### **ST-148 · Backend: package restore passes its audit again**
+- **Why:** Restore checks every package against the published advisories and stops the build on a match. Since 2026-12-10 it stops on a package no project names (it arrives through the sign-in library), so the Backend, End to end and Web checks fail on every pull request before any code is built.
+- **Acceptance criteria:**
+  - AC1 `dotnet restore` of the backend solution passes with the audit on and no switch that turns it off.
+  - AC2 The backend builds with no warnings and the 1830 existing tests pass, same names.
+  - AC3 The hosted Backend, End to end and Web checks are green on the pull request.
+  - AC4 No other package version changes; no audit, warning or analyzer setting is loosened.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-20), draft pull request #454, not merged. `backend/Directory.Packages.props` holds `Microsoft.Bcl.Cryptography` at 10.0.16 through central transitive pinning; restore passes with the audit on, 1830 tests pass, and the hosted Backend, End to end and Web checks are green (the Backend job's deploy step needed one re-run: the runner's port 443 was taken).
+
+---
+
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
 
 The v0.4 sprint plan stopped describing the build once tickets were taken out of order (ST-079 in "Sprint 14"
