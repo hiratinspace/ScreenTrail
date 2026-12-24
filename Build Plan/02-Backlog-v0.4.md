@@ -2497,6 +2497,19 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 
 ---
 
+### **ST-152 · Client: remove unused Review, Settings and Timeline members**
+- **Why:** Members nothing reads in the Review, Settings and Timeline logic are code to keep in step for no gain. No behavior changes.
+- **Acceptance criteria:**
+  - AC1 Removed members have no reference left in the repository (`research/` included).
+  - AC2 `FilmstripTests`, `TimelineTests`, `CapturePanelTests`, `PrivacyPanelTests` and `TimelineAlignerTests` pass unchanged.
+  - AC3 The test count changes only by tests named in the pull request.
+  - AC4 No new warnings.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-20), draft pull request #459, not merged. `TranscriptLine.Display`, `IntegrationCard.IsConnectWise` and `AlignmentOptions` (with its unused parameter) are gone; the eight-second window is a private constant. 5807 tests, unchanged. Not done: a filmstrip helper (two lines saved) and a shared base for the Capture and Privacy panels (left alone).
+
+---
+
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
 
 The v0.4 sprint plan stopped describing the build once tickets were taken out of order (ST-079 in "Sprint 14"
