@@ -2609,7 +2609,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC5 (owner, once signing is on) The list is followed once end to end and corrected.
 - **Blocked By:** AC5 needs the signing identity and a download address
 - **Laptop:** No
-- **Status:** In progress (2026-12-24), branch `st-164-release-checklist`.
+- **Status:** Written (2026-12-24), draft pull request #475, not merged. Read against the workflows, not yet followed: AC5 waits for the signing identity and a download address.
 
 ---
 
