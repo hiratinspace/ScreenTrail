@@ -26,8 +26,8 @@ namespace ScreenTrail.Tests.Windows.Performance;
 /// beside the cycle figure.
 ///
 /// The idle service's wakeups are its threads' switch counts, held to a ceiling for the whole process. On a
-/// virtual machine that counts a thread's yields as switches the pool's worker threads are held by the
-/// work they did instead, and every other thread still by its switches (<see cref="YieldAccounting"/>,
+/// virtual machine where the pool's workers switch many times for one piece of work, those threads are
+/// held by the work they did instead, and every other thread still by its switches (<see cref="YieldAccounting"/>,
 /// ST-168); the processor budgets and the watchers' own ceilings are the same on every machine.
 ///
 /// They run everywhere and skip nowhere: the skip budgets are full (docs/dev/windows-test-loop.md). On a
@@ -60,7 +60,7 @@ public sealed class ServiceCostTests
     ///
     /// Set from the virtual test machine (2026-12-24): the idle service finished 2.9 to 4.0 pieces a
     /// second, the callbacks of the few timers it keeps between sessions, while its workers' switch count
-    /// read 130 to 177. A loop polling ten times a second adds ten pieces, so twelve fails it coming back,
+    /// read 120 to 170. A loop polling ten times a second adds ten pieces, so twelve fails it coming back,
     /// which is what the wakeup ceiling is for.
     /// </summary>
     private const double IdlePoolWorkCeiling = 12;
@@ -88,10 +88,11 @@ public sealed class ServiceCostTests
 
     /// <summary>
     /// Whether the whole process's switch count is held as its wakeups on this machine. Everywhere, except
-    /// on a virtual machine measured, in this run, to count a yield as a switch. A real machine is never
-    /// excused, whatever it measures: there a figure over the ceiling is a failure to look at.
+    /// on a virtual machine where, measured in this run, a piece of pool work that does nothing costs the
+    /// pool's workers many switches. A real machine is never excused, whatever it measures: there a figure
+    /// over the ceiling is a failure to look at.
     /// </summary>
-    private static bool SwitchesAreWakeups(YieldAccounting yields) => !(Hardware.IsVirtualMachine && yields.CountsYieldsAsSwitches);
+    private static bool SwitchesAreWakeups(YieldAccounting yields) => !(Hardware.IsVirtualMachine && yields.PoolWorkIsNotOneWakeup);
 
     /// <summary>The last clause of an idle report: what this machine is, and what it was measured to count.</summary>
     private static string MachineLine(YieldAccounting yields) => string.Create(
@@ -140,8 +141,8 @@ public sealed class ServiceCostTests
             !Counts || !wholeProcess || wakeups < IdleWakeupCeiling,
             $"the idle service woke {wakeups:F1} times a second net of the host, ceiling {IdleWakeupCeiling:F0}; something is polling where it could wait");
 
-        // On a machine that counts the pool's yields as switches: the same ceiling on every thread that is
-        // not one of the pool's workers, and the pool held by the work it did.
+        // On a virtual machine where the workers' switches are not wakeups: the same ceiling on every
+        // thread that is not one of the pool's workers, and the pool held by the work it did.
         Assert.True(
             !Counts || wholeProcess || outsideThePool < IdleWakeupCeiling,
             $"outside the pool's workers the idle service woke {outsideThePool:F1} times a second net of the host, ceiling {IdleWakeupCeiling:F0}; something is polling where it could wait");
@@ -243,8 +244,8 @@ public sealed class ServiceCostTests
             !Counts || !wholeProcess || wakeups < IdleWakeupCeiling,
             $"on a busy desktop the idle service woke {wakeups:F1} times a second net of the host, ceiling {IdleWakeupCeiling:F0}; its cost is following what else is open");
 
-        // As in the quiet test: where the pool's yields are counted as switches, every other thread is held
-        // by its switches and the pool by the work it did.
+        // As in the quiet test: where the workers' switches are not wakeups, every other thread is held by
+        // its switches and the pool by the work it did.
         Assert.True(
             !Counts || wholeProcess || outsideThePool < IdleWakeupCeiling,
             $"on a busy desktop, outside the pool's workers the idle service woke {outsideThePool:F1} times a second net of the host, ceiling {IdleWakeupCeiling:F0}; its cost is following what else is open");

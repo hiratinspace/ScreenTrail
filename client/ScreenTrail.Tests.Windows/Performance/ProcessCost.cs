@@ -140,7 +140,7 @@ internal sealed class CostWindow
         var workers = _samples
             .SelectMany(sample => sample.Switches.Keys)
             .Distinct()
-            .Where(thread => ThreadNames.Remembered(thread) == ThreadNames.PoolWorker)
+            .Where(ThreadNames.IsPoolWorker)
             .ToHashSet();
         return Excluding(workers);
     }
@@ -395,21 +395,20 @@ internal static class CycleCounter
 }
 
 /// <summary>
-/// Whether this machine's switch counts can be read as wakeups (ST-168).
+/// Whether the pool's worker threads' switch counts can be read as wakeups on this machine (ST-168).
 ///
-/// A thread's switch count is taken for the number of times it was woken, which holds while a thread that
-/// gives up its turn with nothing else waiting simply carries on: the kernel has nothing to switch to and
-/// counts nothing. The virtual test machine (Windows 11 on Arm under VMware) counts a switch for every one
-/// of those yields. The .NET thread pool's workers yield about thirty times after each piece of work, in
-/// case more arrives, before they block; so there one timer callback costs two workers some fifty-five
-/// counted switches, where the laptop counted about two, and a loop of nothing but
-/// <c>await Task.Delay(200)</c>, five callbacks a second, reads as four hundred "wakeups" a second. The
-/// figure then measures the pool's waiting habit and the kernel's bookkeeping, not what the service asks
-/// the machine to do.
+/// A thread's switch count is taken for the number of times it was woken. For the .NET thread pool's
+/// workers that held on the laptop the ceilings were set on: a timer callback cost them about two
+/// switches. On the virtual test machine (Windows 11 on Arm under VMware) one piece of work that does
+/// nothing, queued to an idle pool, costs the workers thirty to fifty-five, and the cost is the same per
+/// piece at five pieces a second and at fifty-eight. A loop of nothing but <c>await Task.Delay(200)</c>
+/// reads there as four hundred "wakeups" a second. The workers' count then follows how the pool waits for
+/// its next piece of work on that machine, not what the service asks of it, so there the pool is held by
+/// the work it finished, which the runtime counts the same everywhere.
 ///
-/// Both halves are measured here rather than assumed, in about a second, and are in every report: how many
-/// of a thousand yields with nothing else to run the kernel counted as switches, and what one piece of
-/// pool work cost the pool's workers in switches.
+/// It is measured on the machine and in the run, in about a second and a half, never assumed, and both
+/// figures are in every report: what one piece of pool work cost the workers in switches, and, as a
+/// control, how many of a thousand yields by a thread with nothing else to run were counted as switches.
 /// </summary>
 /// <param name="YieldsCounted">Of <paramref name="Yields"/> yields by a thread with nothing else to run, how many its switch count went up by.</param>
 /// <param name="Yields">How many yields were made.</param>
@@ -417,15 +416,17 @@ internal static class CycleCounter
 internal sealed record YieldAccounting(long YieldsCounted, int Yields, double SwitchesPerPoolWork)
 {
     /// <summary>
-    /// Whether a yield is a switch here: more than half of them were counted. The laptop's kind of machine
-    /// counts a handful in a thousand, when something else did want the processor; the virtual test
-    /// machine counts every one.
+    /// Above this many switches for one piece of work that does nothing, the workers' switch count is not
+    /// a count of wakeups. Between the laptop's two and the virtual test machine's thirty or more.
     /// </summary>
-    public bool CountsYieldsAsSwitches => YieldsCounted * 2 > Yields;
+    public const double WakeupsPerPoolWorkAtMost = 10;
+
+    /// <summary>Whether one piece of pool work costs the workers more switches here than waking them takes.</summary>
+    public bool PoolWorkIsNotOneWakeup => SwitchesPerPoolWork > WakeupsPerPoolWorkAtMost;
 
     public string Describe() => string.Create(
         CultureInfo.InvariantCulture,
-        $"of {Yields} yields with nothing else to run the kernel counted {YieldsCounted} as switches, and one piece of pool work cost the pool's workers {SwitchesPerPoolWork:F1} switches");
+        $"one piece of pool work that does nothing cost the pool's workers {SwitchesPerPoolWork:F1} switches (over {WakeupsPerPoolWorkAtMost:F0} the workers' switches are not wakeups), and of {Yields} yields by a thread with nothing else to run {YieldsCounted} were counted as switches");
 
     /// <summary>
     /// Measures both on a thread of its own, which sleeps between steps rather than awaiting: a wait on the
@@ -619,6 +620,12 @@ internal static class ThreadNames
 
     /// <summary>The name remembered for a thread, or its name now if it was never remembered.</summary>
     public static string Remembered(long thread) => Seen.TryGetValue(thread, out var name) ? name : Of(thread);
+
+    /// <summary>
+    /// Whether a thread is one of the pool's workers, by the name remembered for it or its name now: a
+    /// worker first seen in the moment before the runtime named it is remembered by its module.
+    /// </summary>
+    public static bool IsPoolWorker(long thread) => Remembered(thread) == PoolWorker || Of(thread) == PoolWorker;
 
     public static string Of(long thread)
     {
