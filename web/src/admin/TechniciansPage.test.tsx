@@ -115,6 +115,14 @@ describe('TechniciansPage', () => {
     expect(within(devices).getByText('Switched off')).toBeDefined();
     expect(screen.queryByRole('button', { name: /Switch off/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Withdraw/ })).toBeNull();
+
+    // ST-172: and one click to bring them back, which says what does not come back with them.
+    fireEvent.click(screen.getByRole('button', { name: 'Switch on Tomas Ortiz' }));
+    await waitFor(() => expect(api.enableTechnician).toHaveBeenCalledWith('u-1'));
+    expect(
+      await screen.findByText('Tomas Ortiz is switched on. Their devices stay revoked: invite them again to set one up.'),
+    ).toBeDefined();
+    await waitFor(() => expect(api.technicians).toHaveBeenCalledTimes(2));
   });
 
   it('shows a device that activated since the page opened, on Refresh', async () => {
