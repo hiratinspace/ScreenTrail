@@ -2607,7 +2607,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC3 The client suite passes with the same number of tests.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** In progress (2026-12-24), branch `st-170-discard-timing-test`.
+- **Status:** Built (2026-12-24), draft pull request #474, not merged. The 100 ms figure is gone; the test holds the deleting until the suppression has answered, which is the rule itself. 5815 client tests pass, three runs.
 
 ---
 
