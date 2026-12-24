@@ -2814,7 +2814,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC3 `package.json` does not change, and the web admin builds and passes its tests.
 - **Blocked By:** Nothing.
 - **Laptop:** Nothing.
-- **Status:** In progress (2026-12-24), branch `st-177-web-lock-file`.
+- **Status:** Built (2026-12-24), draft pull request #488, not merged. The site's remaining notices come through Astro's image tool and wait for an Astro release.
 
 ---
 
