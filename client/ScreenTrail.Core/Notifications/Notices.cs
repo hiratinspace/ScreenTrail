@@ -159,6 +159,12 @@ public sealed class Notifier
     /// <returns>What to say about this state, or null when it has already been said.</returns>
     public Notification? Observe(CaptureStateSnapshot? capture, OutboxWaiting waiting = default)
     {
+        if (capture is { State: CaptureStates.DraftPending, SessionId: { } again } && _last == $"draft-failed:{again}")
+        {
+            // Sent for drafting again (ST-174): a second failure is news, and was being taken for the first.
+            _last = null;
+        }
+
         var notice = Notices.For(capture, waiting);
         if (notice is null)
         {
