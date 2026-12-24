@@ -53,19 +53,7 @@ public partial class DiagnosticsWindow : Window
 
     private async Task FirstAnswerAsync(CaptureConnection connection)
     {
-        CoreShell.DiagnosticsPanel panel;
-        using (var patience = new CancellationTokenSource(CoreShell.DiagnosticsPanel.RefreshEvery * 2))
-        {
-            try
-            {
-                panel = await AskAsync(connection, patience.Token).ConfigureAwait(true);
-            }
-            catch (OperationCanceledException)
-            {
-                panel = CoreShell.DiagnosticsPanel.Unanswered;
-            }
-        }
-
+        var panel = await AskAsync(connection).ConfigureAwait(true);
         if (IsLoaded)
         {
             ((DiagnosticsViewModel)DataContext).Show(panel);
@@ -73,9 +61,20 @@ public partial class DiagnosticsWindow : Window
         }
     }
 
-    private static async Task<CoreShell.DiagnosticsPanel> AskAsync(CaptureConnection connection, CancellationToken ct = default) =>
-        CoreShell.DiagnosticsPanel.FromReply(await connection.RequestAsync<DiagnosticsReported>(
-            id => new GetDiagnosticsCommand { RequestId = id }, ct).ConfigureAwait(true));
+    /// <summary>The service's answer, or the unanswered panel when none comes within twice the refresh time.</summary>
+    private static async Task<CoreShell.DiagnosticsPanel> AskAsync(CaptureConnection connection)
+    {
+        using var patience = new CancellationTokenSource(CoreShell.DiagnosticsPanel.RefreshEvery * 2);
+        try
+        {
+            return CoreShell.DiagnosticsPanel.FromReply(await connection.RequestAsync<DiagnosticsReported>(
+                id => new GetDiagnosticsCommand { RequestId = id }, patience.Token).ConfigureAwait(true));
+        }
+        catch (OperationCanceledException)
+        {
+            return CoreShell.DiagnosticsPanel.Unanswered;
+        }
+    }
 
     /// <summary>
     /// Asks again on a timer while the window is open. One question at a time: a tick that finds the last
@@ -96,19 +95,7 @@ public partial class DiagnosticsWindow : Window
             asking = true;
             try
             {
-                CoreShell.DiagnosticsPanel panel;
-                using (var patience = new CancellationTokenSource(CoreShell.DiagnosticsPanel.RefreshEvery * 2))
-                {
-                    try
-                    {
-                        panel = await AskAsync(connection, patience.Token).ConfigureAwait(true);
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        panel = CoreShell.DiagnosticsPanel.Unanswered;
-                    }
-                }
-
+                var panel = await AskAsync(connection).ConfigureAwait(true);
                 if (timer.IsEnabled)
                 {
                     ((DiagnosticsViewModel)DataContext).Show(panel);

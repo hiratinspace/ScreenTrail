@@ -325,7 +325,8 @@ internal static class WindowRenderer
         }
     }
 
-    private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
+    /// <summary>Every element below the root in the visual tree, depth first.</summary>
+    internal static IEnumerable<DependencyObject> Descendants(DependencyObject root)
     {
         var count = VisualTreeHelper.GetChildrenCount(root);
         for (var i = 0; i < count; i++)

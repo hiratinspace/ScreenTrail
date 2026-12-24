@@ -74,7 +74,7 @@ internal static class HudPreview
             var window = new HudWindow { DataContext = For(CaptureStates.Recording, elapsedMs: 761_000), WindowStartupLocation = WindowStartupLocation.Manual, Left = -4000, Top = -4000 };
             window.Show();
             window.UpdateLayout();
-            var buttons = Descendants(window).OfType<System.Windows.Controls.Primitives.ButtonBase>().Where(b => b.IsVisible).ToList();
+            var buttons = WindowRenderer.Descendants(window).OfType<System.Windows.Controls.Primitives.ButtonBase>().Where(b => b.IsVisible).ToList();
             if (buttons.Count == 0)
             {
                 throw new InvalidOperationException($"hud-{name}: the pill has no buttons to draw.");
@@ -193,19 +193,6 @@ internal static class HudPreview
         time.At(14, 14, 3);
         shell.Observe(Capture(CaptureStates.Recording, elapsedMs: 761_000, pending: 1));
         return model;
-    }
-
-    private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
-    {
-        for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); i++)
-        {
-            var child = System.Windows.Media.VisualTreeHelper.GetChild(root, i);
-            yield return child;
-            foreach (var below in Descendants(child))
-            {
-                yield return below;
-            }
-        }
     }
 
     /// <summary>The buttons' focus rings, drawn as the shell's focus renders draw them, taken away after.</summary>

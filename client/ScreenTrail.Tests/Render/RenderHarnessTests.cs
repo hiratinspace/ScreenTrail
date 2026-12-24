@@ -83,6 +83,16 @@ public sealed partial class RenderHarnessTests
     }
 
     [Fact]
+    public void AHexColourIsReadAsItsThreeBytesAndAnythingElseIsRefused()
+    {
+        Assert.Equal(((byte)0xD6, (byte)0xB4, (byte)0xFD), ContrastPalette.Rgb("#D6B4FD"));
+        Assert.Equal(((byte)0x1C, (byte)0x5E, (byte)0x75), ContrastPalette.Rgb("#1c5e75"));
+        _ = Assert.Throws<FormatException>(() => ContrastPalette.Rgb("D6B4FD"));
+        _ = Assert.Throws<FormatException>(() => ContrastPalette.Rgb("#D6B4F"));
+        _ = Assert.Throws<FormatException>(() => ContrastPalette.Rgb("#D6B4GG"));
+    }
+
+    [Fact]
     public void TheThemesAreNamedOnceEachAndOnlyTheContrastOnesHaveAPalette()
     {
         Assert.Equal(["dark", "light", "hcblack", "hcwhite"], RenderThemes.All.Select(t => t.Suffix()));

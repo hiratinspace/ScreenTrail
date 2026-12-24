@@ -2523,6 +2523,19 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 
 ---
 
+### **ST-155 · Client UI: remove unused members and exact copies in Render, Gallery, Diagnostics, Onboarding**
+- **Why:** Members nothing names and blocks written twice in the render code, the gallery, the Diagnostics panel and the first-run wizard are code to keep in step for no gain. No behavior changes.
+- **Acceptance criteria:**
+  - AC1 Each removed member is named in no XAML, code or test.
+  - AC2 Hosted Windows CI: the view-model tests pass and the render steps report 0 binding errors.
+  - AC3 By hand (owner): the Diagnostics panel, the gallery and the first-run wizard look and behave as before.
+  - AC4 No new warnings.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-20), draft pull request #462, not merged. One visual tree walk and one hex colour parser instead of two each; the Diagnostics view model shows Core's rows directly and asks the service in one place; unused gallery names, wizard properties and a palette name are gone; 53 lines shorter. Mac: 0 warnings, 5808 tests (one added). Waiting on hosted Windows CI (view-model tests, renders with 0 binding errors) and the owner's look at Diagnostics, the gallery and the wizard (AC3).
+
+---
+
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
 
 The v0.4 sprint plan stopped describing the build once tickets were taken out of order (ST-079 in "Sprint 14"
