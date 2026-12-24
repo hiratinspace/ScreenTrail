@@ -320,6 +320,8 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
                 return outcome;
             },
             TimeProvider.System);
+        var pulse = new Core.Outbox.OutboxPulse(TimeSpan.FromSeconds(30));
+        outbox.Held = pulse.WakeAt;
         metrics = new MetricsReporter(store, outbox, () => settingsStore.Load().Telemetry);
 
         // ST-065 AC3: with no backend, or local-only on, the session is drafted here rather than left at
@@ -328,7 +330,8 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
             store,
             logger,
             outbox,
-            canSend: () => backend is not null && egressPolicy.Decide(EgressPurpose.Summarisation, backend).Allowed);
+            canSend: () => backend is not null && egressPolicy.Decide(EgressPurpose.Summarisation, backend).Allowed,
+            hold: () => TimeSpan.FromSeconds(settingsStore.Load().SendHoldSeconds));
         // One engine for what is seen and what is said. Two would drift the day a tenant's own patterns
         // are loaded into one of them, and speech would go on being checked against the defaults.
         var redactionEngine = new RedactionEngine();
@@ -951,7 +954,7 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
         // technician is not waiting on, and a tight loop on a laptop is a battery complaint.
         // With no backend nothing is sent and the queue only records why, so it is not held for a policy
         // that cannot be fetched.
-        var draining = DrainOutboxAsync(outbox, backend is null ? Task.CompletedTask : policyFetched.Task, logger, stoppingToken);
+        var draining = DrainOutboxAsync(outbox, pulse, backend is null ? Task.CompletedTask : policyFetched.Task, logger, stoppingToken);
 
         // Held for the same reason as the outbox: until this run has fetched the tenant's policy, the one
         // in force is a cached file the technician can edit (INV-8, INV-11).
@@ -1117,16 +1120,16 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
     /// Works the outbox until the service stops.
     ///
     /// One item per tick and a long tick: nothing in the queue is something a technician is waiting on,
-    /// and a queue that spins costs battery on a machine that is also capturing.
+    /// and a queue that spins costs battery on a machine that is also capturing. A hold that ends and Send
+    /// now wake it sooner (ST-173).
     ///
     /// Nothing is sent until this run has fetched the tenant's policy once (<paramref name="policyFetched"/>,
     /// from <see cref="StartupOrder.SyncPolicyAsync"/>).
     /// Until then the policy in force is the cached copy on disk, and the user can write to that file, so
     /// a draft could otherwise leave under a local-only lock the tenant had set (INV-8, INV-11).
     /// </summary>
-    private static async Task DrainOutboxAsync(Core.Outbox.Outbox outbox, Task policyFetched, ILogger logger, CancellationToken ct)
+    private static async Task DrainOutboxAsync(Core.Outbox.Outbox outbox, Core.Outbox.OutboxPulse pulse, Task policyFetched, ILogger logger, CancellationToken ct)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
         try
         {
             await policyFetched.WaitAsync(ct).ConfigureAwait(false);
@@ -1134,7 +1137,7 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
             // F-07: a store error in one tick is logged by type and the next tick drains again, as the
             // retention loop beside it does.
             await outbox.RunAsync(
-                token => timer.WaitForNextTickAsync(token).AsTask(),
+                pulse.NextAsync,
                 waiting => LogOutbox(logger, waiting.Drafts, waiting.Publishes, waiting.Uncertain),
                 failure => LogLoopFailed(logger, "outbox", failure.GetType().Name),
                 ct).ConfigureAwait(false);

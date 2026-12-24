@@ -252,6 +252,9 @@ public sealed class PrivacyPanel(IPrivacyGateway gateway)
         Emails = Emails,
         CustomPatterns = [.. _patterns],
         ExcludedProcesses = [.. _processes],
+
+        // No field for it on the screen, so a save carries it as it was.
+        SendHoldSeconds = _loaded.SendHoldSeconds,
     };
 
     public async Task LoadAsync(CancellationToken ct = default)
@@ -362,6 +365,7 @@ public sealed class PrivacyPanel(IPrivacyGateway gateway)
         a.LocalOnly == b.LocalOnly
         && a.RetentionDays == b.RetentionDays
         && a.Telemetry == b.Telemetry
+        && a.SendHoldSeconds == b.SendHoldSeconds
         && a.Ssn == b.Ssn
         && a.Cards == b.Cards
         && a.ApiKeys == b.ApiKeys

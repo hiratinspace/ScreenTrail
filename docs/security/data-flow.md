@@ -15,7 +15,8 @@ lead. **Corrected 2026-11-27** where it said more than the code does.
 ScreenTrail watches a remote-support session on the **technician's** machine and turns it into a draft ticket
 note. To write the draft, the redacted screenshots, the masked text read from them and the masked transcript
 are sent to the drafting model when the session ends, about 30 seconds after it and before the technician
-opens Review (in local-only mode none of it is sent and the draft is written on the device). The technician then
+opens Review (in local-only mode none of it is sent and the draft is written on the device). In those 30
+seconds the technician can discard the session with one press, and then nothing of it is sent. The technician then
 reviews the note and the screenshots, and nothing reaches the ticket until they press Publish: it never
 publishes on its own. Review governs what is published, not what the drafting model saw.
 
@@ -445,7 +446,9 @@ For drafting, the note can be produced two ways:
   and takes the destination's purpose from the calling code rather than guessing it from the URL (INV-8).
   A tenant can lock this on for every machine.
 - **By a hosted model.** A redacted bundle is sent for one request, when the session ends: the draft is
-  queued as the session finishes and sent within about 30 seconds, before the technician opens Review. It
+  queued as the session finishes and held for 30 seconds before it is sent (a setting on the PC, 0 to 120).
+  Discard, on the recording pill and in the tray, takes the request out of the queue during that time and
+  deletes the session, so no request is made; Send now ends the wait. It
   carries up to 25 of the session's screenshots. So a screenshot the technician excludes or blurs in
   Review may already have gone to the drafting model in its redacted form; Review governs what is published to the ticket, not what the model saw. Holding the
   draft until Review is not built yet (below). **The backend never writes frames to

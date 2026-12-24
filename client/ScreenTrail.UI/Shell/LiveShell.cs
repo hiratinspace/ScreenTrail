@@ -168,6 +168,8 @@ public sealed class LiveShell : IAsyncDisposable
         _tray.Resume += () => Send(id => new ResumeCommand { RequestId = id });
         _tray.Stop += () => Send(id => new StopCommand { RequestId = id });
         _tray.Discard += DiscardWithConfirmation;
+        _tray.DiscardHeld += () => _ = ActOnHeldAsync(discard: true);
+        _tray.SendHeld += () => _ = ActOnHeldAsync(discard: false);
         _tray.Open += ShowWindow;
         _tray.OpenLastDraft += OpenLastDraft;
         _tray.History += () => ShowView(ShellView.History);
@@ -630,6 +632,11 @@ public sealed class LiveShell : IAsyncDisposable
         // say whether it is.
         // Asked after the pane is returned (review finding D-19), within five seconds, and stopped when the
         // pane goes away (ReviewViewModel.DisposeAsync).
+        var sent = new SentViewModel(
+            session,
+            loaded.Sent,
+            published: loaded.PublishOutcomes is { Count: > 0 },
+            read: async c => (await frames.LoadAsync(sessionId, c).ConfigureAwait(true))?.Sent);
         var review = new ReviewViewModel(
             session,
             frames,
@@ -640,7 +647,7 @@ public sealed class LiveShell : IAsyncDisposable
                     throw new IOException("The capture service did not save the note.");
                 }
             },
-            confirm: confirmation => ConfirmWindow.AskToDiscard(_window, confirmation),
+            confirm: confirmation => ConfirmWindow.AskToDiscard(_window, confirmation, sent.Sent),
             publish: publish,
             timelineExpanded: _preferences.Load().TimelineExpanded,
             timelineToggled: expanded => _ = _preferences.Save(_preferences.Load() with { TimelineExpanded = expanded }),
@@ -652,11 +659,7 @@ public sealed class LiveShell : IAsyncDisposable
             // The receipt's Next to check reads History's rows and opens one the way a History row does.
             next: new NextSessions(ListSessionsAsync, _state.OpenSession),
             openSettings: () => _state.NavigateToSettings("Integrations"),
-            sent: new SentViewModel(
-                session,
-                loaded.Sent,
-                published: loaded.PublishOutcomes is { Count: > 0 },
-                read: async c => (await frames.LoadAsync(sessionId, c).ConfigureAwait(true))?.Sent));
+            sent: sent);
         if (session.SuggestedTicket is { } hinted)
         {
             _ = review.Publish.LookUpSuggestedAsync(
@@ -718,11 +721,42 @@ public sealed class LiveShell : IAsyncDisposable
         _ = TrayMenu.DiscardAsync(
             _state.Snapshot.KnownCapture,
             () => _connection.SendAsync(id => new StopCommand { RequestId = id }, CancellationToken.None),
-            () => ConfirmAndSendAsync(
+            async () => await ConfirmAndSendAsync(
                 "discard_session",
-                ConfirmCopy.DiscardSession,
+                ConfirmCopy.DiscardAfter(await SentForRestingSessionAsync().ConfigureAwait(true)),
                 ConfirmCopy.NotDiscarded,
-                token => new DiscardCommand { RequestId = 0, Confirmation = token }));
+                token => new DiscardCommand { RequestId = 0, Confirmation = token }).ConfigureAwait(true));
+    }
+
+    /// <summary>What left this PC for the session the tray would discard (ST-173), or null when the service does not say.</summary>
+    private async Task<SentReported?> SentForRestingSessionAsync() =>
+        _state.Snapshot.KnownCapture?.SessionId is { } id
+            ? (await _connection.RequestAsync<SessionLoaded>(request => new GetSessionCommand { RequestId = request, SessionId = id }, CancellationToken.None).ConfigureAwait(true))?.Sent
+            : null;
+
+    /// <summary>
+    /// Discard or Send now while a finished session's draft is held, from the pill or the tray (ST-173). One
+    /// press: nothing has left this PC. When the hold ended first the service says so, in a balloon, since
+    /// no dialog may cover a remote session.
+    /// </summary>
+    private async Task ActOnHeldAsync(bool discard)
+    {
+        if (_state.Snapshot.KnownCapture?.HeldSessionId is not { } id)
+        {
+            return;
+        }
+
+        var result = await _connection.SendAsync(
+            request => discard ? new DiscardHeldDraftCommand { RequestId = request, SessionId = id } : new SendHeldDraftCommand { RequestId = request, SessionId = id },
+            CancellationToken.None).ConfigureAwait(true);
+        if (result.Ok && discard)
+        {
+            _state.Discarded([id], showHistory: false);
+        }
+        else if (!_disposed && TrayMenu.HeldRefused(result, discard) is { } notice)
+        {
+            _tray.Notify(notice);
+        }
     }
 
     /// <summary>
@@ -895,6 +929,8 @@ public sealed class LiveShell : IAsyncDisposable
             _hud = new HudWindowHolder(_state, _clock, _connection, _preferences);
             _hud.ReviewRequested += OpenTheCurrentSession;
             _hud.HideRequested += HidePillForThisSession;
+            _hud.DiscardHeldRequested += () => _ = ActOnHeldAsync(discard: true);
+            _hud.SendHeldRequested += () => _ = ActOnHeldAsync(discard: false);
             _hud.SetOnline(NetworkInterface.GetIsNetworkAvailable());
         }
 

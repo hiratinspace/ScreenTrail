@@ -17,6 +17,12 @@ public enum HudAction
 
     /// <summary><c>stop</c>: stop and draft.</summary>
     Stop,
+
+    /// <summary><c>discard_held_draft</c>: the session is thrown away before anything is sent (ST-173).</summary>
+    DiscardHeld,
+
+    /// <summary><c>send_held_draft</c>: the draft goes now.</summary>
+    SendHeld,
 }
 
 /// <param name="Action">What it asks for.</param>
@@ -29,7 +35,7 @@ public sealed record HudControl(HudAction Action, string Name, string Hotkey)
     /// A screen reader is given <see cref="Name"/> alone, with <see cref="Hotkey"/> as the button's accelerator
     /// key, so Narrator says "Pause" and offers the chord as the shortcut (review finding E-22).
     /// </remarks>
-    public string Tooltip => $"{Name} · {Hotkey}";
+    public string Tooltip => Hotkey.Length == 0 ? Name : $"{Name} · {Hotkey}";
 }
 
 /// <summary>
@@ -50,6 +56,10 @@ public static class HudControls
 
     public static HudControl Stop => new(HudAction.Stop, "Stop and draft", Chord(HotkeyAction.StopAndDraft));
 
+    public static HudControl DiscardHeld => new(HudAction.DiscardHeld, "Discard", string.Empty);
+
+    public static HudControl SendHeld => new(HudAction.SendHeld, "Send now", string.Empty);
+
     /// <summary>The controls for this state, in the order the pill draws them: Mark, Pause or Resume, Stop.</summary>
     /// <param name="capture">The last thing the service said; null when the UI has not heard from it.</param>
     public static IReadOnlyList<HudControl> For(CaptureStateSnapshot? capture) => capture?.State switch
@@ -57,6 +67,9 @@ public static class HudControls
         CaptureStates.Recording => [Mark, Pause, Stop],
         CaptureStates.Paused => [Resume, Stop],
         CaptureStates.Suppressed => [Pause, Stop],
+
+        // A finished session's draft is held: the two things that can be done about it (ST-173).
+        _ when HudState.Held(capture) is not null => [DiscardHeld, SendHeld],
 
         // Not heard from, between sessions, finishing up, or a state this build does not know: a command
         // sent now would be refused or would act on something the technician cannot see.

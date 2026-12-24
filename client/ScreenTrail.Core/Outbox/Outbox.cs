@@ -79,6 +79,9 @@ public sealed class Outbox(
     /// </summary>
     public Func<OutboxItem, CancellationToken, Task>? Settled { get; set; }
 
+    /// <summary>Told when work was queued with a hold, with the moment it ends, so the host drains then (<see cref="OutboxPulse"/>).</summary>
+    public Action<DateTimeOffset>? Held { get; set; }
+
     /// <summary>
     /// Queues work, unless the same work is already queued.
     ///
@@ -88,7 +91,8 @@ public sealed class Outbox(
     {
         ArgumentNullException.ThrowIfNull(work);
         var now = _time.GetUtcNow();
-        return await store.EnqueueAsync(
+        var due = now + (work.Hold > TimeSpan.Zero ? work.Hold : TimeSpan.Zero);
+        var queued = await store.EnqueueAsync(
             new OutboxItem(
                 Guid.NewGuid().ToString("N")[..16],
                 work.SessionId,
@@ -98,11 +102,17 @@ public sealed class Outbox(
                 OutboxState.Pending,
                 Attempts: 0,
                 CreatedAt: now,
-                DueAt: now,
+                DueAt: due,
                 LastAttemptAt: null,
                 LastError: null,
                 RemoteId: null),
             ct).ConfigureAwait(false);
+        if (queued && due > now)
+        {
+            Held?.Invoke(due);
+        }
+
+        return queued;
     }
 
     /// <summary>

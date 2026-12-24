@@ -131,6 +131,11 @@ public sealed class TrayIconHost : IDisposable
 
     public event Action? Discard;
 
+    /// <summary>The two rows shown while a finished session's draft is held (ST-173).</summary>
+    public event Action? DiscardHeld;
+
+    public event Action? SendHeld;
+
     public event Action? ShowDiagnostics;
 
     /// <summary>"Start the capture service", while it is not running (review finding E-13).</summary>
@@ -734,6 +739,8 @@ public sealed class TrayIconHost : IDisposable
             TrayCommand.Resume => Resume,
             TrayCommand.Stop => Stop,
             TrayCommand.Discard => Discard,
+            TrayCommand.DiscardHeld => DiscardHeld,
+            TrayCommand.SendHeld => SendHeld,
             TrayCommand.OpenLastDraft => OpenLastDraft,
             TrayCommand.History => History,
             TrayCommand.Diagnostics => ShowDiagnostics,

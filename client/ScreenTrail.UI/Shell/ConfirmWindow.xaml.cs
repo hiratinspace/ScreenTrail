@@ -103,7 +103,8 @@ public partial class ConfirmWindow : Window
     public static void Tells(Window? owner, ConfirmWords words) => _ = Show(owner, new ConfirmWindow(words));
 
     /// <summary>Spec §5 S3's Discard, typed with DISCARD: the raw data goes now, and the audit row records that it did.</summary>
-    public static bool AskToDiscard(Window? owner, TypedConfirmation confirmation) => Asks(owner, ConfirmCopy.DiscardSession, confirmation);
+    public static bool AskToDiscard(Window? owner, TypedConfirmation confirmation, Shared.Ipc.SentReported? sent = null) =>
+        Asks(owner, ConfirmCopy.DiscardAfter(sent), confirmation);
 
     /// <summary>
     /// Spec §5 S4's bulk discard: the technician types how many sessions go (v0.4.1 Q6). The number is the

@@ -26,12 +26,14 @@ namespace ScreenTrail.Service.Intel;
 /// the session is drafted here instead (ST-065 AC3). A backend that is merely offline is not this:
 /// the outbox waits for it. A session whose own record says local-only is drafted here whatever this says.
 /// </param>
+/// <param name="hold">How long a queued draft waits before it is sent (ST-173). None when left out.</param>
 internal sealed partial class BundlingDrafter(
     ISessionStore store,
     ILogger logger,
     Core.Outbox.Outbox? outbox = null,
     BundleOptions? options = null,
-    Func<bool>? canSend = null) : IDrafter
+    Func<bool>? canSend = null,
+    Func<TimeSpan>? hold = null) : IDrafter
 {
     public const string NoProviderReason = "No summarization provider is configured, so this session could not be drafted.";
 
@@ -96,7 +98,7 @@ internal sealed partial class BundlingDrafter(
         }
 
         _ = await outbox.EnqueueAsync(
-            new NewOutboxItem(sessionId, OutboxKind.Draft, $"draft:{sessionId}", "{}"),
+            new NewOutboxItem(sessionId, OutboxKind.Draft, $"draft:{sessionId}", "{}") { Hold = hold?.Invoke() ?? TimeSpan.Zero },
             ct).ConfigureAwait(false);
 
         // Queued, which is not failed (ST-013). This used to answer NoProviderReason here, so every session

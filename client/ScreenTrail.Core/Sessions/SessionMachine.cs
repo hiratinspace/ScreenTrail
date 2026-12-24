@@ -1,4 +1,5 @@
 using ScreenTrail.Core.Audit;
+using ScreenTrail.Core.Outbox;
 using ScreenTrail.Core.Speech;
 using ScreenTrail.Core.Store;
 using ScreenTrail.Shared.Ipc;
@@ -81,6 +82,7 @@ public sealed class SessionMachine : IAsyncDisposable
     /// <summary>The ready draft's own title, for the notification (Spec §6). Null in every other state.</summary>
     private string? _draftTitle;
     private int _pendingRedactions;
+    private HeldDraft? _held;
     private int _draftsReady;
 
     /// <summary>Sessions whose publish may have reached the ticket and was never confirmed (contract v10), for the tray.</summary>
@@ -164,6 +166,7 @@ public sealed class SessionMachine : IAsyncDisposable
         {
             lock (_stateLock)
             {
+                var held = _held is { } h && (long)(h.DueAt - _time.GetUtcNow()).TotalMilliseconds is > 0 and var left ? left : (long?)null;
                 return new CaptureStateSnapshot
                 {
                     State = _state.ToWire(),
@@ -175,6 +178,8 @@ public sealed class SessionMachine : IAsyncDisposable
                     PublishesUnconfirmed = _publishesUnconfirmed,
                     DraftFailureReason = _state == SessionState.DraftFailed ? _draftFailureReason : null,
                     DraftTitle = _state == SessionState.DraftReady ? _draftTitle : null,
+                    HeldSessionId = held is null ? null : _held?.SessionId,
+                    HeldMs = held,
                 };
             }
         }
@@ -632,61 +637,150 @@ public sealed class SessionMachine : IAsyncDisposable
         await _transitions.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            List<string> unknown = [], discarded = [], published = [];
-            foreach (var id in sessionIds)
-            {
-                switch ((await _store.GetSessionSummaryAsync(id, ct).ConfigureAwait(false))?.State)
-                {
-                    case null:
-                        unknown.Add(id);
-                        break;
-                    case SessionStateNames.Discarded:
-                        discarded.Add(id);
-                        break;
-                    case SessionStateNames.Published:
-                        published.Add(id);
-                        break;
-                    default:
-                        break;
-                }
-            }
-
-            var outcome = new NamedDiscardOutcome(unknown, discarded, published);
-            if (!outcome.Done)
-            {
-                return outcome;
-            }
-
-            var current = State is not SessionState.Idle && _session is { } session && sessionIds.Contains(session.Id, StringComparer.Ordinal)
-                ? session
-                : null;
-            var others = sessionIds.Where(id => current is null || !string.Equals(id, current.Id, StringComparison.Ordinal)).ToList();
-            if (others.Count > 0)
-            {
-                _ = await _store.DiscardSessionsAsync(others, ct).ConfigureAwait(false);
-            }
-
-            if (current is not null)
-            {
-                await StopForDiscardAsync(current, ct).ConfigureAwait(false);
-                await _store.DeleteSessionAsync(current.Id, ct).ConfigureAwait(false);
-                await ForgetDiscardedAsync(ct).ConfigureAwait(false);
-            }
-            else if (others.Count > 0 && await RefreshDraftCountAsync(ct).ConfigureAwait(false))
-            {
-                // Review of #274: a discard of sessions the machine is not resting on changed no state, so
-                // nothing read the counts again and the tray went on counting a draft, or a publish not
-                // confirmed, that the technician had thrown away. Read here and told as counts are, once
-                // this transition lets go. With the current session among them the state change says it.
-                QueueCountsTelling();
-            }
-
-            return outcome;
+            return await DiscardNamedAsync(sessionIds, ct).ConfigureAwait(false);
         }
         finally
         {
             _transitions.Release();
         }
+    }
+
+    /// <summary>What a session says when its held draft was taken back and the rest of the discard failed.</summary>
+    public const string HeldDiscardUnfinishedReason = "Discarding this session did not finish. Nothing was sent. Discard it again in Review.";
+
+    /// <summary>
+    /// The draft waiting out its hold goes now (ST-173). False when nothing is held for that session: it
+    /// has gone already, or was discarded.
+    /// </summary>
+    public async Task<bool> SendHeldAsync(string sessionId, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        await _transitions.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_store is not IHeldDrafts holds || !await holds.ReleaseHeldDraftAsync(sessionId, _time.GetUtcNow(), ct).ConfigureAwait(false))
+            {
+                return false;
+            }
+
+            _ = await RefreshDraftCountAsync(ct).ConfigureAwait(false);
+            Announce(Snapshot);
+            return true;
+        }
+        finally
+        {
+            _transitions.Release();
+        }
+    }
+
+    /// <summary>
+    /// Throws away a session whose draft is still held (ST-173), with one press and no typed word.
+    ///
+    /// The queued request goes first, in one statement that only finds a draft that is not due yet. So
+    /// either no request is ever made for the session, or nothing is discarded and false says the hold had
+    /// ended. If deleting the rest then fails, the session stays, says so, and still sends nothing.
+    /// </summary>
+    public async Task<bool> DiscardHeldAsync(string sessionId, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        await _transitions.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_store is not IHeldDrafts holds || !await holds.TakeBackHeldDraftAsync(sessionId, _time.GetUtcNow(), ct).ConfigureAwait(false))
+            {
+                return false;
+            }
+
+            try
+            {
+                // Not cancelled half way: the request is already gone.
+                if ((await DiscardNamedAsync([sessionId], CancellationToken.None).ConfigureAwait(false)).Done)
+                {
+                    return true;
+                }
+            }
+            catch (Exception)
+            {
+                await HeldDiscardUnfinishedAsync(sessionId).ConfigureAwait(false);
+                throw;
+            }
+
+            await HeldDiscardUnfinishedAsync(sessionId).ConfigureAwait(false);
+            return false;
+        }
+        finally
+        {
+            _transitions.Release();
+        }
+    }
+
+    private async Task HeldDiscardUnfinishedAsync(string sessionId)
+    {
+        _ = await _store.SetSessionStateIfAsync(sessionId, SessionStateNames.DraftPending, CaptureStates.DraftFailed, HeldDiscardUnfinishedReason, CancellationToken.None).ConfigureAwait(false);
+        _ = await RefreshDraftCountAsync(CancellationToken.None).ConfigureAwait(false);
+        if (State == SessionState.DraftPending && string.Equals(_session?.Id, sessionId, StringComparison.Ordinal))
+        {
+            SetState(SessionState.DraftFailed, HeldDiscardUnfinishedReason);
+        }
+        else
+        {
+            Announce(Snapshot);
+        }
+    }
+
+    /// <summary>The body of <see cref="DiscardSessionsAsync"/>. Under the transition gate.</summary>
+    private async Task<NamedDiscardOutcome> DiscardNamedAsync(IReadOnlyList<string> sessionIds, CancellationToken ct)
+    {
+        List<string> unknown = [], discarded = [], published = [];
+        foreach (var id in sessionIds)
+        {
+            switch ((await _store.GetSessionSummaryAsync(id, ct).ConfigureAwait(false))?.State)
+            {
+                case null:
+                    unknown.Add(id);
+                    break;
+                case SessionStateNames.Discarded:
+                    discarded.Add(id);
+                    break;
+                case SessionStateNames.Published:
+                    published.Add(id);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        var outcome = new NamedDiscardOutcome(unknown, discarded, published);
+        if (!outcome.Done)
+        {
+            return outcome;
+        }
+
+        var current = State is not SessionState.Idle && _session is { } session && sessionIds.Contains(session.Id, StringComparer.Ordinal)
+            ? session
+            : null;
+        var others = sessionIds.Where(id => current is null || !string.Equals(id, current.Id, StringComparison.Ordinal)).ToList();
+        if (others.Count > 0)
+        {
+            _ = await _store.DiscardSessionsAsync(others, ct).ConfigureAwait(false);
+        }
+
+        if (current is not null)
+        {
+            await StopForDiscardAsync(current, ct).ConfigureAwait(false);
+            await _store.DeleteSessionAsync(current.Id, ct).ConfigureAwait(false);
+            await ForgetDiscardedAsync(ct).ConfigureAwait(false);
+        }
+        else if (others.Count > 0 && await RefreshDraftCountAsync(ct).ConfigureAwait(false))
+        {
+            // Review of #274: a discard of sessions the machine is not resting on changed no state, so
+            // nothing read the counts again and the tray went on counting a draft, or a publish not
+            // confirmed, that the technician had thrown away. Read here and told as counts are, once
+            // this transition lets go. With the current session among them the state change says it.
+            QueueCountsTelling();
+        }
+
+        return outcome;
     }
 
     /// <summary>How many screenshots one chunk of a discard's deleting takes, in one transaction.</summary>
@@ -1520,9 +1614,13 @@ public sealed class SessionMachine : IAsyncDisposable
 
             // Read with the drafts: at start, and whenever a discard or a publish moves either.
             var unconfirmed = await _store.CountUnconfirmedPublishesAsync(ct).ConfigureAwait(false);
+
+            // And the draft waiting out its hold (ST-173): the queue is the record, so a restart finds it.
+            var held = _store is IHeldDrafts holds ? await holds.GetHeldDraftAsync(_time.GetUtcNow(), ct).ConfigureAwait(false) : null;
             lock (_stateLock)
             {
-                var moved = _draftsReady != ready.Count || _publishesUnconfirmed != unconfirmed;
+                var moved = _draftsReady != ready.Count || _publishesUnconfirmed != unconfirmed || _held != held;
+                _held = held;
                 _draftsReady = ready.Count;
                 _publishesUnconfirmed = unconfirmed;
                 return moved;

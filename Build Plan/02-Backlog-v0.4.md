@@ -2739,6 +2739,23 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** Nothing.
 - **Status:** Built (2026-12-24), draft pull request #482, not merged.
 
+### **ST-173 · A 30-second hold with Discard before a session is sent for drafting**
+- **Why:** A technician who pressed Stop by mistake, or whose session caught something private, gets a moment to throw it away before anything leaves the PC.
+- **Acceptance criteria:**
+  - AC1 After Stop no draft request is made for 30 seconds. The pill and the tray count down.
+  - AC2 Discard during the hold is one press. The session and its queued request are deleted, the audit log gets one row with no content, and no request is ever made.
+  - AC3 Send now sends at once.
+  - AC4 Once the hold has ended, discarding needs the typed word, and the dialog says the request has left the PC. Before that it does not.
+  - AC5 A restart of the service during the hold neither shortens it nor loses the session.
+  - AC6 A new session during the hold is what the pill shows (INV-4). The countdown stays in the tray.
+  - AC7 A local-only session has no hold (INV-8).
+  - AC8 The length is a setting, 0 to 120 seconds. 0 sends at once. Anything else is refused.
+  - AC9 The pipe contract and the UX specification describe it.
+  - AC10 (Windows) On a real remote session: Stop, the countdown, Discard, then the audit export shows nothing sent. The two buttons by keyboard and with Narrator.
+- **Blocked By:** ST-166 (it adds the record of what was sent, and both change the pipe contract).
+- **Laptop:** AC10
+- **Status:** Built (2026-12-24), draft pull request #483, not merged. Merge after ST-166. AC10 needs Windows.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
