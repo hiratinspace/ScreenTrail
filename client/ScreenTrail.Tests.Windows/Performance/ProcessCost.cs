@@ -20,6 +20,9 @@ namespace ScreenTrail.Tests.Windows.Performance;
 /// <param name="ThreadCpu">Processor time so far, kernel and user, by thread id, in 100 ns units, as the
 /// kernel's clock-tick accounting has it. Fine for a thread that is busy for seconds, which is what a
 /// recording's breakdown by thread needs; the idle figures stay on <paramref name="Cycles"/>.</param>
+/// <param name="PoolWork">Pieces of work the .NET thread pool has finished so far: timer callbacks,
+/// continuations, queued work. Counted by the runtime, so it means the same on every machine, which a
+/// switch count does not (<see cref="PoolWorkCost"/>).</param>
 internal sealed record ProcessSample(
     long Timestamp,
     TimeSpan Cpu,
@@ -29,7 +32,8 @@ internal sealed record ProcessSample(
     long WorkingSet,
     int Threads,
     int Handles,
-    IReadOnlyDictionary<long, long> ThreadCpu);
+    IReadOnlyDictionary<long, long> ThreadCpu,
+    long PoolWork);
 
 /// <summary>
 /// Reads this process's own cost, the way the laptop's ST-031 measurements need it.
@@ -63,7 +67,8 @@ internal static class ProcessCost
             self.WorkingSet64,
             self.Threads.Count,
             self.HandleCount,
-            threadCpu);
+            threadCpu,
+            ThreadPool.CompletedWorkItemCount);
     }
 
     /// <summary>
@@ -125,6 +130,21 @@ internal sealed class CostWindow
             Switches = sample.Switches.Where(thread => !threads.Contains(thread.Key)).ToDictionary(thread => thread.Key, thread => thread.Value),
         })]);
 
+    /// <summary>
+    /// The same window without the .NET thread pool's worker threads' switches: every other thread's, which
+    /// are the timer thread, the pool's gate, the watchers' pumps and whatever a library started. What is
+    /// left out is counted another way, as the work the pool did (<see cref="MedianPoolWork"/>).
+    /// </summary>
+    public CostWindow WithoutPoolWorkers()
+    {
+        var workers = _samples
+            .SelectMany(sample => sample.Switches.Keys)
+            .Distinct()
+            .Where(ThreadNames.IsPoolWorker)
+            .ToHashSet();
+        return Excluding(workers);
+    }
+
     public ProcessSample Last => _samples[^1];
 
     public TimeSpan Elapsed => Stopwatch.GetElapsedTime(First.Timestamp, Last.Timestamp);
@@ -166,6 +186,12 @@ internal sealed class CostWindow
 
     /// <summary>The middle slice's wakeups per second.</summary>
     public double MedianWakeups => Median(WakeupsBySlice);
+
+    /// <summary>Each slice's pieces of pool work finished per second.</summary>
+    public IReadOnlyList<double> PoolWorkBySlice => Slices(PoolWork);
+
+    /// <summary>The middle slice's pieces of pool work per second.</summary>
+    public double MedianPoolWork => Median(PoolWorkBySlice);
 
     private static double Median(IReadOnlyList<double> values) => values.Order().ElementAt(values.Count / 2);
 
@@ -297,6 +323,12 @@ internal sealed class CostWindow
         return elapsed <= TimeSpan.Zero ? 0 : switches / elapsed.TotalSeconds;
     }
 
+    private static double PoolWork(ProcessSample from, ProcessSample to)
+    {
+        var elapsed = Stopwatch.GetElapsedTime(from.Timestamp, to.Timestamp);
+        return elapsed <= TimeSpan.Zero ? 0 : (to.PoolWork - from.PoolWork) / elapsed.TotalSeconds;
+    }
+
     /// <summary>"median 0.04 (0.00 to 0.31)": the middle slice and the range, so one bad slice is visible.</summary>
     public static string Spread(IReadOnlyList<double> values, string format = "F2")
     {
@@ -360,6 +392,107 @@ internal static class CycleCounter
 
     [DllImport("kernel32.dll")]
     private static extern IntPtr GetCurrentThread();
+}
+
+/// <summary>
+/// Whether the pool's worker threads' switch counts can be read as wakeups on this machine (ST-168).
+///
+/// A thread's switch count is taken for the number of times it was woken. For the .NET thread pool's
+/// workers that held on the laptop the ceilings were set on: the idle service, its timers firing about
+/// five times a second, read as thirteen wakeups for the whole process. On the virtual test machine (Windows 11 on Arm
+/// under VMware) one piece of work that does nothing, queued to an idle pool, costs the workers thirty to
+/// fifty-seven switches, the same per piece at five pieces a second and at fifty-eight, and a loop of
+/// nothing but <c>await Task.Delay(200)</c> reads as four hundred "wakeups" a second. The workers' count
+/// there follows how a thread waits for its next piece of work on that machine, not what the service asks
+/// of it, so there the pool is held by the work it finished, which the runtime counts the same everywhere.
+///
+/// What that machine counts, measured there on 2026-12-24: a wait on an event set from another thread,
+/// one switch; a sleep of a millisecond, one; a thread yielding or sleeping for zero in a loop, none to a
+/// few in a thousand; a wait that spins before it blocks (<see cref="SemaphoreSlim"/>), eleven. So it is
+/// the waits that spin first that are counted many times, and the pool's workers wait that way.
+///
+/// It is measured on the machine and in the run, in about a second and a half, never assumed, and both
+/// figures are in every report: what one piece of pool work cost the workers in switches, and, as a
+/// control, how many of a thousand yields by a thread with nothing else to run were counted.
+/// </summary>
+/// <param name="YieldsCounted">Of <paramref name="Yields"/> yields by a thread with nothing else to run, how many its switch count went up by.</param>
+/// <param name="Yields">How many yields were made.</param>
+/// <param name="SwitchesPerPoolWork">Switches on the pool's worker threads for each piece of work queued to an idle pool.</param>
+internal sealed record PoolWorkCost(long YieldsCounted, int Yields, double SwitchesPerPoolWork)
+{
+    /// <summary>
+    /// Above this many switches for one piece of work that does nothing, the workers' switch count is not
+    /// a count of wakeups. Between the laptop's two and the virtual test machine's thirty or more.
+    /// </summary>
+    public const double WakeupsPerPoolWorkAtMost = 10;
+
+    /// <summary>Whether one piece of pool work costs the workers more switches here than waking them takes.</summary>
+    public bool PoolWorkIsNotOneWakeup => SwitchesPerPoolWork > WakeupsPerPoolWorkAtMost;
+
+    public string Describe() => string.Create(
+        CultureInfo.InvariantCulture,
+        $"one piece of pool work that does nothing cost the pool's workers {SwitchesPerPoolWork:F1} switches (over {WakeupsPerPoolWorkAtMost:F0} the workers' switches are not wakeups), and of {Yields} yields by a thread with nothing else to run {YieldsCounted} were counted as switches");
+
+    /// <summary>
+    /// Measures both on a thread of its own, which sleeps between steps rather than awaiting: a wait on the
+    /// pool's timer would be pool work of the test's own inside the figure. Takes about a second and a half.
+    /// </summary>
+    public static Task<PoolWorkCost> MeasureAsync(CancellationToken ct)
+    {
+        const int Yields = 1000;
+        const int Pieces = 20;
+        var done = new TaskCompletionSource<PoolWorkCost>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var measuring = new Thread(() =>
+        {
+            try
+            {
+                var process = Environment.ProcessId;
+                var self = GetCurrentThreadId();
+                var before = ThreadSwitches.Read(process).GetValueOrDefault(self);
+                for (var i = 0; i < Yields; i++)
+                {
+                    Thread.Sleep(0);
+                }
+
+                var counted = unchecked(ThreadSwitches.Read(process).GetValueOrDefault(self) - before);
+
+                // The pool left to go quiet, then work queued to it from this thread, which is not one of
+                // its own, far enough apart that each piece finds the workers blocked again.
+                Thread.Sleep(300);
+                var workersBefore = ThreadSwitches.Read(process);
+                for (var i = 0; i < Pieces && !ct.IsCancellationRequested; i++)
+                {
+                    _ = ThreadPool.UnsafeQueueUserWorkItem(static _ => { }, null);
+                    Thread.Sleep(40);
+                }
+
+                Thread.Sleep(100);
+                long switches = 0;
+                foreach (var (thread, after) in ThreadSwitches.Read(process))
+                {
+                    if (ThreadNames.Of(thread) == ThreadNames.PoolWorker)
+                    {
+                        switches += unchecked(after - workersBefore.GetValueOrDefault(thread));
+                    }
+                }
+
+                done.TrySetResult(new PoolWorkCost(counted, Yields, switches / (double)Pieces));
+            }
+            catch (Exception ex)
+            {
+                done.TrySetException(ex);
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "ScreenTrail yield count",
+        };
+        measuring.Start();
+        return done.Task.WaitAsync(ct);
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
 }
 
 /// <summary>
@@ -476,6 +609,9 @@ internal static class ThreadSwitches
 /// </summary>
 internal static class ThreadNames
 {
+    /// <summary>What .NET calls each of its thread pool's worker threads.</summary>
+    public const string PoolWorker = ".NET TP Worker";
+
     private const uint ThreadQueryLimitedInformation = 0x0800;
     private const uint ThreadQueryInformation = 0x0040;
     private const int ThreadQuerySetWin32StartAddress = 9;
@@ -489,6 +625,12 @@ internal static class ThreadNames
 
     /// <summary>The name remembered for a thread, or its name now if it was never remembered.</summary>
     public static string Remembered(long thread) => Seen.TryGetValue(thread, out var name) ? name : Of(thread);
+
+    /// <summary>
+    /// Whether a thread is one of the pool's workers, by the name remembered for it or its name now: a
+    /// worker first seen in the moment before the runtime named it is remembered by its module.
+    /// </summary>
+    public static bool IsPoolWorker(long thread) => Remembered(thread) == PoolWorker || Of(thread) == PoolWorker;
 
     public static string Of(long thread)
     {

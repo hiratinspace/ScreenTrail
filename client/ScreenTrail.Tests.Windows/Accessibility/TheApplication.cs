@@ -91,7 +91,7 @@ public sealed class TheApplication : IDisposable
     public void Dispose()
     {
         // What the collection cost, for the job log: the laptop's job has a time limit (ST-084 review).
-        Console.WriteLine(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Accessibility suite: {_bodies} runs on the UI thread, {_busy.Elapsed.TotalSeconds:0.0} s; {AxeScan.Scans} Accessibility Insights scans, {AxeScan.Spent.TotalSeconds:0.0} s"));
+        Console.WriteLine(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Accessibility suite: {_bodies} runs on the UI thread, {_busy.Elapsed.TotalSeconds:0.0} s; {AxeScan.Scans} Accessibility Insights scans, {AxeScan.Spent.TotalSeconds:0.0} s; {AxeScan.PassedOver} scanner error(s) passed over as an off-screen row's missing clickable point read as the desktop's corner"));
         AxeScan.Stop();
         if (_app is { } app)
         {

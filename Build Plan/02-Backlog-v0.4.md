@@ -2818,6 +2818,21 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 
 ---
 
+### **ST-168 · Windows tests: hold on the virtual test machine**
+- **Why:** The spare laptop that ran the hardware checks is gone. A Windows 11 Arm virtual machine with four cores, 8 GB and, on purpose, no microphone runs them now. On it 658 of the 667 Windows tests pass, the four input-injection tests skip as they should, and five fail: the idle service's two wake-up ceilings, a classic console's retitles reaching the foreground watcher, one accessibility rule on the review timeline, and the sign-out stop that asks for a microphone. Each failure is either something the product should do better or something only this machine differs in, and the run has to say which, so that a red run means a regression again.
+- **Acceptance criteria:**
+  - AC1 Each of the five has a cause written down with the measurement that shows it.
+  - AC2 Where the product was at fault it is fixed, with a test written first, platform-neutral where the rule can be.
+  - AC3 Where only the machine differs, the test says so precisely and keeps enforcing everything that still means something there: the processor budgets and the per-thread ceilings stay enforced on every machine, the measurement is still recorded, and no budget is raised for real hardware.
+  - AC4 A check a virtual machine without a microphone cannot make is reported as skipped by name, with its reason, in the skip gate; `skip-baseline.json` names it, and a real laptop cannot use the allowance.
+  - AC5 No assertion is deleted, and the skip budgets' numbers do not go up.
+  - AC6 A full hardware-checks run on the virtual machine is green.
+- **Blocked By:** Nothing
+- **Laptop:** Yes (the virtual test machine)
+- **Status:** Built (2026-12-24), draft pull request #489, not merged. No product fault was found. Idle wake-ups: on the virtual machine one piece of thread pool work that does nothing costs the pool's workers 30 to 57 counted switches, so there the pool is held by the work it finished (ceiling 12 pieces a second, measured 3.4 to 4.0) and every other thread by the same ceiling of 40; any machine that is not virtual keeps the whole-process ceiling. Console: Windows named the console as the window in front without raising a foreground event when the test brought it forward with its input attached, so the test now makes sure the event was raised and fails by name when it was not. Accessibility: the scanner read a scrolled-away row's missing clickable point as the desktop's corner; exactly that reading is passed over and counted. Microphone: the sign-out case holds everything else and is reported as skipped by name, listed by the skip gate outside the budget, whose numbers are unchanged. A test holds that list to this one entry. The processor budgets on the virtual machine move with how busy the Mac under it is.
+
+---
+
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
 
 The v0.4 sprint plan stopped describing the build once tickets were taken out of order (ST-079 in "Sprint 14"
