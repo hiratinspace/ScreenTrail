@@ -244,6 +244,35 @@ public sealed class IdleHookTests
             }
         }
 
+        // ST-168 probe, temporary: which ways of moving the foreground Windows announces, and with what.
+        if (host == ConsoleHost.Classic)
+        {
+            var probe = new List<string>();
+            using var wide = ForegroundWitness.Start(console.Window, 0x0001, 0x0020, cap: 14);
+            using var focus = ForegroundWitness.Start(console.Window, 0x8005, 0x8005, cap: 6);
+            using var other = DesktopWindow.CreateOrdinary("ScreenTrail probe window");
+            async Task Step(string what, Func<bool> act)
+            {
+                wide.Reset();
+                focus.Reset();
+                foreground.Reset();
+                var done = act();
+                await Task.Delay(400, ct);
+                probe.Add(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"{what}: returned {done}, in front after: {foreground.Describe(GetForegroundWindow())}; foreground events: {foreground.Events()}; system events: {wide.Events()}; focus events: {focus.Events()}; watcher's name hook on thread {watcher.NameHookThread}"));
+            }
+
+            await Step("1 a test window takes the foreground from the console", () => other.TakeForeground());
+            await Step("2 the console takes it back (input attached)", console.TakeForeground);
+            await Step("3 the test window again", () => other.TakeForeground());
+            await Step("4 the console by SetForegroundWindow alone", () => SetForegroundWindow(console.Window));
+            await Step("5 the test window again", () => other.TakeForeground());
+            await Step("6 the desktop by SetForegroundWindow alone", () => SetForegroundWindow(GetShellWindow()));
+            await Step("7 the console from the desktop (input attached), as the test first did", console.TakeForeground);
+            Measurements.Record("Probe, classic console and the foreground (test window thread " + ThreadOf(other.Handle).ToString(CultureInfo.InvariantCulture) + "): " + string.Join(" | ", probe));
+        }
+
         Measurements.Record(string.Create(
             CultureInfo.InvariantCulture,
             $"A {host} console in front (class {console.ClassName}, still in front: {console.IsForeground}) retitling itself every 0.5 s for 5 s with the poll out of reach: "
@@ -271,6 +300,13 @@ public sealed class IdleHookTests
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetShellWindow();
 }
 
 /// <summary>
