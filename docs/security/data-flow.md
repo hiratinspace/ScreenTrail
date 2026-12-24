@@ -453,6 +453,10 @@ For drafting, the note can be produced two ways:
   Anthropic model in the same call; Anthropic then keeps a content-hash routing record (not the content)
   for about an hour, except for zero-data-retention organizations.
 
+**Every call to the backend also carries the ScreenTrail version** (three numbers, in the header
+`X-ScreenTrail-Client-Version`), so a deployment can tell an old installation to update. It is not sent to
+any other host, and no call is made for it.
+
 **Logs contain no content** (INV-10). Not window titles, not OCR text, not transcript, not note text, not
 company or ticket names. The record the diagnostics panel is built from has nowhere to put any of those,
 which is a stronger guarantee than filtering them out. The metrics system (ST-098) is built the same
