@@ -182,6 +182,19 @@ public sealed class NotificationTests
     }
 
     [Fact]
+    public void ASecondFailureAfterTryingAgainIsSaidAndARepeatedStateIsNot()
+    {
+        var notifier = new Notifier();
+        var failed = new CaptureStateSnapshot { State = CaptureStates.DraftFailed, SessionId = "s1" };
+
+        Assert.NotNull(notifier.Observe(failed));
+        Assert.Null(notifier.Observe(failed));
+        Assert.Null(notifier.Observe(failed with { State = CaptureStates.DraftPending }));
+        Assert.NotNull(notifier.Observe(failed));
+        Assert.Null(notifier.Observe(failed));
+    }
+
+    [Fact]
     public void ANoteCanBeWrittenOnThisPcUnlessTheSessionsContentIsGone()
     {
         // ST-174: a deployment with no provider cannot retry, and this is what it can do instead.
