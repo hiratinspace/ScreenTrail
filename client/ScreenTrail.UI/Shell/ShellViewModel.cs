@@ -164,10 +164,27 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// The banner's Start (Spec §5 S1 puts the offer where the problem is reported): the capture service
-    /// run again, as the tray's "Start the capture service" does (review finding E-13).
+    /// run again, as the tray's "Start the capture service" does (review finding E-13). While the banner is about
+    /// the activation it opens Settings there instead (ST-175).
     /// </summary>
     [RelayCommand]
-    private void StartService() => _startService?.Invoke();
+    private void ActOnBanner()
+    {
+        if (_state.Snapshot.BannerActivates)
+        {
+            _state.NavigateToSettings(DraftsWaitWords.Section);
+            return;
+        }
+
+        _startService?.Invoke();
+    }
+
+    [ObservableProperty]
+    public partial string BannerButton { get; set; } = "Start";
+
+    /// <summary>What a screen reader calls it.</summary>
+    [ObservableProperty]
+    public partial string BannerButtonName { get; set; } = "Start the capture service";
 
     /// <summary>
     /// Finishes once every Review pane this model let go of has finished going: the last of the note
@@ -223,6 +240,8 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
             return;
         }
 
+        BannerButton = snapshot.BannerActivates ? DraftsWaitWords.ButtonText : "Start";
+        BannerButtonName = snapshot.BannerActivates ? "Activate this PC" : "Start the capture service";
         Banner = snapshot.Banner ?? string.Empty;
         BannerVisibility = snapshot.Banner is null ? Visibility.Collapsed : Visibility.Visible;
         ShowStatus(snapshot);

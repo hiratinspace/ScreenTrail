@@ -61,6 +61,7 @@ public sealed class ShellPanes
     private bool _reviewHadDraft;
     private bool _reviewFailed;
     private int _reviewReads;
+    private string? _reviewWait;
     private ServiceConnection? _connection;
 
     /// <summary>What All sessions was last read for: the session and whether it was being recorded or had ended.</summary>
@@ -100,8 +101,15 @@ public sealed class ShellPanes
             _reviewHadDraft = false;
         }
 
-        var readAgain = snapshot.ReviewReads != _reviewReads;
-        _reviewReads = snapshot.ReviewReads;
+        // Asked to be read again, or a note still owed whose reason for waiting has changed (ST-175: this PC
+        // was just activated). Kept until Review is what shows, since activating is done in Settings.
+        var readAgain = false;
+        if (snapshot.View == ShellView.Review)
+        {
+            readAgain = snapshot.ReviewReads != _reviewReads || (!_reviewHadDraft && snapshot.Capture?.DraftsWait != _reviewWait);
+            _reviewReads = snapshot.ReviewReads;
+            _reviewWait = snapshot.Capture?.DraftsWait;
+        }
 
         switch (snapshot.View)
         {
@@ -325,6 +333,7 @@ public static class ShellStatus
             CaptureStates.Finalizing => "Finishing up",
             CaptureStates.DraftReady => "Draft ready",
             CaptureStates.DraftFailed => "Draft failed",
+            CaptureStates.DraftPending when capture.DraftsWait is not null => DraftsWaitWords.Line,
             CaptureStates.DraftPending => "Not recording: drafting the note",
             CaptureStates.Idle => "Not recording",
             CaptureStates.StoreUnavailable => StoreUnavailableWords.Line,

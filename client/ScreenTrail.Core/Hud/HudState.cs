@@ -325,6 +325,7 @@ public static class HudState
             CaptureStates.DraftFailed => new HudSegment(HudTone.Idle, HudGlyphs.Ring, "Not recording: draft failed", "Nothing is being captured. The note could not be drafted; open ScreenTrail to see why."),
 
             // The session is over and its note is on its way from the backend (ST-013).
+            CaptureStates.DraftPending when capture.DraftsWait is { } reason => new HudSegment(HudTone.Idle, HudGlyphs.Ring, DraftsWaitWords.Line, $"Nothing is being captured. {DraftsWaitWords.Pending(reason)}"),
             CaptureStates.DraftPending => new HudSegment(HudTone.Idle, HudGlyphs.Busy, "Not recording: drafting the note", "Nothing is being captured. The note is being drafted and appears in Review when it arrives."),
 
             // The store would not open (F-10, contract v19): nothing is captured, and the tray says the way on.

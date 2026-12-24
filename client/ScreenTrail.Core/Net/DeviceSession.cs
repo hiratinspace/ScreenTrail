@@ -137,6 +137,15 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
 
     public bool BeyondGrace => _credentials.Load() is { } credential && OfflineGrace.Beyond(credential.LastContactAt, _time.GetUtcNow());
 
+    /// <summary>
+    /// Why nothing can be drafted until somebody acts, for the state the UI shows (ST-175), or null. A
+    /// backend that does not answer is not this: that mends itself.
+    /// </summary>
+    public string? DraftsWait =>
+        Revoked ? Shared.Ipc.DraftsWaitReasons.Revoked
+        : _credentials.Load() is null && fallbackToken?.Invoke() is not { Length: > 0 } ? Shared.Ipc.DraftsWaitReasons.NotActivated
+        : null;
+
     /// <summary>One sentence for the diagnostics panel and Settings.</summary>
     public string Standing
     {

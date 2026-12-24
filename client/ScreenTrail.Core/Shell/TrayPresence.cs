@@ -71,6 +71,7 @@ public sealed record TrayPresence(TrayIcon Icon, string Tooltip, string StateLin
             "draft_failed" => (TrayIcon.DraftReady, "Draft failed"),
             // "Not recording", as the pill and the shell say it (review finding E-01): "Not capturing" is
             // kept for a running session that skips a window, and always names the app.
+            CaptureStates.DraftPending when capture.DraftsWait is not null => (TrayIcon.Idle, DraftsWaitWords.Line),
             CaptureStates.DraftPending => (TrayIcon.Idle, "Not recording: drafting the note"),
             CaptureStates.Idle => (drafts > 0 ? TrayIcon.DraftReady : TrayIcon.Idle, "Not recording"),
 
@@ -122,6 +123,12 @@ public sealed record TrayPresence(TrayIcon Icon, string Tooltip, string StateLin
         // as built v0.6.10). "Draft ready" already says one. Then the publishes not confirmed. The menu's
         // row says all of it; the tooltip says as much as fits whole, dropping from the end.
         var parts = new List<string> { detail };
+        if (capture.DraftsWait is { } reason)
+        {
+            // First of them (ST-175): it is the only one that stops every later note too.
+            parts.Add(DraftsWaitWords.Count(reason));
+        }
+
         if (DraftsCount(capture.State == CaptureStates.DraftReady && drafts == 1 ? 0 : drafts) is { } waiting)
         {
             parts.Add(waiting);

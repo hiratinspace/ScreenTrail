@@ -40,6 +40,9 @@ public sealed record ShellSnapshot(
     /// <summary>How often the session under review was asked to be read afresh (ST-174). A new number is a new read.</summary>
     public int ReviewReads { get; init; }
 
+    /// <summary>Whether the banner is about the activation, and its button opens Settings there (ST-175); otherwise it starts the service.</summary>
+    public bool BannerActivates { get; init; }
+
     /// <summary>
     /// What capture is doing <i>now</i>, or null when nobody is answering.
     ///
@@ -202,14 +205,19 @@ public sealed class ShellState
         Changed?.Invoke(snapshot);
     }
 
-    private ShellSnapshot Build() => new(_connection, _capture, _view, BannerFor(_connection), _reviewing) { ReviewReads = _reviewReads };
+    private ShellSnapshot Build() => new(_connection, _capture, _view, BannerFor(_connection, _capture), _reviewing)
+    {
+        ReviewReads = _reviewReads,
+        BannerActivates = _connection == ServiceConnection.Connected && _capture?.DraftsWait is not null,
+    };
 
     /// <summary>
     /// Spec §5 S1's wording, and no banner at all when nothing is wrong: a bar that is always there is a
     /// bar nobody reads, including on the day it says something that matters.
     /// </summary>
-    private static string? BannerFor(ServiceConnection connection) => connection switch
+    private static string? BannerFor(ServiceConnection connection, CaptureStateSnapshot? capture) => connection switch
     {
+        ServiceConnection.Connected when capture?.DraftsWait is { } reason => DraftsWaitWords.Banner(reason),
         ServiceConnection.Unavailable => "Capture service not running. Start it to capture sessions.",
         _ => null,
     };

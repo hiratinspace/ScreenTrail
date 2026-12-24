@@ -229,6 +229,7 @@ public sealed partial class NoteEditorViewModel : ObservableObject, IAsyncDispos
     /// <param name="discard">Deletes the session and its raw data. Null in the render harness.</param>
     /// <param name="retryDraft">Asks for the note again after a failed draft (ST-061).</param>
     /// <param name="draftHere">Writes the plain note on this PC after a failed draft (ST-174).</param>
+    /// <param name="draftsWait">Why no draft can be sent now (ST-175): one of the wire's reasons, or null.</param>
     /// <param name="showFrame">Opens a step's frame when its thumbnail is pressed (T-165): selected in the strip and enlarged.</param>
     /// <param name="draftPending">The draft is queued for the backend (ST-013): on its way, not failed.</param>
     /// <param name="discardBlocked">
@@ -253,7 +254,8 @@ public sealed partial class NoteEditorViewModel : ObservableObject, IAsyncDispos
         Func<string?>? discardBlocked = null,
         FilmstripViewModel? strip = null,
         Core.Notifications.DraftFailure? draftFailure = null,
-        Func<CancellationToken, Task>? draftHere = null)
+        Func<CancellationToken, Task>? draftHere = null,
+        string? draftsWait = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         _session = session;
@@ -282,6 +284,8 @@ public sealed partial class NoteEditorViewModel : ObservableObject, IAsyncDispos
         // still there. An empty editor over a session that has no note would look like a note nobody wrote.
         HasDraft = session.Draft is not null;
         DraftPending = !HasDraft && draftPending;
+        IsDrafting = DraftPending && draftsWait is null;
+        DraftPendingMessage = draftsWait is null ? "Drafting the note. It appears here when it arrives." : DraftsWaitWords.Pending(draftsWait);
         _note = new NoteDraft(session.Draft ?? EmptyDraft);
 
         _quotes = session.Transcript.ToDictionary(segment => segment.Id, segment => segment.Text, StringComparer.Ordinal);
@@ -535,7 +539,10 @@ public sealed partial class NoteEditorViewModel : ObservableObject, IAsyncDispos
     public bool DraftPending { get; }
 
     /// <summary>What the pane says instead of an editor while the draft is on its way.</summary>
-    public string DraftPendingMessage { get; } = "Drafting the note. It appears here when it arrives.";
+    public string DraftPendingMessage { get; }
+
+    /// <summary>The ring and the skeleton: only while the draft can really be on its way (ST-175).</summary>
+    public bool IsDrafting { get; }
 
     public IReadOnlyList<BannerRow> Banners { get; }
 

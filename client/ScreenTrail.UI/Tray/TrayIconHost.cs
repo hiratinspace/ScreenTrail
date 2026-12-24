@@ -144,6 +144,9 @@ public sealed class TrayIconHost : IDisposable
     /// <summary>The menu's "Try opening saved sessions again", while the service's store would not open (F-10).</summary>
     public event Action? RetryStore;
 
+    /// <summary>Activate this PC, in Settings (ST-175).</summary>
+    public event Action? Activate;
+
     /// <summary>The icon double-clicked: the shell, as it was left.</summary>
     public event Action? Open;
 
@@ -751,6 +754,7 @@ public sealed class TrayIconHost : IDisposable
             TrayCommand.Quit => Quit,
             TrayCommand.StartService => StartService,
             TrayCommand.RetryStore => RetryStore,
+            TrayCommand.Activate => Activate,
             _ => null,
         };
         handler?.Invoke();

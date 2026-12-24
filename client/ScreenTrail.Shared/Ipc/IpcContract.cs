@@ -117,8 +117,11 @@ namespace ScreenTrail.Shared.Ipc;
 ///
 /// Version 23 (ST-174): two commands for a session whose draft failed, <c>retry_draft</c> and
 /// <c>draft_here</c>. A v22 service would refuse both, so the version moves.
+///
+/// Version 24 (ST-175): the state gains <c>drafts_wait</c>, why no draft can be sent. A new member on an
+/// event, which a v23 UI would fail on, so the version moves.
 /// </summary>
 public static class IpcContract
 {
-    public const int Version = 23;
+    public const int Version = 24;
 }

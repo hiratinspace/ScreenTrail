@@ -180,6 +180,7 @@ public sealed class SessionMachine : IAsyncDisposable
                     DraftTitle = _state == SessionState.DraftReady ? _draftTitle : null,
                     HeldSessionId = held is null ? null : _held?.SessionId,
                     HeldMs = held,
+                    DraftsWait = _draftsWait,
                 };
             }
         }
@@ -206,6 +207,24 @@ public sealed class SessionMachine : IAsyncDisposable
 
         QueueCountsTelling();
     }
+
+    /// <summary>Why no draft can be sent, or null when they can (ST-175). Told when it moved, as the counts are.</summary>
+    public void ReportDraftsWait(string? reason)
+    {
+        lock (_stateLock)
+        {
+            if (string.Equals(_draftsWait, reason, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _draftsWait = reason;
+        }
+
+        QueueCountsTelling();
+    }
+
+    private string? _draftsWait;
 
     /// <summary>
     /// A session's publish record was written (contract v10): how many sessions hold a publish that was

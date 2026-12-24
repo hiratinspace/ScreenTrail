@@ -178,6 +178,11 @@ public sealed class LiveShell : IAsyncDisposable
         _tray.ShowDiagnostics += ShowDiagnostics;
         _tray.StartService += StartCaptureService;
         _tray.RetryStore += () => Send(id => new RetryStoreCommand { RequestId = id });
+        _tray.Activate += () =>
+        {
+            _state.NavigateToSettings(DraftsWaitWords.Section);
+            ShowWindow();
+        };
         _tray.HidePill += HidePillForThisSession;
         _tray.ShowPill += ShowPillAgain;
         NetworkChange.NetworkAvailabilityChanged += OnNetworkChanged;
@@ -653,6 +658,7 @@ public sealed class LiveShell : IAsyncDisposable
             draftPending: draftPending,
             draftFailure: draftFailure,
             discard: c => DiscardFromReviewAsync(sessionId, c),
+            draftsWait: _state.Snapshot.KnownCapture?.DraftsWait,
             discardBlocked: () => _discards.ReviewBlockedBecause(sessionId),
 
             // The receipt's Next to check reads History's rows and opens one the way a History row does.
