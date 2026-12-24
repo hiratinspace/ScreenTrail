@@ -2613,6 +2613,21 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** AC7
 - **Status:** Built (2026-12-24), draft pull request #478, not merged. Contract v20. No security page is published, so no link shows. AC7 needs Windows.
 
+### **ST-166 · What left this PC**
+- **Why:** A technician, and the person who approves the tool, should see for each session what was sent and where, without exporting the audit log.
+- **Acceptance criteria:**
+  - AC1 Review's last line, and the receipt's, says how much was sent for the session and to which host. It opens to each host's bytes, items masked, screenshots left out by the technician, and screenshots not kept because masking could not finish.
+  - AC2 The receipt's line is read again after a publish or a retry.
+  - AC3 A local-only session that sent nothing reads "Nothing left this PC". Any other that sent nothing says which parts did not leave, because a suggested ticket number may have been looked up.
+  - AC4 A draft or a count that went out and got no answer has its own audit row (`send_unanswered`) and is said, never added to the total. A connection that never opened is no row.
+  - AC5 An audit log that cannot be read, or that has no row for a session with a note or a publish, is said as that, never as nothing sent.
+  - AC6 Every figure comes from the audit rows or the session's own counts. No path, title, note or ticket text (INV-10), and no new request (INV-8).
+  - AC7 `session` gains `sent` (contract v21).
+  - AC8 (Windows) The line in both themes and high contrast, at 1024 wide and 150%, and one real session compared with its audit export.
+- **Blocked By:** ST-167 (the same contract file).
+- **Laptop:** AC8
+- **Status:** In progress (2026-12-24), branch `st-166-what-left-this-pc`.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
