@@ -2536,6 +2536,19 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 
 ---
 
+### **ST-156 · Backend: prove the caller with one query**
+- **Why:** Every signed-in device request asks the database twice to prove the caller: once for the device with its technician, once for the tenant. One question answers both, which takes one round trip off every request. Who is let in and who is refused does not change.
+- **Acceptance criteria:**
+  - AC1 Every refusal case answers exactly as today: an unknown or revoked device, a disabled technician, a technician of another tenant, a token naming another tenant or technician, a missing or disabled tenant, a token without its claims (tests written first against today's code).
+  - AC2 The caller check sends one database command per request (test; two before).
+  - AC3 Tenant isolation and revocation tests pass unchanged.
+  - AC4 No migration, no route or response change.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-20), draft pull request #461, not merged. `CallerCheck.ReadAsync` reads the device, its technician and the tenant in one query (two before; a test counts the commands). Fourteen tests in `CallerCheckTests`, written first and passing against the old code, pin who is let in and every refusal. 1830 tests became 1844, all passing on the Mac. Waiting on the hosted Backend job's run against a real Postgres.
+
+---
+
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
 
 The v0.4 sprint plan stopped describing the build once tickets were taken out of order (ST-079 in "Sprint 14"

@@ -76,9 +76,13 @@ public static class CallerCheck
 
         // The technician's tenant as well as the device's: a device row that paired one tenant with another
         // tenant's technician is a caller of neither (D-10).
+        //
+        // One question for all three rows (ST-156). The technician's tenant is the token's tenant, by the
+        // line above, so the tenant read through the technician is the one the device belongs to.
         var device = await db.Devices
             .AsNoTracking()
-            .Include(d => d.User)
+            .Include(d => d.User!)
+            .ThenInclude(u => u.Tenant)
             .SingleOrDefaultAsync(d => d.Id == deviceId && d.TenantId == tenantId && d.UserId == userId && d.User!.TenantId == tenantId, ct)
             .ConfigureAwait(false);
 
@@ -88,12 +92,10 @@ public static class CallerCheck
         }
 
         // The tenant as well as the device. An MSP that stopped paying, or was disabled for cause, stops
-        // spending our provider budget at the same moment.
-        var tenant = await db.Tenants
-            .AsNoTracking()
-            .SingleOrDefaultAsync(t => t.Id == tenantId && t.DisabledAt == null, ct)
-            .ConfigureAwait(false);
-
-        return tenant is null ? null : new Caller(tenantId, userId, deviceId, device, device.User, tenant);
+        // spending our provider budget at the same moment. A tenant row that is not there refuses too.
+        var tenant = device.User.Tenant;
+        return tenant is null || tenant.Id != tenantId || tenant.DisabledAt is not null
+            ? null
+            : new Caller(tenantId, userId, deviceId, device, device.User, tenant);
     }
 }
