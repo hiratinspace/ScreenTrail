@@ -1,7 +1,6 @@
 using System.Runtime.Versioning;
 using System.Windows;
 using System.Windows.Interop;
-using System.Windows.Media;
 using ScreenTrail.UI.Hud;
 using ScreenTrail.UI.Theme;
 using ScreenTrail.UI.Tray;
@@ -77,11 +76,6 @@ public sealed class ScreenAccessibilityTests(TheApplication app)
 
                 ThemeManager.Apply(AppTheme.Dark, app.Resources);
                 await Audit.Settle();
-                if (screen == "review-timeline")
-                {
-                    ProbeTranscript(window);
-                }
-
                 return new WindowInteropHelper(window).Handle;
             });
 
@@ -101,47 +95,6 @@ public sealed class ScreenAccessibilityTests(TheApplication app)
         }
 
         Assert.True(findings.Count == 0, $"{screen}: {findings.Count} findings\n" + string.Join('\n', findings.Distinct()));
-    }
-
-    /// <summary>ST-168, a measurement: where the transcript's rows are, and what each says of itself to UI Automation.</summary>
-    private static void ProbeTranscript(Window window)
-    {
-        var culture = System.Globalization.CultureInfo.InvariantCulture;
-        var dpi = VisualTreeHelper.GetDpi(window);
-        var lines = new List<string>
-        {
-            string.Create(culture, $"window {window.Left:F0},{window.Top:F0} {window.ActualWidth:F0}x{window.ActualHeight:F0}, dpi scale {dpi.DpiScaleX:F2}, primary screen {SystemParameters.PrimaryScreenWidth:F0}x{SystemParameters.PrimaryScreenHeight:F0}, work area {SystemParameters.WorkArea}, caption {SystemParameters.CaptionHeight:F0}, font {SystemFonts.MessageFontFamily.Source} {SystemFonts.MessageFontSize:F1}"),
-        };
-        foreach (var list in Audit.Descendants(window).OfType<System.Windows.Controls.ListBox>())
-        {
-            var scroll = Audit.Descendants(list).OfType<System.Windows.Controls.ScrollViewer>().FirstOrDefault();
-            var origin = list.PointToScreen(new Point(0, 0));
-            lines.Add(string.Create(culture, $"list \"{System.Windows.Automation.AutomationProperties.GetName(list)}\" {list.Items.Count} items, at screen {origin.X:F0},{origin.Y:F0}, {list.ActualWidth:F1}x{list.ActualHeight:F1}, font {list.FontFamily.Source} {list.FontSize:F1}, scroll offset {scroll?.VerticalOffset:F2} viewport {scroll?.ViewportHeight:F2} extent {scroll?.ExtentHeight:F2} content scroll {scroll?.CanContentScroll}, virtualizing {System.Windows.Controls.VirtualizingPanel.GetIsVirtualizing(list)}"));
-            var listPeer = System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(list);
-            var children = listPeer?.GetChildren() ?? [];
-            for (var i = 0; i < list.Items.Count; i++)
-            {
-                if (list.ItemContainerGenerator.ContainerFromIndex(i) is not System.Windows.Controls.ListBoxItem row)
-                {
-                    lines.Add(string.Create(culture, $"row {i}: not realised"));
-                    continue;
-                }
-
-                var bounds = row.TransformToAncestor(list).TransformBounds(new Rect(row.RenderSize));
-                var wrapper = System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(row);
-                var point = wrapper.GetClickablePoint();
-                var rectangle = wrapper.GetBoundingRectangle();
-                lines.Add(string.Create(culture, $"row {i}: in the list at y {bounds.Top:F2} to {bounds.Bottom:F2}, focusable {row.Focusable}, focused {row.IsKeyboardFocused}, selected {row.IsSelected}, visible {row.IsVisible}; its peer: offscreen {wrapper.IsOffscreen()}, clickable point {point.X:F1},{point.Y:F1}, rectangle {rectangle}"));
-            }
-
-            foreach (var (peer, index) in children.Select((peer, index) => (peer, index)))
-            {
-                var point = peer.GetClickablePoint();
-                lines.Add(string.Create(culture, $"item peer {index} ({peer.GetType().Name}, {peer.GetAutomationControlType()}): offscreen {peer.IsOffscreen()}, focusable {peer.IsKeyboardFocusable()}, clickable point {point.X:F1},{point.Y:F1}, rectangle {peer.GetBoundingRectangle()}"));
-            }
-        }
-
-        Measurements.Record("Probe, review-timeline transcript: " + string.Join(" | ", lines));
     }
 
     /// <summary>

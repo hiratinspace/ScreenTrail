@@ -166,11 +166,6 @@ internal sealed class ServiceRig : IAsyncDisposable
             autoStart: () => false);
         var scope = scopeOverride ?? (() => coordinator.CurrentScope);
 
-        if (options.Parts < 2)
-        {
-            return;
-        }
-
         var foreground = new WindowsForegroundWatcher();
         _owned.Add(foreground);
         foreground.Changed += coordinator.Observe;
@@ -179,21 +174,11 @@ internal sealed class ServiceRig : IAsyncDisposable
         _foreground = foreground;
         _running.Add(coordinator.RunAsync(stopping));
 
-        if (options.Parts < 3)
-        {
-            return;
-        }
-
         var hooks = new WindowsInputHooks();
         _owned.Add(hooks);
         Hooks = new HookLifetime(Machine, hooks.StartAsync, hooks.StopAsync);
         _ownedSync.Add(Hooks);
         Hooks.Follow(stopping);
-
-        if (options.Parts < 4)
-        {
-            return;
-        }
 
         var capturer = new ScreenshotCapturer();
         _ownedSync.Add(capturer);
@@ -201,11 +186,6 @@ internal sealed class ServiceRig : IAsyncDisposable
         var lastFrame = new LastFrame();
         var clicks = new ClickCaptureLoop(Machine, new WindowsInputHooksAccessor(hooks), capturer, scope, NullLogger.Instance, lastFrame: lastFrame);
         _running.Add(clicks.RunAsync(stopping));
-        if (options.Parts < 5)
-        {
-            return;
-        }
-
         // As the host composes it: speech is left out of what the throttle weighs (CaptureWorkTime).
         Throttle = new CaptureThrottle(new CaptureWorkTime(new ThisProcessTime(), _speechTime));
         Throttle.Changed += change =>
@@ -217,21 +197,11 @@ internal sealed class ServiceRig : IAsyncDisposable
         };
         _running.Add(Throttle.RunAsync(Machine, null, stopping));
 
-        if (options.Parts < 6)
-        {
-            return;
-        }
-
         // The throttle always reads the process, so a measurement can say where it would have gone; it acts
         // on sampling and OCR only when asked, so a breakdown measures the work a full session does.
         var acting = options.ApplyThrottle ? Throttle : null;
         Scenes = new SceneSampleLoop(Machine, capturer, scope, NullLogger.Instance, new SceneSampler(), throttle: acting, lastFrame: lastFrame);
         _running.Add(Scenes.RunAsync(stopping));
-
-        if (options.Parts < 7)
-        {
-            return;
-        }
 
         Redaction = new RedactionWorker(
             Store, new WindowsOcrRecogniser(), new WindowsFrameMasker(), engine, pending, throttle: acting, decoder: new WindowsFrameDecoder());
@@ -241,11 +211,6 @@ internal sealed class ServiceRig : IAsyncDisposable
         var indicator = new IndicatorGuard(Machine, () => true);
         _running.Add(indicator.RunAsync(stopping));
         _running.Add(sensitive.RunAsync(stopping));
-
-        if (options.Parts < 8)
-        {
-            return;
-        }
 
         var focus = new WindowsFocusWatcher();
         _owned.Add(focus);
@@ -260,17 +225,7 @@ internal sealed class ServiceRig : IAsyncDisposable
         _ownedSync.Add(new FocusInterest(Machine, focus.Listen));
         _running.Add(password.RunAsync(stopping));
 
-        if (options.Parts < 9)
-        {
-            return;
-        }
-
         _running.Add(Redaction.RunAsync(stopping));
-
-        if (options.Parts < 10)
-        {
-            return;
-        }
 
         // The real microphone, opened only while a session records, as in the service, unless a test brings
         // its own. Without speech the model is pointed at an empty folder and never prepared, so speech
@@ -369,7 +324,7 @@ internal sealed class ServiceRig : IAsyncDisposable
 /// either way, so its moves are reported; a breakdown turns it off to measure a full session's work.
 /// </param>
 /// <param name="SizeContext">Whether the model encodes only as much context as each segment fills (AudioContext); off, as in the service.</param>
-internal sealed record ServiceRigOptions(IMicrophone? Microphone = null, bool Speech = false, bool ApplyThrottle = true, bool SizeContext = false, int Parts = int.MaxValue);
+internal sealed record ServiceRigOptions(IMicrophone? Microphone = null, bool Speech = false, bool ApplyThrottle = true, bool SizeContext = false);
 
 /// <summary>
 /// The recogniser the narration recorder calls, with the time each call took. Counts and durations only:
