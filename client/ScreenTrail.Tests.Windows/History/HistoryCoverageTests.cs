@@ -68,7 +68,7 @@ public sealed class HistoryCoverageTests
             var model = new HistoryViewModel(
                 new ShellState(),
                 _ => Task.FromResult<IReadOnlyList<SessionRow>?>(Rows()),
-                time: new Fixed(Now),
+                time: new FixedTime(Now),
                 zone: TimeZoneInfo.Utc,
                 coverage: (_, _) => Task.FromResult<CoverageReported?>(null));
             await model.RefreshAsync();
@@ -89,7 +89,7 @@ public sealed class HistoryCoverageTests
             var model = new HistoryViewModel(
                 new ShellState(),
                 _ => Task.FromResult<IReadOnlyList<SessionRow>?>(Rows()),
-                time: new Fixed(Now),
+                time: new FixedTime(Now),
                 zone: TimeZoneInfo.Utc,
                 coverage: (from, _) => ++calls == 2 ? slow.Task : Task.FromResult<CoverageReported?>(Reported(from)));
             await model.RefreshAsync();
@@ -109,7 +109,7 @@ public sealed class HistoryCoverageTests
         new(
             new ShellState(),
             _ => Task.FromResult<IReadOnlyList<SessionRow>?>(Rows()),
-            time: new Fixed(Now),
+            time: new FixedTime(Now),
             zone: TimeZoneInfo.Utc,
             coverage: (from, _) =>
             {
@@ -143,10 +143,5 @@ public sealed class HistoryCoverageTests
         }
 
         Assert.True(done());
-    }
-
-    private sealed class Fixed(DateTimeOffset now) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => now;
     }
 }

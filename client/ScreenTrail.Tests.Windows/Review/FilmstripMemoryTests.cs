@@ -119,15 +119,4 @@ public sealed class FilmstripMemoryTests
             ExcludedByUser = false,
         })],
     };
-
-    private sealed class SameImageForEveryFrame(byte[] image) : IReviewFrames
-    {
-        public Task<byte[]?> ImageAsync(Frame frame, CancellationToken ct = default) => Task.FromResult<byte[]?>(image);
-
-        public Task<bool> SetIncludedAsync(string frameId, bool included, CancellationToken ct = default) => Task.FromResult(true);
-
-        public Task<bool> DeleteAsync(string frameId, CancellationToken ct = default) => Task.FromResult(true);
-
-        public Task<byte[]?> BlurAsync(string frameId, MaskedRegion region, CancellationToken ct = default) => Task.FromResult<byte[]?>(image);
-    }
 }

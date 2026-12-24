@@ -2549,6 +2549,19 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 
 ---
 
+### **ST-157 · Windows tests: share exact-copy fakes**
+- **Why:** A few fakes and fixed clocks in the Windows-only test project are written out, identically, in more than one test file. One copy each is less to keep in step. No test changes what it checks.
+- **Acceptance criteria:**
+  - AC1 Hosted Windows CI reports the same 667 tests with the same names and the same skips.
+  - AC2 No assertion is removed or changed.
+  - AC3 The measurement tests under `Performance/` are not touched by this ticket.
+  - AC4 No new warnings.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-20), draft pull request #463, not merged. One shared `SameImageForEveryFrame`, `OneSnapshotService` and `FixedTime` replace seven identical copies in the Windows-only tests; no assertion, test name or attribute changed. The Mac compiles them; waiting on hosted Windows CI for the same 667 tests. Not done: the two measurement-test findings under `Performance/` (they need a Windows test machine).
+
+---
+
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
 
 The v0.4 sprint plan stopped describing the build once tickets were taken out of order (ST-079 in "Sprint 14"

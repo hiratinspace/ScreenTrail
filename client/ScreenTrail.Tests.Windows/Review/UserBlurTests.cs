@@ -83,7 +83,7 @@ public sealed class UserBlurTests : IAsyncDisposable
         // withdrawn it, so the panel closes and the toggle has nothing to show.
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only.");
         var picture = Plain(160, 90);
-        var strip = new FilmstripViewModel(SessionWith("Password: hunter2"), new BlurringFrames(picture));
+        var strip = new FilmstripViewModel(SessionWith("Password: hunter2"), new SameImageForEveryFrame(picture));
         await strip.LoadImagesAsync(TestContext.Current.CancellationToken);
         var item = strip.Items.OfType<FrameItem>().Single();
         await strip.EnlargeCommand.ExecuteAsync(item);
@@ -149,17 +149,6 @@ public sealed class UserBlurTests : IAsyncDisposable
             },
         ],
     };
-
-    private sealed class BlurringFrames(byte[] image) : IReviewFrames
-    {
-        public Task<byte[]?> ImageAsync(Frame frame, CancellationToken ct = default) => Task.FromResult<byte[]?>(image);
-
-        public Task<bool> SetIncludedAsync(string frameId, bool included, CancellationToken ct = default) => Task.FromResult(true);
-
-        public Task<bool> DeleteAsync(string frameId, CancellationToken ct = default) => Task.FromResult(true);
-
-        public Task<byte[]?> BlurAsync(string frameId, MaskedRegion region, CancellationToken ct = default) => Task.FromResult<byte[]?>(image);
-    }
 
     private sealed class FixedKey(byte[] key) : IStoreKeyProvider
     {
