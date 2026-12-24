@@ -22,7 +22,7 @@ namespace ScreenTrail.Tests.Windows.Performance;
 /// recording's breakdown by thread needs; the idle figures stay on <paramref name="Cycles"/>.</param>
 /// <param name="PoolWork">Pieces of work the .NET thread pool has finished so far: timer callbacks,
 /// continuations, queued work. Counted by the runtime, so it means the same on every machine, which a
-/// switch count does not (<see cref="YieldAccounting"/>).</param>
+/// switch count does not (<see cref="PoolWorkCost"/>).</param>
 internal sealed record ProcessSample(
     long Timestamp,
     TimeSpan Cpu,
@@ -398,22 +398,27 @@ internal static class CycleCounter
 /// Whether the pool's worker threads' switch counts can be read as wakeups on this machine (ST-168).
 ///
 /// A thread's switch count is taken for the number of times it was woken. For the .NET thread pool's
-/// workers that held on the laptop the ceilings were set on: a timer callback cost them about two
-/// switches. On the virtual test machine (Windows 11 on Arm under VMware) one piece of work that does
-/// nothing, queued to an idle pool, costs the workers thirty to fifty-five, and the cost is the same per
-/// piece at five pieces a second and at fifty-eight. A loop of nothing but <c>await Task.Delay(200)</c>
-/// reads there as four hundred "wakeups" a second. The workers' count then follows how the pool waits for
-/// its next piece of work on that machine, not what the service asks of it, so there the pool is held by
-/// the work it finished, which the runtime counts the same everywhere.
+/// workers that held on the laptop the ceilings were set on: the idle service, its timers firing about
+/// five times a second, read as thirteen wakeups for the whole process. On the virtual test machine (Windows 11 on Arm
+/// under VMware) one piece of work that does nothing, queued to an idle pool, costs the workers thirty to
+/// fifty-seven switches, the same per piece at five pieces a second and at fifty-eight, and a loop of
+/// nothing but <c>await Task.Delay(200)</c> reads as four hundred "wakeups" a second. The workers' count
+/// there follows how a thread waits for its next piece of work on that machine, not what the service asks
+/// of it, so there the pool is held by the work it finished, which the runtime counts the same everywhere.
+///
+/// What that machine counts, measured there on 2026-12-24: a wait on an event set from another thread,
+/// one switch; a sleep of a millisecond, one; a thread yielding or sleeping for zero in a loop, none to a
+/// few in a thousand; a wait that spins before it blocks (<see cref="SemaphoreSlim"/>), eleven. So it is
+/// the waits that spin first that are counted many times, and the pool's workers wait that way.
 ///
 /// It is measured on the machine and in the run, in about a second and a half, never assumed, and both
 /// figures are in every report: what one piece of pool work cost the workers in switches, and, as a
-/// control, how many of a thousand yields by a thread with nothing else to run were counted as switches.
+/// control, how many of a thousand yields by a thread with nothing else to run were counted.
 /// </summary>
 /// <param name="YieldsCounted">Of <paramref name="Yields"/> yields by a thread with nothing else to run, how many its switch count went up by.</param>
 /// <param name="Yields">How many yields were made.</param>
 /// <param name="SwitchesPerPoolWork">Switches on the pool's worker threads for each piece of work queued to an idle pool.</param>
-internal sealed record YieldAccounting(long YieldsCounted, int Yields, double SwitchesPerPoolWork)
+internal sealed record PoolWorkCost(long YieldsCounted, int Yields, double SwitchesPerPoolWork)
 {
     /// <summary>
     /// Above this many switches for one piece of work that does nothing, the workers' switch count is not
@@ -432,11 +437,11 @@ internal sealed record YieldAccounting(long YieldsCounted, int Yields, double Sw
     /// Measures both on a thread of its own, which sleeps between steps rather than awaiting: a wait on the
     /// pool's timer would be pool work of the test's own inside the figure. Takes about a second and a half.
     /// </summary>
-    public static Task<YieldAccounting> MeasureAsync(CancellationToken ct)
+    public static Task<PoolWorkCost> MeasureAsync(CancellationToken ct)
     {
         const int Yields = 1000;
         const int Pieces = 20;
-        var done = new TaskCompletionSource<YieldAccounting>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var done = new TaskCompletionSource<PoolWorkCost>(TaskCreationOptions.RunContinuationsAsynchronously);
         var measuring = new Thread(() =>
         {
             try
@@ -471,7 +476,7 @@ internal sealed record YieldAccounting(long YieldsCounted, int Yields, double Sw
                     }
                 }
 
-                done.TrySetResult(new YieldAccounting(counted, Yields, switches / (double)Pieces));
+                done.TrySetResult(new PoolWorkCost(counted, Yields, switches / (double)Pieces));
             }
             catch (Exception ex)
             {
