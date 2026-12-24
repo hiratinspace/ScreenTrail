@@ -2610,7 +2610,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC6 A person who did not build it follows it alone on a clean Windows PC, installs, connects and records one session without asking. Every place they stopped is fixed.
 - **Blocked By:** ST-162 and ST-163 (part 4 describes them). AC6 needs a signed installer and a real backend address.
 - **Laptop:** AC6
-- **Status:** In progress (2026-12-24), branch `st-165-pilot-runbook`.
+- **Status:** Drafted (2026-12-24), draft pull request #480, not merged. Merge after ST-162 and ST-163. Five lines wait for the owner. AC6, the walk-through on a clean Windows PC, is not done.
 
 ---
 
