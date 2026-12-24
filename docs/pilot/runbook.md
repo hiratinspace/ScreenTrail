@@ -103,7 +103,8 @@ Try it first on a test ticket and a PC of your own, not a customer's.
    remote session and common admin tools, not your other windows.
 3. **Pause** with `Ctrl+Alt+P` whenever something should not be captured. It also pauses by itself for some
    sensitive screens. It cannot see a password box *inside* the remote session as one, so pause for those.
-4. **Finish** with `Ctrl+Alt+S`, or end the remote session. The draft is ready soon after.
+4. **Finish** with `Ctrl+Alt+S`. ScreenTrail also finishes by itself once you have been away from the
+   remote session for a while. The draft is ready soon after.
 5. **Check it.** Read every step. Blur or leave out any screenshot that should not go on the ticket.
 6. **Choose the ticket and press Publish.** The receipt says what went where. If it says a part was not
    confirmed, look at the ticket before trying again.
