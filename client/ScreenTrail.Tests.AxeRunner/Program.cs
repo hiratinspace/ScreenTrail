@@ -115,5 +115,15 @@ static string Element(IReadOnlyDictionary<string, string>? properties)
         parts.Add($"#{id}");
     }
 
+    foreach (var key in new[] { "BoundingRectangle", "IsOffscreen", "IsKeyboardFocusable", "HasKeyboardFocus", "ClickablePoint" })
+    {
+        if (Get(key) is { Length: > 0 } value)
+        {
+            parts.Add($"{key} {value}");
+        }
+    }
+
+    parts.Add("keys: " + string.Join(' ', properties.Keys));
+
     return string.Join(", ", parts.Where(p => p.Length > 0));
 }

@@ -155,10 +155,24 @@ public sealed class IdleHookTests
 
         using var console = await PrintingConsole.StartAsync(host, retitle: true, ct);
         using var witness = NameChangeWitness.Start();
+
+        // What Windows said about the foreground while this ran, and where the watcher's name hook went:
+        // the evidence when the watcher reports fewer titles than the console announced.
+        using var foreground = ForegroundWitness.Start(console.Window);
+        var reports = new List<string>();
+        var hookMoves = new List<string>();
         await using var watcher = new WindowsForegroundWatcher(pollInterval: TimeSpan.FromMinutes(10));
         var titles = new HashSet<string>(StringComparer.Ordinal);
         watcher.Changed += info =>
         {
+            lock (reports)
+            {
+                if (reports.Count < 40)
+                {
+                    reports.Add(string.Create(CultureInfo.InvariantCulture, $"at {foreground.Now} ms {foreground.Describe(info.Handle)}"));
+                }
+            }
+
             if (info.Handle == console.Window && info.Title.StartsWith(PrintingConsole.TitlePrefix, StringComparison.Ordinal))
             {
                 lock (titles)
@@ -167,8 +181,34 @@ public sealed class IdleHookTests
                 }
             }
         };
+        var frontAtStart = string.Create(CultureInfo.InvariantCulture, $"at {foreground.Now} ms {foreground.Describe(GetForegroundWindow())}");
         await watcher.StartAsync(ct);
+        using var sampling = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var sampler = Task.Factory.StartNew(
+            () =>
+            {
+                uint? last = null;
+                while (!sampling.IsCancellationRequested)
+                {
+                    var now = watcher.NameHookThread;
+                    if (now != last && hookMoves.Count < 40)
+                    {
+                        lock (hookMoves)
+                        {
+                            hookMoves.Add(string.Create(CultureInfo.InvariantCulture, $"at {foreground.Now} ms thread {now}"));
+                        }
+
+                        last = now;
+                    }
+
+                    Thread.Sleep(2);
+                }
+            },
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default);
         Assert.True(console.TakeForeground(), $"the {host} console ({console.ClassName}) could not be brought to the front");
+        var inFrontAt = foreground.Now;
 
         // Counted from here: the console is in front and the watcher's hook follows it.
         await Task.Delay(300, ct);
@@ -189,12 +229,27 @@ public sealed class IdleHookTests
             seen = announced.Count(titles.Contains);
         }
 
+        await sampling.CancelAsync();
+        await sampler;
+        string trail;
+        lock (reports)
+        {
+            lock (hookMoves)
+            {
+                trail = string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"the window is owned by thread {ThreadOf(console.Window)}; in front when the watcher started: {frontAtStart}; the test saw it in front at {inFrontAt} ms; "
+                    + $"foreground events Windows raised: {foreground.Events()}; the watcher's name hook: {(hookMoves.Count == 0 ? "never read" : string.Join(", ", hookMoves))}; "
+                    + $"windows the watcher reported: {(reports.Count == 0 ? "none" : string.Join(", ", reports))}");
+            }
+        }
+
         Measurements.Record(string.Create(
             CultureInfo.InvariantCulture,
             $"A {host} console in front (class {console.ClassName}, still in front: {console.IsForeground}) retitling itself every 0.5 s for 5 s with the poll out of reach: "
-            + $"it announced **{raised}** titles with a rename of its window (a hook over every thread) and the watcher reported **{seen}** of them (must be all, and at least 2), its name hook on thread {watcher.NameHookThread} (0 is every thread)"));
+            + $"it announced **{raised}** titles with a rename of its window (a hook over every thread) and the watcher reported **{seen}** of them (must be all, and at least 2), its name hook on thread {watcher.NameHookThread} (0 is every thread); {trail}"));
         Assert.True(raised >= 2, $"the {host} console ({console.ClassName}) announced {raised} titles with a rename of its window in 5 s, so the watcher's count proves nothing");
-        Assert.True(seen == raised, $"the {host} console ({console.ClassName}) announced {raised} titles in front and the watcher reported {seen} of them; its renames are not reaching the name hook");
+        Assert.True(seen == raised, $"the {host} console ({console.ClassName}) announced {raised} titles in front and the watcher reported {seen} of them; its renames are not reaching the name hook ({trail})");
     }
 
     /// <summary>A pump thread's wakeups a second over <see cref="Window"/>, from the kernel's context-switch counts.</summary>
@@ -213,6 +268,9 @@ public sealed class IdleHookTests
 
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
 }
 
 /// <summary>
