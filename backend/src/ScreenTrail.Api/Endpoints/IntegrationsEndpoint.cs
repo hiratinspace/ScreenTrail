@@ -65,7 +65,7 @@ public static class IntegrationsEndpoint
     public const int SiteUrlMax = 500;
 
     /// <summary>The largest body a write to these routes reads: a site and a credential fit in far less.</summary>
-    public const long BodyLimit = 16 * 1024;
+    public const long BodyLimit = BodyLimits.Default;
 
     private static readonly (string Provider, string Name)[] Known = [(ConnectWise, "ConnectWise Manage"), (Hudu, "Hudu")];
 

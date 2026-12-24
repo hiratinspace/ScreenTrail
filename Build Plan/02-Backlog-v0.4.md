@@ -2458,6 +2458,19 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 
 ---
 
+### **ST-149 · Backend: remove unused members and repeated small blocks**
+- **Why:** A few members nothing reads, and one error answer built by hand in several endpoint files, are code to keep in step for no gain. No behavior changes.
+- **Acceptance criteria:**
+  - AC1 Each removed member has no reference in the repository (search recorded in the pull request).
+  - AC2 The operator commands `--rotate-vault-keys` and `--upgrade-vault-rows` behave as before (test written first).
+  - AC3 Error answers and `Retry-After` headers are unchanged (tests).
+  - AC4 The backend test run reports the 1830 existing tests, same names, all passing, plus any added; no new warnings.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-20), draft pull request #455, not merged. `ClaudePricing.Knows` and the unused `RateLimitOptions` registration are gone; both 16 KB limits come from `BodyLimits.Default`; the two vault commands live in `Vault/VaultCommands.cs` with one shared report; the mapping routes share one refusal helper. Twelve tests added (four limit rows, six vault command tests, two refusal bodies): 1830 became 1842, all passing. Not built: a shared `Retry-After` writer (each place rounds differently).
+
+---
+
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
 
 The v0.4 sprint plan stopped describing the build once tickets were taken out of order (ST-079 in "Sprint 14"
