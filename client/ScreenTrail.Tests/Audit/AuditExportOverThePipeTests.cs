@@ -8,6 +8,7 @@ using ScreenTrail.Core.Settings;
 using ScreenTrail.Core.Shell;
 using ScreenTrail.Core.Store;
 using ScreenTrail.Shared.Ipc;
+using ScreenTrail.Tests.Ipc;
 
 namespace ScreenTrail.Tests.Audit;
 
@@ -179,7 +180,7 @@ public sealed class AuditExportOverThePipeTests : IAsyncDisposable
     private async Task<IpcClient> ServeAsync(AuditExporter exporter, CancellationToken ct)
     {
         Serve(exporter);
-        return await IpcClient.ConnectAsync(_pipeName, _token, "test-ui", serverVerifier: null, "0.0.1", ct: ct);
+        return await IpcClient.ConnectAsync(_pipeName, _token, "test-ui", serverVerifier: null, "0.0.1", PipeWait.ForAServerJustStarted, ct);
     }
 
     private void Serve(AuditExporter exporter)

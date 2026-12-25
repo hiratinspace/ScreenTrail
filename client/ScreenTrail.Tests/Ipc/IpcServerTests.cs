@@ -1792,7 +1792,7 @@ public sealed class IpcServerTests : IAsyncDisposable
         await Task.Yield();
     }
 
-    private Task<IpcClient> ConnectAsync() => IpcClient.ConnectAsync(_pipeName, _token, "test-ui", serverVerifier: null, "0.0.1");
+    private Task<IpcClient> ConnectAsync() => IpcClient.ConnectAsync(_pipeName, _token, "test-ui", serverVerifier: null, "0.0.1", PipeWait.ForAServerJustStarted);
 
     private async Task<IpcEvent?> RawHandshakeAsync(IpcCommand first)
     {

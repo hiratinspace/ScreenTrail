@@ -306,6 +306,8 @@ public sealed partial class PublishViewModel : ObservableObject
             }
         }
 
+        DiscussionWarning = _panel.DiscussionWarning ?? string.Empty;
+        DiscussionWarningVisibility = _panel.DiscussionWarning is null ? Visibility.Collapsed : Visibility.Visible;
         NeedsALookVisibility = marks.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         NeedsALookSummary = _panel.NeedsALookSummary ?? string.Empty;
         NeedsALookPrompt = _panel.NeedsALookPrompt;
@@ -320,6 +322,13 @@ public sealed partial class PublishViewModel : ObservableObject
 
     /// <summary>The line under the note type: ConnectWise's wording, or a real PSA's during the demo.</summary>
     public string DiscussionHint => _panel.DiscussionHint;
+
+    /// <summary>The line under the envelope while the note is one the customer reads (ST-178). Empty otherwise.</summary>
+    [ObservableProperty]
+    public partial string DiscussionWarning { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial Visibility DiscussionWarningVisibility { get; set; } = Visibility.Collapsed;
 
     public ObservableCollection<TicketMatch> Matches { get; } = [];
 

@@ -408,6 +408,12 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
 
         using (response)
         {
+            // Whatever it says, it is about a credential this PC no longer uses.
+            if (Replaced(credential))
+            {
+                return null;
+            }
+
             // Before the revocation below: a pause is lifted, and a revocation asks for a new invite.
             if (await TenantPaused.IsAsync(response, timeout.Token).ConfigureAwait(false))
             {
@@ -457,7 +463,7 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
             // saved before the access token is used: one that cannot be written is not acted on, and the
             // device presents the token it still has next time (security review D-03).
             var renewed = string.IsNullOrEmpty(answer.RefreshToken) ? credential : credential with { RefreshToken = answer.RefreshToken };
-            if (!Keep(renewed with { LastContactAt = _time.GetUtcNow() }, answer.AccessToken, answer.ExpiresAt, saveFirst: renewed != credential))
+            if (!Keep(renewed with { LastContactAt = _time.GetUtcNow() }, answer.AccessToken, answer.ExpiresAt, saveFirst: renewed != credential, presented: credential))
             {
                 return ErasedSignIn;
             }
@@ -517,15 +523,22 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
     /// <summary>
     /// Holds the access token and saves the credential, unless everything was erased meanwhile. With
     /// <paramref name="saveFirst"/> (a new refresh token) the save comes first, and the access token is
-    /// held only once the new refresh token is on disk.
+    /// held only once the new refresh token is on disk. A renewal names the credential it
+    /// <paramref name="presented"/>: when another sign-in or an activation has replaced that one meanwhile,
+    /// the answer came too late and what is stored and held stays (ST-179).
     /// </summary>
-    private bool Keep(DeviceCredential credential, string access, DateTimeOffset expires, bool saveFirst = false)
+    private bool Keep(DeviceCredential credential, string access, DateTimeOffset expires, bool saveFirst = false, DeviceCredential? presented = null)
     {
         lock (_gate)
         {
             if (_erased)
             {
                 return false;
+            }
+
+            if (presented is not null && Replaced(presented))
+            {
+                return true;
             }
 
             if (saveFirst)
@@ -545,6 +558,10 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
             return true;
         }
     }
+
+    /// <summary>Whether the PC has stored another refresh token since this credential was read.</summary>
+    private bool Replaced(DeviceCredential presented) =>
+        _credentials.Load() is { } stored && !string.Equals(stored.RefreshToken, presented.RefreshToken, StringComparison.Ordinal);
 
     private void Forget()
     {

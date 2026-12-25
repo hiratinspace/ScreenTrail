@@ -139,6 +139,23 @@ public sealed class PublishPanelTests
     }
 
     [Fact]
+    public void ADiscussionNoteSaysTheCustomerWillReadItAndAnInternalOneSaysNothing()
+    {
+        var panel = Panel(integrations: ConnectWise);
+        Assert.Null(panel.DiscussionWarning);
+
+        panel.NoteType = NoteType.Discussion;
+        Assert.Equal("The customer will see this note. It was written for your team, so read it as the customer would.", panel.DiscussionWarning);
+
+        panel.NoteType = NoteType.Internal;
+        Assert.Null(panel.DiscussionWarning);
+
+        var demo = Panel(integrations: ["demo-psa", "demo-kb"]);
+        demo.NoteType = NoteType.Discussion;
+        Assert.StartsWith("In a real PSA the customer would see this note.", demo.DiscussionWarning, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AFailedDraftHasNothingToPublish()
     {
         var panel = Panel(session: Session(draft: null));

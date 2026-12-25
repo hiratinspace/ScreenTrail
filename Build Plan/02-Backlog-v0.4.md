@@ -2756,6 +2756,27 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** Nothing.
 - **Status:** Built (2026-12-24), draft pull request #490, not merged. The site's remaining notices come through Astro's image tool and wait for an Astro release.
 
+### **ST-178 · A Discussion note says in the open that the customer reads it**
+- **Why:** A draft is written for the technician's own team. Posting it as Discussion shows it to the customer, and only a tooltip asked for a second look.
+- **Acceptance criteria:**
+  - AC1 While As is Discussion, one line under the envelope says the customer will see the note and to read it as the customer would. An internal note shows nothing and takes no room.
+  - AC2 During the demo the line does not say that a customer will see it.
+  - AC3 The line wraps and is announced when the choice changes.
+  - AC4 On Windows: the line at the smallest window and in both themes.
+- **Blocked By:** Nothing.
+- **Laptop:** One look (AC4).
+- **Status:** Built (2026-12-24), draft pull request #491, not merged. AC4 waits for a look on Windows. The same branch lets three test files wait longer for a pipe server they have just started.
+
+### **ST-179 · A sign-in answered late does not replace a newer one**
+- **Why:** A PC renews its sign-in in the background. When it is activated again while a renewal waits, the late answer belongs to the credential it had before.
+- **Acceptance criteria:**
+  - AC1 GIVEN a renewal in flight, WHEN another credential is saved and then the answer arrives, THEN the stored credential and the token in use do not change.
+  - AC2 GIVEN the same, WHEN the late answer is a refusal, THEN the PC is not shown as revoked.
+  - AC3 A renewal nobody overtook behaves as before.
+- **Blocked By:** Nothing.
+- **Laptop:** Nothing.
+- **Status:** Built (2026-12-24), draft pull request #494, not merged.
+
 ### **ST-173 · A 30-second hold with Discard before a session is sent for drafting**
 - **Why:** A technician who pressed Stop by mistake, or whose session caught something private, gets a moment to throw it away before anything leaves the PC.
 - **Acceptance criteria:**
