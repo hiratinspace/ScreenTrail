@@ -201,6 +201,8 @@ export interface AdminApi {
   withdrawInvite(id: string): Promise<void>;
   /** Switches a technician off: their devices are revoked and their unused invites withdrawn. */
   disableTechnician(id: string): Promise<void>;
+  /** Switches a technician back on. Their devices stay revoked. */
+  enableTechnician(id: string): Promise<void>;
   policy(): Promise<Policy>;
   setPolicy(change: PolicyChange): Promise<Policy>;
   integrations(): Promise<Integrations>;
@@ -303,6 +305,7 @@ export function httpApi(): AdminApi {
     revokeDevice: (id) => call<void>('POST', `/v1/admin/devices/${encodeURIComponent(id)}/revoke`),
     withdrawInvite: (id) => call<void>('DELETE', `/v1/admin/invites/${encodeURIComponent(id)}`),
     disableTechnician: (id) => call<void>('POST', `/v1/admin/technicians/${encodeURIComponent(id)}/disable`),
+    enableTechnician: (id) => call<void>('POST', `/v1/admin/technicians/${encodeURIComponent(id)}/enable`),
     policy: () => call<Policy>('GET', '/v1/admin/policy'),
     setPolicy: (change) => call<Policy>('PUT', '/v1/admin/policy', change),
     integrations: async () => {

@@ -2698,6 +2698,17 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Blocked By:** ST-162 and ST-163 (part 4 describes them). AC6 needs a signed installer and a real backend address.
 - **Laptop:** AC6
 - **Status:** Drafted (2026-12-24), draft pull request #480, not merged. Merge after ST-162 and ST-163. Five lines wait for the owner. AC6, the walk-through on a clean Windows PC, is not done.
+### **ST-172 · Switch a technician back on**
+- **Why:** Switching a technician off by mistake, or one who comes back, could only be undone in the database.
+- **Acceptance criteria:**
+  - AC1 A technician who is switched off has a Switch on button in the web admin.
+  - AC2 It gives back the person only. Their old devices stay revoked and take no seat, and the page says so.
+  - AC3 They can then be invited again, and a new device is theirs, not a second person's.
+  - AC4 Another company's technician answers as one that does not exist. The route is the owner's only, like every other.
+  - AC5 Inviting someone who is switched off is still refused, and the message says where to switch them on.
+- **Blocked By:** Nothing.
+- **Laptop:** Nothing.
+- **Status:** Built (2026-12-24), draft pull request #482, not merged.
 
 ---
 
