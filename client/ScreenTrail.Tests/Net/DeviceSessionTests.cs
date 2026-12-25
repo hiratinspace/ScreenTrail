@@ -347,6 +347,45 @@ public sealed class DeviceSessionTests
         Assert.Equal("access-2", session.CurrentToken);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("refresh-2")]
+    public async Task ARenewalAnsweredAfterANewerSignInWasSavedChangesNothing(string? renewed)
+    {
+        // The PC is activated again while a renewal waits for its answer. The answer belongs to the
+        // credential the PC had before, so the new activation and its token stay (ST-179).
+        var backend = new HeldBackend();
+        var credentials = new InMemoryCredentials(new DeviceCredential("refresh-1", "Acme IT", Guid.NewGuid(), T0.AddHours(-1)));
+        var session = new DeviceSession(new HttpClient(backend) { BaseAddress = new Uri("https://api.screentrail.example/") }, credentials, time: new ManualTime(T0));
+
+        var renewing = session.RefreshAsync(TestContext.Current.CancellationToken);
+        await backend.Arrived.WaitAsync(TestContext.Current.CancellationToken);
+        var newer = new DeviceCredential("refresh-new", "Acme IT", Guid.NewGuid(), T0);
+        credentials.Save(newer);
+        backend.Release(Json(new { accessToken = "access-old", expiresAt = T0.AddHours(1), refreshToken = renewed }));
+
+        Assert.True(await renewing);
+        Assert.Equal(newer, credentials.Load());
+        Assert.Null(session.CurrentToken);
+    }
+
+    [Fact]
+    public async Task ARefusalOfACredentialAlreadyReplacedDoesNotMarkThePcRevoked()
+    {
+        var backend = new HeldBackend();
+        var credentials = new InMemoryCredentials(new DeviceCredential("refresh-1", "Acme IT", Guid.NewGuid(), T0.AddHours(-1)));
+        var session = new DeviceSession(new HttpClient(backend) { BaseAddress = new Uri("https://api.screentrail.example/") }, credentials, time: new ManualTime(T0));
+
+        var renewing = session.RefreshAsync(TestContext.Current.CancellationToken);
+        await backend.Arrived.WaitAsync(TestContext.Current.CancellationToken);
+        credentials.Save(new DeviceCredential("refresh-new", "Acme IT", Guid.NewGuid(), T0));
+        backend.Release(new HttpResponseMessage(HttpStatusCode.Unauthorized));
+
+        _ = await renewing;
+        Assert.False(session.Revoked);
+        Assert.Equal("refresh-new", credentials.Load()!.RefreshToken);
+    }
+
     private static HttpClient Client(ScriptedBackend backend) => new(backend) { BaseAddress = new Uri("https://api.screentrail.example/") };
 
     private static HttpResponseMessage Json(object body) => new(HttpStatusCode.OK) { Content = JsonContent.Create(body, options: new JsonSerializerOptions(JsonSerializerDefaults.Web)) };
