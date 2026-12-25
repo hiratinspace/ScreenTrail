@@ -2645,6 +2645,20 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Blocked By:** AC5 needs the signing identity and a download address
 - **Laptop:** No
 - **Status:** Written (2026-12-24), draft pull request #475, not merged. Read against the workflows, not yet followed: AC5 waits for the signing identity and a download address.
+### **ST-162 · A minimum client version**
+- **Why:** A deployment needs a way to retire an old installation, and the technician needs to be told to update rather than watch drafts wait.
+- **Acceptance criteria:**
+  - AC1 Every call the client makes to its backend carries its version in one header. No call, host or purpose is added (INV-8), and a redirect to another host does not carry it.
+  - AC2 `Clients:MinimumVersion` is empty by default, and then nothing is refused for its version. A value that is not three numbers stops the API at startup and names the setting.
+  - AC3 With a minimum set, a lower version or none gets 426 with `client_too_old` on every route a device calls. Versions are compared as numbers. The web admin and `/health` are not affected, and a revoked device is told no more than before.
+  - AC4 The PC says "This version of ScreenTrail is too old to connect. Ask your ScreenTrail admin to install the current version." in Settings, on activation, on a ticket search and on Publish. It keeps its enrolment.
+  - AC5 Drafts and metrics wait without using up their attempts, and go after the update with no new invite.
+  - AC6 One log line per refused call, with the device id and the version only (INV-10).
+  - AC7 `docs/dev/deploy.md` and `docs/security/data-flow.md` describe it.
+  - AC8 (by hand) One look at the sentence in Settings in both themes.
+- **Blocked By:** Nothing
+- **Laptop:** AC8 only
+- **Status:** Built (2026-12-24), draft pull request #476, not merged. No minimum is set. The tray and the rail do not show the PC's standing, so the sentence is in Settings, activation, ticket search and Publish. AC8, one look by hand, is open.
 
 ---
 

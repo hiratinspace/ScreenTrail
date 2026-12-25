@@ -162,6 +162,26 @@ docker compose exec -T postgres psql -U screentail -d screentail -v ON_ERROR_STO
 Running them again changes nothing. `deploy/smoke.sh` checks both on a new volume. To move an image to a newer patch, change its tag and digest together in the
 Dockerfile or `compose.yaml`.
 
+### Retire an old client version
+
+Each PC says its ScreenTrail version on every call. To stop serving versions below one (three numbers, as
+Settings shows it), set this in `api.env` and run `docker compose up -d`:
+
+```
+Clients__MinimumVersion=0.1.1700
+```
+
+A PC below it, or one that sends no version, is answered 426 and tells the technician: "This version of
+ScreenTrail is too old to connect. Ask your ScreenTrail admin to install the current version." It keeps
+its enrolment. Sessions stay on the PC under the usual retention, drafts wait, and both go on after the
+update with no new invite. The web admin and `/health` are not affected.
+
+Builds made before ST-162 send no version and count as too old for any floor. Tell the customer and
+give them the new installer first: until a PC is updated it cannot draft, search tickets or publish. To
+undo it, delete the line and run `docker compose up -d` again; a PC picks up within the hour.
+
+The API's log has one line for each refused call, with the device's id and the version.
+
 ## 8. Backups, restore and the health check
 
 The database is the volume `screentail_postgres-data`. Three scripts in `deploy/` look after it. None
