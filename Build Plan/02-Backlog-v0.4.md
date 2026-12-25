@@ -2728,7 +2728,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC3 A renewal nobody overtook behaves as before.
 - **Blocked By:** Nothing.
 - **Laptop:** Nothing.
-- **Status:** In progress (2026-12-24), branch `st-179-late-sign-in-answer`.
+- **Status:** Built (2026-12-24), draft pull request #494, not merged.
 
 ---
 
