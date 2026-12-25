@@ -357,6 +357,19 @@ if (Array.IndexOf(args, "--set-policy") is var policyAt and >= 0)
     return;
 }
 
+// ST-161: --set-seats <tenant-id> <seats> changes how many devices a tenant may have active.
+if (Array.IndexOf(args, "--set-seats") is var seatsAt and >= 0)
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    Environment.ExitCode = await OperatorCommands.SetSeatsAsync(
+        scope.ServiceProvider.GetRequiredService<ScreenTrailContext>(),
+        args.ElementAtOrDefault(seatsAt + 1),
+        args.ElementAtOrDefault(seatsAt + 2),
+        Console.Out,
+        Console.Error);
+    return;
+}
+
 if (Array.IndexOf(args, "--offboard-tenant") is var offboardAt and >= 0)
 {
     var tenantId = args.ElementAtOrDefault(offboardAt + 1) ?? throw new InvalidOperationException(OperatorCommands.OffboardUsage);

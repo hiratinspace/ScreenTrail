@@ -1,6 +1,9 @@
+using System.Net;
+using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using ScreenTrail.Api.Auth;
 using ScreenTrail.Api.Data;
+using ScreenTrail.Api.Endpoints;
 using ScreenTrail.Api.Tenancy;
 
 namespace ScreenTrail.Api.Tests.Tenancy;
@@ -9,7 +12,8 @@ namespace ScreenTrail.Api.Tests.Tenancy;
 /// The operator's switches at the server (ST-010, D-09): <c>--offboard-tenant</c> says what it would
 /// delete and deletes it only when the tenant's name is given back with <c>--confirm</c>, and never
 /// reports an unknown tenant as offboarded; <c>--invite</c> holds the address, the tenant and the seats
-/// to the rules the web admin holds them to. Each returns the exit code the process ends with.
+/// to the rules the web admin holds them to; <c>--set-seats</c> (ST-161) changes a tenant's seats within
+/// the same range and switches no device off. Each returns the exit code the process ends with.
 /// </summary>
 public sealed class OperatorCommandsTests(ApiFixture api) : IClassFixture<ApiFixture>
 {
@@ -175,6 +179,149 @@ public sealed class OperatorCommandsTests(ApiFixture api) : IClassFixture<ApiFix
         Assert.NotEqual(0, longDisplay);
         Assert.Equal(0, await api.UseAsync(db => db.Tenants.CountAsync(t => t.Name == longName)));
         Assert.Equal(0, await api.UseAsync(db => db.Invites.CountAsync(i => i.TenantId == tenant)));
+    }
+
+    [Fact]
+    public async Task SettingSeatsPrintsTheOldTheNewAndTheNumberInUse()
+    {
+        var tenant = await TenantAsync();
+        var other = await TenantAsync();
+        await DevicesAsync(tenant, active: 2, revoked: 1);
+
+        var (exit, output, error) = await SetSeatsAsync(tenant.ToString(), "8");
+
+        Assert.Equal(0, exit);
+        Assert.Equal($"tenant  {tenant}  seats 5 -> 8  2 in use{Environment.NewLine}", output);
+        Assert.Empty(error);
+        Assert.Equal(8, await SeatsAsync(tenant));
+        Assert.Equal(5, await SeatsAsync(other));
+    }
+
+    [Theory]
+    [InlineData("1", 1)]
+    [InlineData("1000", 1000)]
+    public async Task SeatsAtEitherEndOfTheRangeAreSet(string seats, int expected)
+    {
+        var tenant = await TenantAsync();
+
+        var (exit, _, _) = await SetSeatsAsync(tenant.ToString(), seats);
+
+        Assert.Equal(0, exit);
+        Assert.Equal(expected, await SeatsAsync(tenant));
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("1001")]
+    [InlineData("-3")]
+    [InlineData("2.5")]
+    [InlineData("99999999999")]
+    [InlineData("lots")]
+    [InlineData("")]
+    [InlineData(null)]
+    public async Task SeatsOutsideOneToAThousandChangeNothingAndShowTheUsage(string? seats)
+    {
+        var tenant = await TenantAsync();
+
+        var (exit, output, error) = await SetSeatsAsync(tenant.ToString(), seats);
+
+        Assert.Equal(2, exit);
+        Assert.Empty(output);
+        Assert.Contains(OperatorCommands.SetSeatsUsage, error, StringComparison.Ordinal);
+        Assert.Equal(5, await SeatsAsync(tenant));
+    }
+
+    [Theory]
+    [InlineData("acme-it")]
+    [InlineData(null)]
+    public async Task SettingSeatsWithoutATenantIdShowsTheUsage(string? tenantId)
+    {
+        var (exit, output, error) = await SetSeatsAsync(tenantId, "8");
+
+        Assert.Equal(2, exit);
+        Assert.Empty(output);
+        Assert.Contains(OperatorCommands.SetSeatsUsage, error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SettingSeatsOfATenantThatDoesNotExistSaysSo()
+    {
+        var unknown = Guid.NewGuid();
+
+        var (exit, output, error) = await SetSeatsAsync(unknown.ToString(), "8");
+
+        Assert.Equal(1, exit);
+        Assert.Empty(output);
+        Assert.Contains($"there is no tenant {unknown}", error, StringComparison.Ordinal);
+        Assert.Equal(0, await api.UseAsync(db => db.Tenants.CountAsync(t => t.Id == unknown)));
+    }
+
+    [Fact]
+    public async Task SeatsSetBelowTheNumberInUseRevokeNothingAndRefuseTheNextActivation()
+    {
+        var tenant = await TenantAsync();
+        await DevicesAsync(tenant, active: 5, revoked: 0);
+        var invite = await api.UseAsync(db => Invites.CreateAsync(db, tenant, "next@acme.example", "Next", TimeProvider.System));
+
+        var (exit, output, _) = await SetSeatsAsync(tenant.ToString(), "3");
+
+        Assert.Equal(0, exit);
+        Assert.Contains("seats 5 -> 3", output, StringComparison.Ordinal);
+        Assert.Contains("5 in use, over the new limit by 2", output, StringComparison.Ordinal);
+        Assert.Equal(3, await SeatsAsync(tenant));
+        Assert.Equal(5, await api.UseAsync(db => db.Devices.CountAsync(d => d.TenantId == tenant && d.RevokedAt == null)));
+
+        using var client = api.CreateClient();
+        using var refused = await client.PostAsJsonAsync(new Uri("/v1/devices/activate", UriKind.Relative), new ActivateDeviceRequest(invite.Code, "NEXT"), TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Contains(DevicesEndpoint.SeatLimitMessage, await refused.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SeatsSetToExactlyTheNumberInUseAreNotOverTheLimit()
+    {
+        var tenant = await TenantAsync();
+        await DevicesAsync(tenant, active: 3, revoked: 0);
+
+        var (exit, output, _) = await SetSeatsAsync(tenant.ToString(), "3");
+
+        Assert.Equal(0, exit);
+        Assert.Contains("3 in use", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("over the new limit", output, StringComparison.Ordinal);
+    }
+
+    private async Task<(int Exit, string Output, string Error)> SetSeatsAsync(string? tenantId, string? seats)
+    {
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        var exit = await api.UseAsync(db => OperatorCommands.SetSeatsAsync(db, tenantId, seats, output, error, TestContext.Current.CancellationToken));
+        return (exit, output.ToString(), error.ToString());
+    }
+
+    private Task<int> SeatsAsync(Guid tenant) => api.UseAsync(db => db.Tenants.Where(t => t.Id == tenant).Select(t => t.Seats).SingleAsync());
+
+    private async Task DevicesAsync(Guid tenant, int active, int revoked)
+    {
+        var user = Guid.NewGuid();
+        _ = await api.UseAsync(async db =>
+        {
+            db.Users.Add(new User { Id = user, TenantId = tenant, Email = $"{user:N}@acme.example", DisplayName = "A Technician", CreatedAt = DateTimeOffset.UtcNow });
+            for (var i = 0; i < active + revoked; i++)
+            {
+                db.Devices.Add(new Device
+                {
+                    Id = Guid.NewGuid(),
+                    TenantId = tenant,
+                    UserId = user,
+                    Name = $"PC-{i}",
+                    TokenHash = DeviceTokens.Hash(DeviceTokens.Create()),
+                    ActivatedAt = DateTimeOffset.UtcNow,
+                    RevokedAt = i < active ? null : DateTimeOffset.UtcNow,
+                });
+            }
+
+            return await db.SaveChangesAsync();
+        });
     }
 
     private async Task<(int Exit, string Output, string Error)> OffboardAsync(string tenantId, string? confirm)
