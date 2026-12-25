@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Reflection;
 using ScreenTrail.Core.Audit;
 using ScreenTrail.Core.Capture;
@@ -173,18 +172,18 @@ public sealed class DiscardFollowUpTests : IAsyncDisposable
         var discarding = discards.HandleAsync(new DiscardSessionsCommand { RequestId = 2, SessionIds = ids, Confirmation = token }, Window, Ct);
         await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
 
-        // Bounded, so a discard that does hold the gate fails this rather than hanging it: the deleting
-        // waits for the test, and the test would be waiting for the suppression.
-        var clock = Stopwatch.StartNew();
+        // The deleting waits for the test (gate), so a suppression that finishes before the gate opens did
+        // not wait for the deleting. Bounded, so a discard that does hold the machine's gate fails this
+        // rather than hanging it. No tighter figure: on a shared machine that measures the machine.
         var suppressing = _slowMachine.SuppressAsync(CaptureStateReason.PasswordField, Ct);
         var first = await Task.WhenAny(suppressing, Task.Delay(TimeSpan.FromSeconds(2), Ct));
-        clock.Stop();
+        var deletingStillHeld = !discarding.IsCompleted;
         gate.Open();
 
         Assert.Same(suppressing, first);
         Assert.True(await suppressing);
+        Assert.True(deletingStillHeld, "the discard had finished, so the suppression was not tested against it");
         Assert.Equal(SessionState.Suppressed, _slowMachine.State);
-        Assert.True(clock.ElapsedMilliseconds < 100, $"suppression waited {clock.ElapsedMilliseconds} ms behind the discard");
 
         Assert.True((await discarding)!.Ok);
         Assert.Empty(await store.ListUnfinishedDiscardsAsync(Ct));

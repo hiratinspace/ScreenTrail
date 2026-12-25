@@ -114,6 +114,7 @@ The operator's command line works through the same image:
 
 ```bash
 docker compose run --rm api --invite new:Acme:5 tech@acme.example   # prints the code once
+docker compose run --rm api --set-seats <tenant-id> 8               # prints the old number, the new one and the seats in use
 docker compose run --rm api --set-policy <tenant-id> retention=7
 docker compose run --rm api --offboard-tenant <tenant-id>                          # shows what it holds, deletes nothing
 docker compose run --rm api --offboard-tenant <tenant-id> --confirm "<tenant name>"  # deletes every row of it
@@ -123,6 +124,12 @@ docker compose run --rm api --offboard-tenant <tenant-id> --confirm "<tenant nam
 not exist, and seats outside 1 to 1000. `--offboard-tenant` without `--confirm`, or with a name that is not
 the tenant's, prints the tenant's name and the rows each table holds and deletes nothing; an unknown tenant
 id is said to be unknown. Each exits non-zero when it refused or found no tenant.
+
+`--set-seats` takes 1 to 1000 and changes how many devices the tenant may have active; the web admin shows
+the new total on its next load. Setting fewer seats than are in use switches nobody off: the command prints,
+for example, `5 in use, over the new limit by 2`, and new activations get the usual seat-limit answer until
+enough devices are revoked. It exits 1 for an unknown tenant id and 2, with its usage, for a refused value;
+neither writes anything.
 
 `--set-policy` changes only the fields it names and keeps the rest of the tenant's latest policy; it
 prints each field it changed, before and after, and writes nothing when nothing differs. An unknown key or
@@ -154,6 +161,26 @@ docker compose exec -T postgres psql -U screentail -d screentail -v ON_ERROR_STO
 
 Running them again changes nothing. `deploy/smoke.sh` checks both on a new volume. To move an image to a newer patch, change its tag and digest together in the
 Dockerfile or `compose.yaml`.
+
+### Retire an old client version
+
+Each PC says its ScreenTrail version on every call. To stop serving versions below one (three numbers, as
+Settings shows it), set this in `api.env` and run `docker compose up -d`:
+
+```
+Clients__MinimumVersion=0.1.1700
+```
+
+A PC below it, or one that sends no version, is answered 426 and tells the technician: "This version of
+ScreenTrail is too old to connect. Ask your ScreenTrail admin to install the current version." It keeps
+its enrolment. Sessions stay on the PC under the usual retention, drafts wait, and both go on after the
+update with no new invite. The web admin and `/health` are not affected.
+
+Builds made before ST-162 send no version and count as too old for any floor. Tell the customer and
+give them the new installer first: until a PC is updated it cannot draft, search tickets or publish. To
+undo it, delete the line and run `docker compose up -d` again; a PC picks up within the hour.
+
+The API's log has one line for each refused call, with the device's id and the version.
 
 ## 8. Backups, restore and the health check
 

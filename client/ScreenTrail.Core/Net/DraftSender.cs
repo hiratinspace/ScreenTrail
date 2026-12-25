@@ -255,6 +255,14 @@ public sealed class DraftSender(
 
     private async Task<SendOutcome> InterpretAsync(HttpResponseMessage response, string sessionId, CancellationToken ct)
     {
+        // Every draft on this device would be refused the same way until ScreenTrail is updated, and an
+        // update restarts the service, which ends the hold. Reported as not an attempt, so a PC that waits
+        // a week for its update still has its drafts.
+        if (await ClientTooOld.IsAsync(response, ct).ConfigureAwait(false))
+        {
+            return SendOutcome.NotSent(ClientTooOld.Sentence, Hold(NotConfiguredHold, ClientTooOld.Sentence));
+        }
+
         var answer = await ReadAsync(response, ct).ConfigureAwait(false);
 
         if (response.StatusCode == HttpStatusCode.OK

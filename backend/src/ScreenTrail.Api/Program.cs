@@ -131,6 +131,10 @@ var rateLimits = builder.Configuration.GetSection(RateLimitOptions.Section).Get<
 rateLimits.Validate();
 builder.Services.AddAnonymousRateLimit(rateLimits);
 
+// ST-162. The oldest Windows client this deployment serves; empty serves them all.
+var clients = builder.Configuration.GetSection(ClientOptions.Section).Get<ClientOptions>() ?? new ClientOptions();
+clients.Validate();
+
 // ST-010 follow-up (ADR-0009 decision 16). Activations refused for their code are counted across every
 // address, and the operator is warned, in a line with two numbers in it, when they pass a threshold.
 // Nobody is refused or slowed for it: the invite code's 99 bits are what stop guessing.
@@ -357,6 +361,19 @@ if (Array.IndexOf(args, "--set-policy") is var policyAt and >= 0)
     return;
 }
 
+// ST-161: --set-seats <tenant-id> <seats> changes how many devices a tenant may have active.
+if (Array.IndexOf(args, "--set-seats") is var seatsAt and >= 0)
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    Environment.ExitCode = await OperatorCommands.SetSeatsAsync(
+        scope.ServiceProvider.GetRequiredService<ScreenTrailContext>(),
+        args.ElementAtOrDefault(seatsAt + 1),
+        args.ElementAtOrDefault(seatsAt + 2),
+        Console.Out,
+        Console.Error);
+    return;
+}
+
 if (Array.IndexOf(args, "--offboard-tenant") is var offboardAt and >= 0)
 {
     var tenantId = args.ElementAtOrDefault(offboardAt + 1) ?? throw new InvalidOperationException(OperatorCommands.OffboardUsage);
@@ -458,6 +475,7 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 _ = CallerLimits.Use(app);
+_ = app.UseClientVersionFloor(clients);
 app.UseDraftingConcurrency();
 app.UsePublishConcurrency();
 
@@ -481,7 +499,7 @@ if (app.Environment.IsDevelopment() && demo.Demo)
 }
 
 // The two calls a device makes before it has a token (ST-010). Anonymous, and outside the group below.
-_ = app.MapGroup("/v1/devices").AllowAnonymous().MapDevices();
+_ = app.MapGroup("/v1/devices").AllowAnonymous().WithMetadata(new ClientVersionFloor.Applies()).MapDevices();
 
 // ST-099. The web admin: sign-in and signup are anonymous, everything else is an owner's, by cookie.
 // Mapped beside the device group, not inside it, so no device policy applies here and no owner policy
@@ -493,7 +511,7 @@ _ = app.MapGroup("/v1/admin").AllowAnonymous().WithMetadata(new RequestSizeLimit
 // (D-01). Without it a route was left on the server's 30 MB default.
 _ = app.MapGroup("/v1/admin").RequireAuthorization(OwnerPolicy.Name).WithMetadata(new RequestSizeLimitAttribute(BodyLimits.Default)).MapAdmin().MapAdminIntegrations();
 
-var v1 = app.MapGroup("/v1").RequireAuthorization(CallerPolicy.Name).WithMetadata(new RequestSizeLimitAttribute(BodyLimits.Default), new CallerLimits.Spends(CallerLimits.Requests));
+var v1 = app.MapGroup("/v1").RequireAuthorization(CallerPolicy.Name).WithMetadata(new RequestSizeLimitAttribute(BodyLimits.Default), new CallerLimits.Spends(CallerLimits.Requests), new ClientVersionFloor.Applies());
 _ = v1.MapMe();
 _ = v1.MapSummarize();
 _ = v1.MapIntegrations();

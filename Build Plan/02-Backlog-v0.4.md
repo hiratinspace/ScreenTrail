@@ -2599,6 +2599,127 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** No
 - **Status:** Built (2026-12-20), draft pull request #466, not merged. The pinned scene writes nothing on a scroll frame whose progress has not changed, and reads each day's transform once: script time per scroll frame went from a median of 200.3 to 151.3 microseconds (about 24% lower), with 32 screenshots byte-identical before and after and two new end-to-end tests. One further idea showed no measured gain and was dropped. Waiting on the owner's look at the animated scene (AC4).
 
+### **ST-169 · Site: update both lock files together**
+- **Why:** The site has two lock files, `site/` and `site/deploy/`, and a check that they agree. An automatic update changes one at a time, so its pull request can never pass. One change moves both.
+- **Acceptance criteria:**
+  - AC1 `scripts/ci/check_site_deploy.py` passes: every package of the deploy lock is in the site lock at the same version, address and integrity.
+  - AC2 Unit tests, end-to-end tests, lint, typecheck and build pass with the same counts.
+  - AC3 No package in either lock was published less than a week before the change, and none comes from outside the npm registry.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-24), draft pull request #472, not merged. Both lock files moved together; every changed package was at least 8 days old. Unit 62, end-to-end 82 passed and 4 skipped, unchanged.
+
+---
+
+### **ST-161 · Change a company's seats**
+- **Why:** How many technicians a company may enrol is set once, when the company is created. An operator can now raise or lower it with one switch, `--set-seats <tenant-id> <seats>`, held to the same 1 to 1000 range. Lowering it below the number in use switches nobody off: the command says how far over the limit the company is, and new activations are refused until the count is back under it.
+- **Acceptance criteria:**
+  - AC1 For a company with 5 seats, `--set-seats <tenant-id> 8` gives it 8, prints the old number, the new number and the seats in use, and exits 0.
+  - AC2 Seats of 0, 1001, a negative number or text write nothing, print the usage and exit 2.
+  - AC3 A company id that does not exist is said not to exist, and the command exits 1.
+  - AC4 With 5 devices in use, setting 3 seats revokes no device, says "5 in use, over the new limit by 2", and the next activation gets the existing seat-limit answer.
+  - AC5 A change and an activation at the same time never let the seats be exceeded: the change takes the tenant's row lock, and the Postgres race tests cover it.
+  - AC6 The web admin's Technicians page shows the new total on its next load, with no web change.
+  - AC7 `docs/dev/deploy.md` section 6 documents the switch.
+- **Not in this ticket:** a seat control in the web admin; seats counted per person; billing; revoking devices when seats are lowered.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-24), branch `st-161-change-seats`, not merged. `OperatorCommands.SetSeatsAsync` reads the old seats, counts the devices in use and writes the new number in one transaction that takes the tenant's row lock first, as activation does. No migration, no route and no web change. 20 new tests: 1883 in all, 1871 passing on the Mac and 12 skipped. Two of the skipped ones are the new Postgres races (an activation during a change, and a change during an activation); waiting on the hosted Backend job to run them.
+### **ST-170 · Client tests: the bulk-discard test does not time the machine**
+- **Why:** `APasswordFieldIsSuppressedPromptlyDuringALargeBulkDiscard` asked for under 100 ms of real time. On a busy hosted runner it took 329 ms once and failed a pull request that had changed nothing near it. The test holds the deleting itself, so finishing before the deleting is released already proves the rule.
+- **Acceptance criteria:**
+  - AC1 The test still fails when a suppression waits for the deleting (INV-6): the deleting is held until after the suppression has answered.
+  - AC2 It holds no figure that depends on how busy the machine is, beyond the 2 second bound that stops a hang.
+  - AC3 The client suite passes with the same number of tests.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-24), draft pull request #474, not merged. The 100 ms figure is gone; the test holds the deleting until the suppression has answered, which is the rule itself. 5815 client tests pass, three runs.
+### **ST-164 · The release checklist**
+- **Why:** The steps that give a customer a new installer are spread over several pages. One list, followed each time, makes a release the same careful steps every time.
+- **Acceptance criteria:**
+  - AC1 `docs/dev/release.md` names who does each step and what shows it was done, and is linked from `docs/README.md` and `docs/dev/installer.md`.
+  - AC2 It links to the installer and deployment pages instead of repeating them.
+  - AC3 It states the version scheme as CI has it, that a signing run is never re-run, and that the update trust file stays empty for the first pilot build.
+  - AC4 It says how to take a release back.
+  - AC5 (owner, once signing is on) The list is followed once end to end and corrected.
+- **Blocked By:** AC5 needs the signing identity and a download address
+- **Laptop:** No
+- **Status:** Written (2026-12-24), draft pull request #475, not merged. Read against the workflows, not yet followed: AC5 waits for the signing identity and a download address.
+### **ST-162 · A minimum client version**
+- **Why:** A deployment needs a way to retire an old installation, and the technician needs to be told to update rather than watch drafts wait.
+- **Acceptance criteria:**
+  - AC1 Every call the client makes to its backend carries its version in one header. No call, host or purpose is added (INV-8), and a redirect to another host does not carry it.
+  - AC2 `Clients:MinimumVersion` is empty by default, and then nothing is refused for its version. A value that is not three numbers stops the API at startup and names the setting.
+  - AC3 With a minimum set, a lower version or none gets 426 with `client_too_old` on every route a device calls. Versions are compared as numbers. The web admin and `/health` are not affected, and a revoked device is told no more than before.
+  - AC4 The PC says "This version of ScreenTrail is too old to connect. Ask your ScreenTrail admin to install the current version." in Settings, on activation, on a ticket search and on Publish. It keeps its enrolment.
+  - AC5 Drafts and metrics wait without using up their attempts, and go after the update with no new invite.
+  - AC6 One log line per refused call, with the device id and the version only (INV-10).
+  - AC7 `docs/dev/deploy.md` and `docs/security/data-flow.md` describe it.
+  - AC8 (by hand) One look at the sentence in Settings in both themes.
+- **Blocked By:** Nothing
+- **Laptop:** AC8 only
+- **Status:** Built (2026-12-24), draft pull request #476, not merged. No minimum is set. The tray and the rail do not show the PC's standing, so the sentence is in Settings, activation, ticket search and Publish. AC8, one look by hand, is open.
+### **ST-163 · Save a support file from Diagnostics**
+- **Why:** When a session did not record, support needs to see what happened without seeing a screenshot, a note or a customer's name. An installed copy also needs a log to look at.
+- **Acceptance criteria:**
+  - AC1 Diagnostics, Save a support file, lists what the file will hold, then asks where to save it, then says where it is. Nothing modal opens before the Save dialog, and capture is not paused.
+  - AC2 The file is a ZIP of four fixed entries: what is in it, the diagnostics as shown, versions, and the last 24 hours of the service's log.
+  - AC3 Marker words planted as a window title, screen text, transcript, note, company, ticket, token, path, address, user name, PC name and in an error's message do not reach it (INV-1, INV-10).
+  - AC4 A log line ScreenTrail's logger did not write is left out and counted.
+  - AC5 The service keeps its scrubbed log on the PC: today and yesterday, at most 1 MB a day, without errors' messages. "Delete everything" takes it and that run writes no more (INV-12).
+  - AC6 Saving is local: no request is made (INV-8). It works with the service not answering.
+  - AC7 `docs/security/data-flow.md` and the UX spec describe both.
+  - AC8 (Windows) The card in both themes, the Save dialog, and one real file read entry by entry.
+- **Blocked By:** Nothing
+- **Laptop:** AC8
+- **Status:** Built (2026-12-24), draft pull request #477, not merged. The service also keeps two days of its scrubbed log on the PC, since an installed copy kept none. AC8 needs Windows.
+### **ST-167 · Settings, About**
+- **Why:** "Which version are you on, and which backend?" is the first question support asks, and the answer should be one glance and one copy away. An approver should be one click from the pages that say where data goes.
+- **Acceptance criteria:**
+  - AC1 Settings ends with About: the version, the update channel and the backend's host name, with Copy these details.
+  - AC2 The version is the one Updates and Diagnostics show, from the same answer. The window's own shows while the service is not answering.
+  - AC3 No backend address reads "Not set"; a value the service has not given reads as unknown.
+  - AC4 The service gives the host name alone, never the whole address (`device`, contract v20).
+  - AC5 Links to the published security pages show in About and in Privacy only once an address is set in the build, and only a plain https one. None is set yet, so no card shows.
+  - AC6 About asks nothing of its own (INV-8), and holds nothing from a session (INV-10).
+  - AC7 (Windows) The section in both themes and high contrast.
+- **Blocked By:** Nothing. The links wait for the pages to be published.
+- **Laptop:** AC7
+- **Status:** Built (2026-12-24), draft pull request #478, not merged. Contract v20. No security page is published, so no link shows. AC7 needs Windows.
+### **ST-165 · The pilot runbook**
+- **Why:** A pilot MSP's admin and technicians need one page that takes them from the installer to the day they stop, and the people answering their questions need the same page.
+- **Acceptance criteria:**
+  - AC1 `docs/pilot/runbook.md` covers install, connecting a technician, the first session, getting help, uninstall and leaving, and is linked from `docs/README.md`.
+  - AC2 Every command is the one in `docs/dev/installer.md` or `docs/dev/deploy.md`, and the section names its source.
+  - AC3 It says that nothing publishes without a click, that recording always shows, and how to delete everything.
+  - AC4 It claims nothing the product does not do.
+  - AC5 What waits for the owner is a marked line at the top: the backend address, the download address, the support address, the response time and the update notice.
+  - AC6 A person who did not build it follows it alone on a clean Windows PC, installs, connects and records one session without asking. Every place they stopped is fixed.
+- **Blocked By:** ST-162 and ST-163 (part 4 describes them). AC6 needs a signed installer and a real backend address.
+- **Laptop:** AC6
+- **Status:** Drafted (2026-12-24), draft pull request #480, not merged. Merge after ST-162 and ST-163. Five lines wait for the owner. AC6, the walk-through on a clean Windows PC, is not done.
+### **ST-172 · Switch a technician back on**
+- **Why:** Switching a technician off by mistake, or one who comes back, could only be undone in the database.
+- **Acceptance criteria:**
+  - AC1 A technician who is switched off has a Switch on button in the web admin.
+  - AC2 It gives back the person only. Their old devices stay revoked and take no seat, and the page says so.
+  - AC3 They can then be invited again, and a new device is theirs, not a second person's.
+  - AC4 Another company's technician answers as one that does not exist. The route is the owner's only, like every other.
+  - AC5 Inviting someone who is switched off is still refused, and the message says where to switch them on.
+- **Blocked By:** Nothing.
+- **Laptop:** Nothing.
+- **Status:** Built (2026-12-24), draft pull request #482, not merged.
+
+### **ST-177 · Web admin: the lock file has no package with a known problem**
+- **Why:** The audit named five packages the web admin's build and tests use.
+- **Acceptance criteria:**
+  - AC1 `npm audit` finds nothing in `web/`.
+  - AC2 Every release taken is at least a week old.
+  - AC3 `package.json` does not change, and the web admin builds and passes its tests.
+- **Blocked By:** Nothing.
+- **Laptop:** Nothing.
+- **Status:** Built (2026-12-24), draft pull request #490, not merged. The site's remaining notices come through Astro's image tool and wait for an Astro release.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)

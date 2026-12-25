@@ -596,6 +596,10 @@ public sealed record DeviceReported : IpcEvent
 
     [JsonPropertyName("standing")]
     public required string Standing { get; init; }
+
+    /// <summary>The backend's host name, for Settings, About (contract v20); null when no address is set. Never the whole address.</summary>
+    [JsonPropertyName("backend_host")]
+    public string? BackendHost { get; init; }
 }
 
 // ---- The technician's settings (ST-081; 2026-09-26) ------------------------------------------------------

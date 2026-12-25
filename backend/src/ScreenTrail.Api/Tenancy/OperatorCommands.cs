@@ -6,8 +6,8 @@ using ScreenTrail.Api.Endpoints;
 namespace ScreenTrail.Api.Tenancy;
 
 /// <summary>
-/// The operator's <c>--invite</c> and <c>--offboard-tenant</c> (ST-010), out of <c>Program.cs</c> so they
-/// can be tested (D-09). Each writes what it did to <c>output</c>, a refusal to <c>error</c>, and returns
+/// The operator's <c>--invite</c> and <c>--offboard-tenant</c> (ST-010) and <c>--set-seats</c> (ST-161),
+/// out of <c>Program.cs</c> so they can be tested (D-09). Each writes what it did to <c>output</c>, a refusal to <c>error</c>, and returns
 /// the exit code the process ends with: 0 when it did what was asked, 1 when the tenant named does not
 /// exist, 2 when the input was refused or the offboarding was not confirmed. A refusal writes nothing.
 /// </summary>
@@ -16,7 +16,7 @@ public static class OperatorCommands
     /// <summary>Seats a tenant made with <c>new:Name</c> starts with when none are given, as signup's default (<c>Admin:NewTenantSeats</c>).</summary>
     public const int DefaultSeats = 5;
 
-    /// <summary>The most seats <c>new:Name:seats</c> takes, the bound <c>Admin:NewTenantSeats</c> is held to.</summary>
+    /// <summary>The most seats <c>new:Name:seats</c> and <c>--set-seats</c> take, the bound <c>Admin:NewTenantSeats</c> is held to.</summary>
     public const int MaxSeats = 1000;
 
     /// <summary>The width of a tenant's name and an invite's display name in the database.</summary>
@@ -25,6 +25,8 @@ public static class OperatorCommands
     public const string InviteUsage = "--invite <tenant-id | new:Name[:seats]> <email> [display name]";
 
     public const string OffboardUsage = "--offboard-tenant <tenant-id> [--confirm <tenant name>]";
+
+    public const string SetSeatsUsage = "--set-seats <tenant-id> <seats>";
 
     /// <summary>
     /// Issues an invite for a tenant, or for a new one (<c>new:Name[:seats]</c>), and prints its code once.
@@ -75,7 +77,7 @@ public static class OperatorCommands
             }
 
             var seats = DefaultSeats;
-            if (parts.Length > 2 && !(int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out seats) && seats is >= 1 and <= MaxSeats))
+            if (parts.Length > 2 && !TryReadSeats(parts[2], out seats))
             {
                 await error.WriteLineAsync($"--invite: seats are a whole number from 1 to {MaxSeats}, not \"{parts[2]}\". Nothing was written.").ConfigureAwait(false);
                 return 2;
@@ -106,6 +108,54 @@ public static class OperatorCommands
         await output.WriteLineAsync($"invite  {issued.Id}  for {address}  expires {issued.ExpiresAt:u}").ConfigureAwait(false);
         await output.WriteLineAsync().ConfigureAwait(false);
         await output.WriteLineAsync($"code    {issued.Code}").ConfigureAwait(false);
+        return 0;
+    }
+
+    /// <summary>
+    /// Sets how many devices a tenant may have active, 1 to <see cref="MaxSeats"/>, and prints the old
+    /// number, the new one and the devices in use. Fewer seats than devices in use is allowed and revokes
+    /// none: activation refuses the next one until enough are revoked. Prints ids and numbers only (INV-10).
+    /// </summary>
+    public static async Task<int> SetSeatsAsync(
+        ScreenTrailContext db,
+        string? tenantId,
+        string? seats,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(error);
+
+        if (!Guid.TryParse(tenantId, out var id))
+        {
+            await error.WriteLineAsync($"--set-seats: the first value is not a tenant id. Nothing was written. Usage: {SetSeatsUsage}").ConfigureAwait(false);
+            return 2;
+        }
+
+        if (!TryReadSeats(seats, out var wanted))
+        {
+            await error.WriteLineAsync($"--set-seats: seats are a whole number from 1 to {MaxSeats}. Nothing was written. Usage: {SetSeatsUsage}").ConfigureAwait(false);
+            return 2;
+        }
+
+        // Under the tenant's row lock, as activation counts its seats: an activation at the same time is
+        // either in the number printed or held to the new seats.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        if (!await TenantLock.TakeAsync(db, id, ct).ConfigureAwait(false))
+        {
+            await error.WriteLineAsync($"--set-seats: there is no tenant {id}. Nothing was written.").ConfigureAwait(false);
+            return 1;
+        }
+
+        var before = await db.Tenants.Where(t => t.Id == id).Select(t => t.Seats).SingleAsync(ct).ConfigureAwait(false);
+        var inUse = await db.Devices.CountAsync(d => d.TenantId == id && d.RevokedAt == null, ct).ConfigureAwait(false);
+        _ = await db.Tenants.Where(t => t.Id == id).ExecuteUpdateAsync(set => set.SetProperty(t => t.Seats, wanted), ct).ConfigureAwait(false);
+        await transaction.CommitAsync(ct).ConfigureAwait(false);
+
+        var over = inUse > wanted ? $", over the new limit by {inUse - wanted}" : string.Empty;
+        await output.WriteLineAsync($"tenant  {id}  seats {before} -> {wanted}  {inUse} in use{over}").ConfigureAwait(false);
         return 0;
     }
 
@@ -163,4 +213,7 @@ public static class OperatorCommands
         await output.WriteLineAsync($"offboarded {gone.TenantId}: {gone.Rows} row(s) deleted across every table").ConfigureAwait(false);
         return 0;
     }
+
+    private static bool TryReadSeats(string? text, out int seats) =>
+        int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out seats) && seats is >= 1 and <= MaxSeats;
 }

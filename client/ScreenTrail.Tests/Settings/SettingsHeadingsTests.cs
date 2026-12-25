@@ -17,7 +17,7 @@ public sealed class SettingsHeadingsTests
         var pane = EmptyStateTests.View("Settings", "SettingsPane.xaml");
         var sections = pane.Descendants(Wpf + "StackPanel").Where(p => p.Attribute("Tag") is not null).ToList();
 
-        Assert.Equal(["Activation", "Capture", "Privacy", "Integrations", "Appearance", "Updates"], sections.Select(s => (string)s.Attribute("Tag")!));
+        Assert.Equal(["Activation", "Capture", "Privacy", "Integrations", "Appearance", "Updates", "About"], sections.Select(s => (string)s.Attribute("Tag")!));
         foreach (var section in sections)
         {
             var heading = section.Elements(Wpf + "TextBlock").First();

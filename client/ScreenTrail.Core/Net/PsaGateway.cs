@@ -422,6 +422,11 @@ public sealed class PsaGateway(HttpClient http, Func<string?> token, IAuditLog? 
     /// <summary>The backend's own sentence when it sent one; the status in words when it did not.</summary>
     private static async Task<string> RefusalAsync(HttpResponseMessage response, CancellationToken ct)
     {
+        if (await ClientTooOld.IsAsync(response, ct).ConfigureAwait(false))
+        {
+            return ClientTooOld.Sentence;
+        }
+
         try
         {
             var problem = await response.Content.ReadFromJsonAsync<Problem>(Json, ct).ConfigureAwait(false);

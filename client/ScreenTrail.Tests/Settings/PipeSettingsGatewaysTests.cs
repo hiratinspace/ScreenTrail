@@ -188,13 +188,14 @@ public sealed class PipeSettingsGatewaysTests : IAsyncDisposable
                 BeyondGrace = true,
                 Revoked = false,
                 Standing = "offline_beyond_grace",
+                BackendHost = "api.acme.example",
             }
             : null;
         var device = new PipeDevice(await ConnectAsync());
 
         var standing = await device.StandingAsync(TestContext.Current.CancellationToken);
 
-        Assert.Equal(new DeviceStanding(true, "Acme IT", 9, true, false, "offline_beyond_grace"), standing);
+        Assert.Equal(new DeviceStanding(true, "Acme IT", 9, true, false, "offline_beyond_grace", "api.acme.example"), standing);
     }
 
     [Fact]

@@ -91,11 +91,17 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
 
     public bool Activated => _credentials.Load() is not null;
 
+    /// <summary>The host name of the backend in force, or null when none is configured.</summary>
+    public string? BackendHost => _http.BaseAddress?.Host;
+
     public string? TenantName => _credentials.Load()?.TenantName;
 
     public Guid? DeviceId => _credentials.Load()?.DeviceId;
 
     public bool Revoked { get; private set; }
+
+    /// <summary>The backend no longer serves this version (<see cref="ClientTooOld"/>). Cleared by the next sign-in it accepts.</summary>
+    public bool TooOld { get; private set; }
 
     /// <summary>Where an activation is recorded (<c>device_activated</c>, security review B-05); null records nothing.</summary>
     public Audit.IAuditLog? Audit { get; init; }
@@ -146,6 +152,12 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
             if (_credentials.Load() is not { } credential)
             {
                 return fallbackToken?.Invoke() is { Length: > 0 } ? "Enrolled from the environment (development)." : "Not activated. Enter the code from your invite.";
+            }
+
+            // Before the count of days: the backend did answer, and this is what it said.
+            if (TooOld)
+            {
+                return ClientTooOld.Sentence;
             }
 
             if (BeyondGrace)
@@ -228,6 +240,7 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
             }
 
             Revoked = false;
+            TooOld = false;
             if (Audit is not null)
             {
                 await Audit.RecordAsync(Store.AuditTypes.DeviceActivated, ct: ct).ConfigureAwait(false);
@@ -382,6 +395,12 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
                 return RevokedStanding;
             }
 
+            if (await ClientTooOld.IsAsync(response, timeout.Token).ConfigureAwait(false))
+            {
+                TooOld = true;
+                return ClientTooOld.Sentence;
+            }
+
             if (response.StatusCode != HttpStatusCode.OK)
             {
                 return $"The backend answered {(int)response.StatusCode} when this PC signed in.";
@@ -416,6 +435,7 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
             }
 
             Revoked = false;
+            TooOld = false;
             return null;
         }
     }
@@ -516,6 +536,11 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
         if (response.StatusCode == HttpStatusCode.TooManyRequests)
         {
             return TooManyAttempts;
+        }
+
+        if (await ClientTooOld.IsAsync(response, ct).ConfigureAwait(false))
+        {
+            return ClientTooOld.Sentence;
         }
 
         try

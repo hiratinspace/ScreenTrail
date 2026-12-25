@@ -500,7 +500,7 @@ public partial class ShellWindow : Window
     private sealed class SampleDevice : IDeviceGateway
     {
         public Task<DeviceStanding?> StandingAsync(CancellationToken ct = default) =>
-            Task.FromResult<DeviceStanding?>(new DeviceStanding(true, "Contoso MSP", 0, false, false, "Activated with Contoso MSP."));
+            Task.FromResult<DeviceStanding?>(new DeviceStanding(true, "Contoso MSP", 0, false, false, "Activated with Contoso MSP.", "screentrail.contoso.example"));
 
         public Task<ActivationAnswer> ActivateAsync(string code, string deviceName, CancellationToken ct = default) =>
             Task.FromResult(new ActivationAnswer("Contoso MSP", null));
@@ -722,6 +722,8 @@ public partial class ShellWindow : Window
         await DialogsAsync(
             ("panel", () => new Diagnostics.DiagnosticsWindow()),
             ("panel-unanswered", () => new Diagnostics.DiagnosticsWindow(DiagnosticsPanel.Unanswered)),
+
+            ("panel-support", () => new Diagnostics.DiagnosticsWindow().WithSupportOpen()),
 
             // The headline's other two states (inventory 1.2): capture suppressed, and out of scope.
             ("panel-paused", () => new Diagnostics.DiagnosticsWindow(Diagnostics.DiagnosticsWindow.Sample with { Suppression = "a password field has focus" })),

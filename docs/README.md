@@ -26,6 +26,7 @@ to trust it and where to change it.
 | `security/2026-11-review-and-fixes.md` | The public summary of the second internal review, of late November 2026, and its fixes (#401): what was hardened, area by area. The review itself stays private |
 | `security/key-rotation.md` | Rotating the credential vault's master key (ST-009), step by step, the vault upgrade on first deploy, and rotating the token signing key with nobody signed out |
 | `integrations/connectwise.md`, `integrations/hudu.md` | How ScreenTrail talks to ConnectWise and Hudu, what a tenant supplies, and the real checks still owed before a pilot |
+| `pilot/runbook.md` | For a pilot MSP: installing, connecting technicians, the first session, getting help, uninstalling and leaving (ST-165). The lines marked TO FILL IN at its top wait for the owner |
 | `legal/consent-guidance.md` | Technician scripts and the consent-law summary. Not reviewed by a lawyer |
 | `product/` | Market scans and idea lists. Reference only; nothing here is a ticket until it is in the backlog |
 | `dev/first-draft-end-to-end.md` | Getting one real session to produce one real note: the M1 step list, everything on the laptop |
@@ -33,6 +34,7 @@ to trust it and where to change it.
 | `dev/e2e.md` | The end-to-end run (ST-013): one command takes a session through the whole loop on Windows with a scripted drafting provider, and what each step proves |
 | `dev/demo-psa.md` | The demo PSA that stands in for ConnectWise in Development, what the technician sees, and what it does not prove |
 | `dev/installer.md` | Building the Windows installer, switching signing on, deploying it silently as an MSP, and what an uninstall removes (ST-112) |
+| `dev/release.md` | The checklist for giving a customer a new installer: choose the commit, sign, check, publish, tell them, and take a release back (ST-164) |
 | `dev/performance.md` | ST-031's budgets: how each is measured on the laptop, whether CI enforces it, the latest numbers, and what still wakes at idle |
 | `dev/windows-test-loop.md` | How Windows-bound work is verified from a Mac dev box, getting the laptop ready for a CI run, the `run-on-laptop` label a pull request needs, and what keeps strangers' code off the laptop |
 | `dev/web-admin.md` | Running the web admin locally, creating the Google OAuth client id, and the admin configuration keys (ST-099) |

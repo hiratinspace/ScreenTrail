@@ -1,0 +1,34 @@
+<UserControl x:Class="ScreenTrail.UI.Settings.About.AboutPane"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:about="clr-namespace:ScreenTrail.UI.Settings.About"
+             xmlns:controls="clr-namespace:ScreenTrail.UI.Controls"
+             AutomationProperties.Name="About">
+    <!-- ST-167: what a technician is asked for on the phone, and nothing from a session (INV-10). -->
+    <StackPanel>
+        <Border Style="{StaticResource Settings.Tile}">
+            <StackPanel>
+                <TextBlock Style="{StaticResource Text.TileHeading}" Text="ScreenTrail" />
+                <StackPanel Margin="0,8,0,0">
+                    <TextBlock Style="{StaticResource Text.Label}" Text="Version" />
+                    <TextBlock Style="{StaticResource Text.Mono}" Text="{Binding Version}" TextWrapping="Wrap" />
+                </StackPanel>
+                <StackPanel Margin="0,8,0,0">
+                    <TextBlock Style="{StaticResource Text.Label}" Text="Update channel" />
+                    <TextBlock Style="{StaticResource Text.Body}" Text="{Binding Channel}" TextWrapping="Wrap" />
+                </StackPanel>
+                <StackPanel Margin="0,8,0,0">
+                    <TextBlock Style="{StaticResource Text.Label}" Text="Backend" />
+                    <TextBlock Style="{StaticResource Text.Mono}" Text="{Binding Backend}" TextWrapping="Wrap" />
+                </StackPanel>
+                <Button Margin="0,16,0,0"
+                        HorizontalAlignment="Left"
+                        Style="{StaticResource Button.Secondary}"
+                        Content="Copy these details"
+                        Command="{Binding CopyCommand}" />
+                <TextBlock Margin="0,8,0,0" Style="{StaticResource Text.Muted}" Text="{Binding Copied}" controls:LiveRegion.Setting="Polite" />
+            </StackPanel>
+        </Border>
+        <about:TrustLinks />
+    </StackPanel>
+</UserControl>
