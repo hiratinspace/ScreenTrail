@@ -48,7 +48,8 @@ public sealed record TitleBarTint(uint Caption, uint Text, uint Border, bool Dar
         return r | ((uint)g << 8) | ((uint)b << 16);
     }
 
-    private static (byte R, byte G, byte B) Rgb(string hex)
+    /// <summary><c>#RRGGBB</c> as its three bytes; anything else is refused with a <see cref="FormatException"/>.</summary>
+    public static (byte R, byte G, byte B) Rgb(string hex)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(hex);
         if (hex.Length != 7 || hex[0] != '#')

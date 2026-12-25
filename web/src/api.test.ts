@@ -125,6 +125,12 @@ describe('httpApi', () => {
     expect((await httpApi().integrations()).mappings).toEqual([mapping]);
   });
 
+  it('gives the page empty lists for any list the backend leaves out', async () => {
+    backend([{ status: 200, body: {} }]);
+
+    expect(await httpApi().integrations()).toEqual({ integrations: [], changes: [], mappings: [] });
+  });
+
   it('turns a 401 on an integrations write into the signed-out sentence', async () => {
     backend([{ status: 401 }]);
 

@@ -24,7 +24,7 @@ public sealed class IntegrationsEndpointTests(ApiFixture api) : IClassFixture<Ap
     [Fact]
     public async Task ACredentialGoesInAndNoPartOfItComesBack()
     {
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
 
         using var put = await client.StoreIntegrationAsOwnerAsync(api, "connectwise", new StoreIntegrationRequest("https://na.myconnectwise.net", Secret));
@@ -47,7 +47,7 @@ public sealed class IntegrationsEndpointTests(ApiFixture api) : IClassFixture<Ap
     {
         // Security review E-14 (DEC-11). A device lists the provider, the site and when it was connected,
         // and no part of the credential, not even its last four; nor is any part kept outside the envelope.
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
         var secret = $"acme+{Convert.ToBase64String(RandomNumberGenerator.GetBytes(12))}:{Convert.ToBase64String(RandomNumberGenerator.GetBytes(12))}Qzxw";
 
@@ -78,7 +78,7 @@ public sealed class IntegrationsEndpointTests(ApiFixture api) : IClassFixture<Ap
     {
         // Security review E-14 (DEC-11). A real ConnectWise or Hudu key is far longer; a short one is a
         // placeholder or a paste that went wrong, and is not stored.
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
 
         using var shortOne = await client.StoreIntegrationAsOwnerAsync(api, "hudu", new StoreIntegrationRequest("https://acme.huducloud.com", new string('k', length)));
@@ -96,7 +96,7 @@ public sealed class IntegrationsEndpointTests(ApiFixture api) : IClassFixture<Ap
     [Fact]
     public async Task TheRowIsCiphertext()
     {
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
         using var put = await client.StoreIntegrationAsOwnerAsync(api, "hudu", new StoreIntegrationRequest("https://acme.huducloud.com", Secret));
 
@@ -112,7 +112,7 @@ public sealed class IntegrationsEndpointTests(ApiFixture api) : IClassFixture<Ap
     [Fact]
     public async Task AWorkerCanRevealItAndHttpNeverDoes()
     {
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
         using var put = await client.StoreIntegrationAsOwnerAsync(api, "connectwise", new StoreIntegrationRequest("https://na.myconnectwise.net", Secret));
 
@@ -128,8 +128,8 @@ public sealed class IntegrationsEndpointTests(ApiFixture api) : IClassFixture<Ap
     [Fact]
     public async Task AnotherTenantSeesNothingAndRevealsNothing()
     {
-        var (tenantId, userId, deviceId) = await SeedAsync();
-        var (otherTenant, otherUser, otherDevice) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
+        var (otherTenant, otherUser, otherDevice) = await api.SeedTechnicianAsync();
         using var mine = Client(api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
         using var theirs = Client(api.Issuer.ForDevice(otherTenant, otherUser, otherDevice).Token);
         using var put = await mine.StoreIntegrationAsOwnerAsync(api, "connectwise", new StoreIntegrationRequest("https://na.myconnectwise.net", Secret));
@@ -145,7 +145,7 @@ public sealed class IntegrationsEndpointTests(ApiFixture api) : IClassFixture<Ap
     [Fact]
     public async Task ReplacingAndDeletingWork()
     {
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
         using var first = await client.StoreIntegrationAsOwnerAsync(api, "hudu", new StoreIntegrationRequest("https://a.huducloud.com", "old-api-key-0001"));
         using var second = await client.StoreIntegrationAsOwnerAsync(api, "hudu", new StoreIntegrationRequest("https://a.huducloud.com", "new-api-key-0002"));
@@ -172,8 +172,8 @@ public sealed class IntegrationsEndpointTests(ApiFixture api) : IClassFixture<Ap
         // 2026-10-12 review, T-189. The other tenant names the same provider: its DELETE finds nothing of
         // its own and says so, and its PUT makes a row of its own. Mine is untouched by either, byte for
         // byte, and still opens to my secret.
-        var (tenantId, userId, deviceId) = await SeedAsync();
-        var (otherTenant, otherUser, otherDevice) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
+        var (otherTenant, otherUser, otherDevice) = await api.SeedTechnicianAsync();
         using var mine = Client(api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
         using var theirs = Client(api.Issuer.ForDevice(otherTenant, otherUser, otherDevice).Token);
         using var put = await mine.StoreIntegrationAsOwnerAsync(api, "hudu", new StoreIntegrationRequest("https://acme.huducloud.com", Secret));
@@ -200,7 +200,7 @@ public sealed class IntegrationsEndpointTests(ApiFixture api) : IClassFixture<Ap
     [Fact]
     public async Task RemovingWhatWasNeverConnectedIsNotFound()
     {
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
 
         using var removed = await client.RemoveIntegrationAsOwnerAsync(api, "hudu");
@@ -219,7 +219,7 @@ public sealed class IntegrationsEndpointTests(ApiFixture api) : IClassFixture<Ap
     {
         // 2026-11-15 review: any other name used to make a row of its own. Now every route, the owner's
         // and the device's, refuses it in words, and nothing is stored.
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
         using var owner = await api.OwnerClientAsync(api, tenantId);
         var request = new StoreIntegrationRequest("https://na.myconnectwise.net", Secret);
@@ -244,7 +244,7 @@ public sealed class IntegrationsEndpointTests(ApiFixture api) : IClassFixture<Ap
     {
         // 2026-11-15 review, owner decision: only the owner changes a credential. A device is told so in
         // words a client of any age can show, and the stored credential is untouched by either call.
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
         using var stored = await client.StoreIntegrationAsOwnerAsync(api, "connectwise", new StoreIntegrationRequest("https://na.myconnectwise.net", Secret));
         var before = await api.UseAsync(db => db.Integrations.AsNoTracking().SingleAsync(i => i.TenantId == tenantId));
@@ -273,7 +273,7 @@ public sealed class IntegrationsEndpointTests(ApiFixture api) : IClassFixture<Ap
     public async Task ADeviceCanStillTestTheStoredCredential()
     {
         // Testing what is stored changes nothing but the last-checked time, so devices keep it.
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
 
         using var check = await client.PostAsync(new Uri("/v1/integrations/hudu/check", UriKind.Relative), null, TestContext.Current.CancellationToken);
@@ -285,7 +285,7 @@ public sealed class IntegrationsEndpointTests(ApiFixture api) : IClassFixture<Ap
     [Fact]
     public async Task ACredentialOrSiteOverItsLimitIsRefused()
     {
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
 
         using var longSecret = await client.StoreIntegrationAsOwnerAsync(api, "hudu", new StoreIntegrationRequest("https://acme.huducloud.com", new string('k', IntegrationsEndpoint.SecretMax + 1)));
@@ -302,7 +302,7 @@ public sealed class IntegrationsEndpointTests(ApiFixture api) : IClassFixture<Ap
     [Fact]
     public async Task ABodyOverSixteenKilobytesIsNotRead()
     {
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
         var huge = new StoreIntegrationRequest("https://acme.huducloud.com", new string('k', 20 * 1024));
 
@@ -349,7 +349,7 @@ public sealed class IntegrationsEndpointTests(ApiFixture api) : IClassFixture<Ap
         // Security check 2026-10-14: the backend calls the site a tenant stores, so a site that is
         // plainly internal is refused here, in words, before anything is kept. A public name that answers
         // with a private address is refused when the call connects (ProviderCallsStayPublicTests).
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
 
         using var response = await client.StoreIntegrationAsOwnerAsync(api, "hudu", new StoreIntegrationRequest(site, "hudu-key-0001"));
@@ -381,7 +381,7 @@ public sealed class IntegrationsEndpointTests(ApiFixture api) : IClassFixture<Ap
         // credential: a ConnectWise Basic-auth string or a Hudu key over plain http is a credential on
         // the wire. A site with a user and password in it is a second credential, stored in the clear
         // and shown in full on the card, so it is refused too.
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
 
         using var put = await client.StoreIntegrationAsOwnerAsync(api, "connectwise", new StoreIntegrationRequest(siteUrl, Secret));
@@ -395,7 +395,7 @@ public sealed class IntegrationsEndpointTests(ApiFixture api) : IClassFixture<Ap
     [Fact]
     public async Task ARequestWithNoSiteAtAllIsRefusedTheSameWay()
     {
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
 
         using var owner = await api.OwnerClientAsync(api, tenantId);
@@ -415,7 +415,7 @@ public sealed class IntegrationsEndpointTests(ApiFixture api) : IClassFixture<Ap
     {
         // The replace path, which is the one an attacker with a device would use: the stored site and
         // secret stay exactly as they were.
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
         using var good = await client.StoreIntegrationAsOwnerAsync(api, "connectwise", new StoreIntegrationRequest("https://na.myconnectwise.net", Secret));
         Assert.Equal(HttpStatusCode.NoContent, good.StatusCode);
@@ -439,7 +439,7 @@ public sealed class IntegrationsEndpointTests(ApiFixture api) : IClassFixture<Ap
     {
         // The endpoint is one way in; the vault is the only way to a stored credential. Refusing here
         // too means the next caller, an operator command or an import, cannot forget the rule.
-        var (tenantId, _, _) = await SeedAsync();
+        var (tenantId, _, _) = await api.SeedTechnicianAsync();
         using var scope = api.Services.CreateScope();
         var vault = scope.ServiceProvider.GetRequiredService<IIntegrationVault>();
 
@@ -453,7 +453,7 @@ public sealed class IntegrationsEndpointTests(ApiFixture api) : IClassFixture<Ap
         // The rule forgives surrounding whitespace, so the stored value must be the trimmed one. A
         // provider builds its address by appending to the site, and a site that kept a trailing space
         // would send the credential to a path nobody meant, whichever caller of the vault wrote it.
-        var (tenantId, _, _) = await SeedAsync();
+        var (tenantId, _, _) = await api.SeedTechnicianAsync();
         using var scope = api.Services.CreateScope();
         var vault = scope.ServiceProvider.GetRequiredService<IIntegrationVault>();
 
@@ -472,7 +472,7 @@ public sealed class IntegrationsEndpointTests(ApiFixture api) : IClassFixture<Ap
     [InlineData("https://[2606:4700:4700::1111]")]
     public async Task APublicSiteIsStoredAsBefore(string site)
     {
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
 
         using var response = await client.StoreIntegrationAsOwnerAsync(api, "connectwise", new StoreIntegrationRequest(site, Secret));
@@ -488,7 +488,7 @@ public sealed class IntegrationsEndpointTests(ApiFixture api) : IClassFixture<Ap
     public async Task AnHttpsSiteIsStored(string siteUrl)
     {
         // The control: the rule refuses the scheme, not the spelling.
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
 
         using var put = await client.StoreIntegrationAsOwnerAsync(api, "connectwise", new StoreIntegrationRequest(siteUrl, Secret));
@@ -517,7 +517,7 @@ public sealed class IntegrationsEndpointTests(ApiFixture api) : IClassFixture<Ap
     public async Task ADeviceTokenDoesNotOpenTheOwnersRoutes()
     {
         // The owner's routes read the admin cookie alone; a device's bearer token is not an owner.
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         using var client = Client(api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
 
         using var put = await client.PutAsJsonAsync(new Uri("/v1/admin/integrations/hudu", UriKind.Relative), new StoreIntegrationRequest("https://acme.huducloud.com", "hudu-key-0001"), TestContext.Current.CancellationToken);
@@ -531,7 +531,7 @@ public sealed class IntegrationsEndpointTests(ApiFixture api) : IClassFixture<Ap
     [Fact]
     public async Task AnOwnerWriteWithoutTheCsrfHeaderIsRefused()
     {
-        var (tenantId, _, _) = await SeedAsync();
+        var (tenantId, _, _) = await api.SeedTechnicianAsync();
         using var owner = await api.OwnerClientAsync(api, tenantId);
         _ = owner.DefaultRequestHeaders.Remove(AdminSession.CsrfHeader);
 
@@ -546,21 +546,6 @@ public sealed class IntegrationsEndpointTests(ApiFixture api) : IClassFixture<Ap
         var client = api.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return client;
-    }
-
-    private async Task<(Guid TenantId, Guid UserId, Guid DeviceId)> SeedAsync()
-    {
-        var tenantId = Guid.NewGuid();
-        var userId = Guid.NewGuid();
-        var deviceId = Guid.NewGuid();
-        _ = await api.UseAsync(async db =>
-        {
-            db.Tenants.Add(new Tenant { Id = tenantId, Name = "Acme IT", Seats = 5, CreatedAt = DateTimeOffset.UtcNow });
-            db.Users.Add(new User { Id = userId, TenantId = tenantId, Email = $"{userId:N}@acme.example", DisplayName = "A Technician", CreatedAt = DateTimeOffset.UtcNow });
-            db.Devices.Add(new Device { Id = deviceId, TenantId = tenantId, UserId = userId, Name = "TECH-LAPTOP", TokenHash = DeviceTokens.Hash(DeviceTokens.Create()), ActivatedAt = DateTimeOffset.UtcNow });
-            return await db.SaveChangesAsync();
-        });
-        return (tenantId, userId, deviceId);
     }
 }
 

@@ -22,6 +22,14 @@ public enum ConfirmedOutcome
 public sealed record ConfirmedResult(ConfirmedOutcome Outcome, string? Error = null)
 {
     public bool Done => Outcome == ConfirmedOutcome.Done;
+
+    /// <summary>Nothing was asked: not connected is not available, any other reason is a refusal in those words.</summary>
+    internal static ConfirmedResult Blocked(string reason) =>
+        new(reason == ConfirmedAction.NotConnected ? ConfirmedOutcome.NotAvailable : ConfirmedOutcome.Refused, reason);
+
+    /// <summary>The service said no: in its own words, or that nothing was changed when it gave none.</summary>
+    internal static ConfirmedResult RefusedBy(string? error) =>
+        new(ConfirmedOutcome.Refused, string.IsNullOrWhiteSpace(error) ? ConfirmedAction.RefusedWithoutReason : error);
 }
 
 /// <summary>
@@ -106,8 +114,6 @@ public static class ConfirmedAction
             return new ConfirmedResult(ConfirmedOutcome.Done);
         }
 
-        return new ConfirmedResult(
-            ConfirmedOutcome.Refused,
-            string.IsNullOrWhiteSpace(result.Error) ? RefusedWithoutReason : result.Error);
+        return ConfirmedResult.RefusedBy(result.Error);
     }
 }

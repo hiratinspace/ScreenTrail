@@ -13,6 +13,9 @@ internal sealed class FakeOutboxStore : IOutboxStore
 {
     public List<OutboxItem> Items { get; } = [];
 
+    /// <summary>When set, the next look for due work throws this instead, once, as a full disk makes it fail.</summary>
+    public Exception? NextTakeFails { get; set; }
+
     public Task<bool> EnqueueAsync(OutboxItem item, CancellationToken ct = default)
     {
         if (Items.Exists(existing => existing.IdempotencyKey == item.IdempotencyKey
@@ -25,12 +28,20 @@ internal sealed class FakeOutboxStore : IOutboxStore
         return Task.FromResult(true);
     }
 
-    public Task<OutboxItem?> TakeDueAsync(DateTimeOffset now, CancellationToken ct = default) =>
-        Task.FromResult(Items
+    public Task<OutboxItem?> TakeDueAsync(DateTimeOffset now, CancellationToken ct = default)
+    {
+        if (NextTakeFails is { } failure)
+        {
+            NextTakeFails = null;
+            throw failure;
+        }
+
+        return Task.FromResult(Items
             .Where(item => item.State == OutboxState.Pending && item.DueAt <= now)
             .OrderBy(item => item.CreatedAt)
             .ThenBy(item => item.Id, StringComparer.Ordinal)
             .FirstOrDefault());
+    }
 
     public Task<OutboxItem?> TakeUncertainAsync(CancellationToken ct = default) =>
         Task.FromResult(Items

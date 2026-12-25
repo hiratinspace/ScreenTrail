@@ -36,16 +36,6 @@ public sealed class MarkAsPublished(
         + "ScreenTrail will record that what the earlier publish sent is on the ticket, and will not send it again. "
         + "A published session is kept and can no longer be discarded.";
 
-    /// <summary>
-    /// The dialog's words for one session, named in words (the tool, when it started, how long), so the
-    /// technician sees which row they are vouching for. Shown, never logged.
-    /// </summary>
-    public static string QuestionFor(string session)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(session);
-        return $"{Heading}\n\n{session}.\n\n{Question}";
-    }
-
     public const string WhileCapturing = "A session is being captured. Stop it first, then mark this one as published.";
 
     /// <summary>Said beside the button once the service has done it.</summary>
@@ -64,26 +54,19 @@ public sealed class MarkAsPublished(
     /// Why the technician cannot be asked right now, or null when they can. Not connected counts: the
     /// last thing the service said may be that it was recording.
     /// </summary>
-    public string? BlockedBecause()
-    {
-        if (_state.Snapshot.KnownCapture is not { } capture)
-        {
-            return ConfirmedAction.NotConnected;
-        }
+    public string? BlockedBecause() =>
+        _state.Snapshot.KnownCapture is not { } capture
+            ? ConfirmedAction.NotConnected
+            : SessionDiscard.Capturing(capture) ? WhileCapturing : null;
 
-        return capture.State is CaptureStates.Recording or CaptureStates.Paused or CaptureStates.Suppressed or CaptureStates.Finalizing
-            ? WhileCapturing
-            : null;
-    }
-
-    /// <param name="confirmed">Shows <see cref="QuestionFor"/> and says whether the technician agreed.</param>
+    /// <param name="confirmed">Shows the dialog, worded by <see cref="ConfirmCopy.MarkAsPublished"/>, and says whether the technician agreed.</param>
     public async Task<ConfirmedResult> RunAsync(string sessionId, Func<Task<bool>> confirmed, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         ArgumentNullException.ThrowIfNull(confirmed);
         if (BlockedBecause() is { } blocked)
         {
-            return Blocked(blocked);
+            return ConfirmedResult.Blocked(blocked);
         }
 
         if (!await confirmed().ConfigureAwait(false))
@@ -96,15 +79,10 @@ public sealed class MarkAsPublished(
         // sent then, and the reason is said beside the button.
         if (BlockedBecause() is { } since)
         {
-            return Blocked(since);
+            return ConfirmedResult.Blocked(since);
         }
 
         var result = await _send(id => new MarkPublishedCommand { RequestId = id, SessionId = sessionId }, ct).ConfigureAwait(false);
-        return result.Ok
-            ? new ConfirmedResult(ConfirmedOutcome.Done)
-            : new ConfirmedResult(ConfirmedOutcome.Refused, string.IsNullOrWhiteSpace(result.Error) ? ConfirmedAction.RefusedWithoutReason : result.Error);
+        return result.Ok ? new ConfirmedResult(ConfirmedOutcome.Done) : ConfirmedResult.RefusedBy(result.Error);
     }
-
-    private static ConfirmedResult Blocked(string reason) =>
-        new(reason == ConfirmedAction.NotConnected ? ConfirmedOutcome.NotAvailable : ConfirmedOutcome.Refused, reason);
 }

@@ -240,7 +240,6 @@ if (sceneEl && wall && stageEl && tallyEl && noteEl && playhead && phLabel) {
   place();
   // Without the scroll scene (reduced motion) the calendar still follows a resize.
   if (reduce) addEventListener('resize', place);
-  const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(Math.floor(m % 60)).padStart(2, '0')}`;
   const caps = Array.from(document.querySelectorAll<HTMLElement>('.cap'));
   const noteParts = Array.from(noteEl.querySelectorAll<HTMLElement>('.sn-body h3, .sn-body .ln'));
   const stamp = noteEl.querySelector<HTMLElement>('.sn-stamp');
@@ -250,10 +249,14 @@ if (sceneEl && wall && stageEl && tallyEl && noteEl && playhead && phLabel) {
   let to = { x: 0, y: 0, s: 1 };
   let lastBeat = -1;
   let lastLabel = '';
+  // The progress last drawn. Everything the scene writes follows from it and from what measure() found,
+  // so a frame with the same progress (scrolling above or below the scene) writes nothing.
+  let lastP = -1;
   let pinned = false;
   // A window too short to hold the scene (a phone on its side) gets the still layout instead.
   const short = matchMedia('(max-height: 600px)');
   const measure = () => {
+    lastP = -1;
     wall.style.transform = '';
     noteEl.style.transform = '';
     // The wall and the note are scaled down to the room the stage has, so on any screen the whole
@@ -270,7 +273,8 @@ if (sceneEl && wall && stageEl && tallyEl && noteEl && playhead && phLabel) {
     const wb = wall.getBoundingClientRect();
     cols = colEls.map((c) => {
       const r = c.getBoundingClientRect(), day = c.closest<HTMLElement>('.day')!;
-      const lift = new DOMMatrixReadOnly(getComputedStyle(day).transform === 'none' ? undefined : getComputedStyle(day).transform).m42;
+      const tf = getComputedStyle(day).transform;
+      const lift = new DOMMatrixReadOnly(tf === 'none' ? undefined : tf).m42;
       return { x: (r.left - wb.left) / wallFit - wall.clientLeft, y: (r.top - wb.top) / wallFit - lift - wall.clientTop, w: r.width / wallFit, h: r.height / wallFit };
     });
     const n = noteEl.getBoundingClientRect();
@@ -288,6 +292,8 @@ if (sceneEl && wall && stageEl && tallyEl && noteEl && playhead && phLabel) {
   };
   const tick = () => read()?.();
   const write = (p: number) => {
+    if (p === lastP) return;
+    lastP = p;
     // The three captions after the first hold for an even share of the scroll. The last is also read
     // while the section scrolls away (about an eighth of the pin), so .38 and .75 give each a third.
     const beat = p < 0.02 ? 0 : p < 0.38 ? 1 : p < 0.75 ? 2 : 3;
@@ -325,7 +331,7 @@ if (sceneEl && wall && stageEl && tallyEl && noteEl && playhead && phLabel) {
       if (healed || !t.classList.contains('bad')) written++;
       t.style.opacity = t === target ? '' : back ? String(1 - 0.82 * back) : '';
     });
-    const label = hhmm(minute);
+    const label = fmt(minute);
     if (label !== lastLabel) { lastLabel = label; phLabel.textContent = label; }
     tallyEl.textContent = String(written);
     tallyEl.classList.toggle('full', written === tiles.length);

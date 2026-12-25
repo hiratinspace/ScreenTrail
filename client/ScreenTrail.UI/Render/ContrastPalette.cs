@@ -1,3 +1,5 @@
+using ScreenTrail.Core.Shell;
+
 namespace ScreenTrail.UI.Render;
 
 /// <summary>
@@ -18,18 +20,14 @@ namespace ScreenTrail.UI.Render;
 /// </summary>
 internal sealed class ContrastPalette
 {
-    private ContrastPalette(string name, IReadOnlyDictionary<string, string> systemColours)
-    {
-        Name = name;
-        SystemColours = systemColours;
-    }
+    private ContrastPalette(IReadOnlyDictionary<string, string> systemColours) => SystemColours = systemColours;
 
     /// <summary>
     /// Night sky: white on black, yellow controls, mauve selection, violet links. Every value is the one in
     /// Windows' own <c>hc2.theme</c> (<c>[Control Panel\Colors]</c>), as the hosted runner's copy printed it
     /// on 2026-11-12 (<see cref="ContrastThemeFiles"/>).
     /// </summary>
-    public static ContrastPalette NightSky { get; } = new("Night sky", new Dictionary<string, string>(StringComparer.Ordinal)
+    public static ContrastPalette NightSky { get; } = new(new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["Window"] = "#000000",
         ["WindowText"] = "#FFFFFF",
@@ -47,7 +45,7 @@ internal sealed class ContrastPalette
     /// Desert: dark grey on off-white, brown selection, blue links, onyx controls. Every value is the one in
     /// Windows' own <c>hcwhite.theme</c>, printed the same way.
     /// </summary>
-    public static ContrastPalette Desert { get; } = new("Desert", new Dictionary<string, string>(StringComparer.Ordinal)
+    public static ContrastPalette Desert { get; } = new(new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["Window"] = "#FFFAEF",
         ["WindowText"] = "#3D3D3D",
@@ -131,8 +129,6 @@ internal sealed class ContrastPalette
         ["brand.frame.line"] = "WindowText",
     };
 
-    public string Name { get; }
-
     /// <summary>Hex colour by <c>SystemColors</c> name without its <c>Color</c> suffix (<c>Window</c>, <c>WindowText</c>).</summary>
     public IReadOnlyDictionary<string, string> SystemColours { get; }
 
@@ -140,18 +136,6 @@ internal sealed class ContrastPalette
     public IReadOnlyDictionary<string, string> Tokens() =>
         TokenSystemColours.ToDictionary(pair => pair.Key, pair => SystemColours[pair.Value], StringComparer.Ordinal);
 
-    /// <summary>A hex colour as bytes.</summary>
-    public static (byte R, byte G, byte B) Rgb(string hex)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(hex);
-        if (hex.Length != 7 || hex[0] != '#')
-        {
-            throw new FormatException($"'{hex}' is not #RRGGBB.");
-        }
-
-        return (
-            Convert.ToByte(hex.Substring(1, 2), 16),
-            Convert.ToByte(hex.Substring(3, 2), 16),
-            Convert.ToByte(hex.Substring(5, 2), 16));
-    }
+    /// <summary>A hex colour as bytes, read as the title bar reads it.</summary>
+    public static (byte R, byte G, byte B) Rgb(string hex) => TitleBarTint.Rgb(hex);
 }

@@ -35,7 +35,7 @@ public static class AdminSession
     public const string OwnerRole = "owner";
 
     /// <summary>The largest body the anonymous sign-in and signup routes read: a Google ID token and a name fit in far less.</summary>
-    public const long AnonymousBodyLimit = 16 * 1024;
+    public const long AnonymousBodyLimit = Endpoints.BodyLimits.Default;
 
     /// <summary>
     /// <c>Cache-Control: no-store</c> on every answer under /v1/admin, refusals included: a session's CSRF

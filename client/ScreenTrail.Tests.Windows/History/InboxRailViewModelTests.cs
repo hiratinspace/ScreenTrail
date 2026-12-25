@@ -189,9 +189,4 @@ public sealed class InboxRailViewModelTests
         FramesPurged = 0,
         PublishUnconfirmed = unconfirmed,
     };
-
-    private sealed class FixedTime(DateTimeOffset now) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => now;
-    }
 }

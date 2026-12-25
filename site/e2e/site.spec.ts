@@ -4,12 +4,12 @@ import { expect, test, type Page } from '@playwright/test';
 const pages = ['/', '/security/', '/privacy/', '/accessibility/', '/pilot/thanks/', '/pilot/problem/', '/pilot/busy/', '/does-not-exist/'];
 
 /** Collects console errors (a CSP or Trusted Types violation lands here) and any request off the site. */
-function watch(page: Page) {
+function watch(page: Page, baseURL: string) {
   const errors: string[] = [];
   const offsite: string[] = [];
   page.on('console', (m) => { if (m.type() === 'error' && !/status of 404/.test(m.text())) errors.push(m.text()); });
   page.on('pageerror', (e) => errors.push(e.message));
-  page.on('request', (r) => { if (!r.url().startsWith('http://127.0.0.1:8789/')) offsite.push(r.url()); });
+  page.on('request', (r) => { if (!r.url().startsWith(`${baseURL}/`)) offsite.push(r.url()); });
   return { errors, offsite };
 }
 
@@ -29,8 +29,8 @@ for (const path of pages) {
     expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([]);
   });
 
-  test(`${path} loads nothing from another site and breaks no policy`, async ({ page }) => {
-    const w = watch(page);
+  test(`${path} loads nothing from another site and breaks no policy`, async ({ page, baseURL }) => {
+    const w = watch(page, baseURL!);
     await page.goto(path);
     await scrollThrough(page);
     expect(w.offsite).toEqual([]);
@@ -45,7 +45,7 @@ for (const path of pages) {
   });
 }
 
-test('the first Tab reaches the skip link, which moves to the content', async ({ page, browserName }, info) => {
+test('the first Tab reaches the skip link, which moves to the content', async ({ page }, info) => {
   test.skip(info.project.name === 'phone', 'keyboard');
   await page.goto('/');
   await page.keyboard.press('Tab');
@@ -53,13 +53,12 @@ test('the first Tab reaches the skip link, which moves to the content', async ({
   await expect(skip).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/#main$/);
-  void browserName;
 });
 
-test('the home page reads in full without JavaScript', async ({ browser }) => {
-  const context = await browser.newContext({ javaScriptEnabled: false });
+test('the home page reads in full without JavaScript', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL: baseURL!, javaScriptEnabled: false });
   const page = await context.newPage();
-  await page.goto('http://127.0.0.1:8789/');
+  await page.goto('/');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Fix the problem\./);
   await expect(page.getByRole('heading', { name: 'Become a pilot MSP' })).toBeVisible();
   await expect(page.locator('#clockpill')).toBeHidden();
@@ -113,10 +112,10 @@ test('every page is sent with the strict policy', async ({ request }) => {
   }
 });
 
-test('a visitor in dark mode still gets the light site, with Iris text that reads', async ({ browser }) => {
-  const context = await browser.newContext({ colorScheme: 'dark' });
+test('a visitor in dark mode still gets the light site, with Iris text that reads', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL: baseURL!, colorScheme: 'dark' });
   const page = await context.newPage();
-  await page.goto('http://127.0.0.1:8789/security/');
+  await page.goto('/security/');
   const iris = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--iris').trim());
   expect(iris.toLowerCase()).toBe('#6a43c4');
   const results = await new AxeBuilder({ page }).withTags(['wcag2aa']).analyze();

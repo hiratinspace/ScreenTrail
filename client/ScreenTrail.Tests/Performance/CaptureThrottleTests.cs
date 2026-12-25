@@ -335,7 +335,7 @@ public sealed class CaptureThrottleTests : IAsyncDisposable
     {
         var harness = await HarnessAsync();
         var time = new CountingTime();
-        var cpu = new CountingProcessorTime();
+        var cpu = new FakeProcessorTime(4);
         var throttle = new CaptureThrottle(cpu, time, new CaptureThrottleOptions { ReadEvery = TimeSpan.FromMilliseconds(10) });
 
         using var stopping = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
@@ -394,23 +394,5 @@ public sealed class CaptureThrottleTests : IAsyncDisposable
         }
 
         return condition();
-    }
-
-    private sealed class CountingProcessorTime : IProcessorTime
-    {
-        private int _reads;
-
-        public int Reads => Volatile.Read(ref _reads);
-
-        public TimeSpan Used
-        {
-            get
-            {
-                _ = Interlocked.Increment(ref _reads);
-                return TimeSpan.Zero;
-            }
-        }
-
-        public int Processors => 4;
     }
 }

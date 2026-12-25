@@ -8,7 +8,6 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http;
-using ScreenTrail.Api.Auth;
 using ScreenTrail.Api.Data;
 using ScreenTrail.Api.Endpoints;
 using ScreenTrail.Api.Providers.ConnectWise;
@@ -537,7 +536,7 @@ public sealed class KbPublishTests(ApiFixture api) : IClassFixture<ApiFixture>
         // forget would never match. The time is held to whole microseconds where it is written, so the
         // row in hand is the row stored. SQLite (these tests) keeps every tick, which is why the stamp is
         // asserted directly rather than only through the forget.
-        var (tenantId, _, _) = await SeedAsync();
+        var (tenantId, _, _) = await api.SeedTechnicianAsync();
         var clock = new FixedTime(new DateTimeOffset(2026, 10, 29, 9, 0, 0, TimeSpan.Zero).AddTicks(1_234_567));
         var written = await api.UseAsync(db => new CompanyMappings(db, tenantId, clock).RememberAsync("Acme Dental", new ScreenTrail.Api.Providers.CompanyRef("7", "Acme Dental"), "exact"));
 
@@ -569,7 +568,7 @@ public sealed class KbPublishTests(ApiFixture api) : IClassFixture<ApiFixture>
         // The same company, confirmed again between the read and the forget: by a person in Settings
         // (manual), or by a publish's exact match. It names what it named before, so only when it was
         // made says it is a new decision, and that decision is not thrown away with the stale read.
-        var (tenantId, _, _) = await SeedAsync();
+        var (tenantId, _, _) = await api.SeedTechnicianAsync();
         _ = await RememberDirectlyAsync(tenantId, "Acme Dental", "7", "Acme Dental");
         var stale = await api.UseAsync(db => new CompanyMappings(db, tenantId, TimeProvider.System).FindAsync("Acme Dental"));
         await Task.Delay(TimeSpan.FromMilliseconds(5), TestContext.Current.CancellationToken);
@@ -587,7 +586,7 @@ public sealed class KbPublishTests(ApiFixture api) : IClassFixture<ApiFixture>
     {
         // The stale row is forgotten as it was read. If a person or an exact match rewrote it in the
         // meantime, the new decision is theirs and is not thrown away with the old one.
-        var (tenantId, _, _) = await SeedAsync();
+        var (tenantId, _, _) = await api.SeedTechnicianAsync();
         _ = await RememberDirectlyAsync(tenantId, "Acme Dental", "7", "Acme Dental Group");
         var stale = await api.UseAsync(db => new CompanyMappings(db, tenantId, TimeProvider.System).FindAsync("Acme Dental"));
         _ = await api.UseAsync(db => new CompanyMappings(db, tenantId, TimeProvider.System).RememberAsync("Acme Dental", new ScreenTrail.Api.Providers.CompanyRef("12", "Acme Dental"), "manual"));
@@ -1201,7 +1200,7 @@ public sealed class KbPublishTests(ApiFixture api) : IClassFixture<ApiFixture>
 
     private async Task<(HttpClient Client, Guid TenantId)> ConnectedClientAsync(Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> host, bool hudu = true)
     {
-        var (tenantId, userId, deviceId) = await SeedAsync();
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
         var client = host.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
         using var cw = await client.StoreIntegrationAsOwnerAsync(api, "connectwise", new StoreIntegrationRequest("https://na.myconnectwise.net", "acme+PUB:PRIV-1234"));
@@ -1219,21 +1218,6 @@ public sealed class KbPublishTests(ApiFixture api) : IClassFixture<ApiFixture>
         db.CompanyMappings.Add(new CompanyMapping { Id = Guid.NewGuid(), TenantId = tenantId, PsaCompany = psaCompany, DocCompanyId = docCompanyId, DocCompanyName = docCompanyName, Confidence = "exact", CreatedAt = DateTimeOffset.UtcNow });
         return await db.SaveChangesAsync();
     });
-
-    private async Task<(Guid TenantId, Guid UserId, Guid DeviceId)> SeedAsync()
-    {
-        var tenantId = Guid.NewGuid();
-        var userId = Guid.NewGuid();
-        var deviceId = Guid.NewGuid();
-        _ = await api.UseAsync(async db =>
-        {
-            db.Tenants.Add(new Tenant { Id = tenantId, Name = "Acme IT", Seats = 5, CreatedAt = DateTimeOffset.UtcNow });
-            db.Users.Add(new User { Id = userId, TenantId = tenantId, Email = $"{userId:N}@acme.example", DisplayName = "A Technician", CreatedAt = DateTimeOffset.UtcNow });
-            db.Devices.Add(new Device { Id = deviceId, TenantId = tenantId, UserId = userId, Name = "TECH-LAPTOP", TokenHash = DeviceTokens.Hash(DeviceTokens.Create()), ActivatedAt = DateTimeOffset.UtcNow });
-            return await db.SaveChangesAsync();
-        });
-        return (tenantId, userId, deviceId);
-    }
 
     private static IEnumerable<string> Shown(JsonElement element) => element.ValueKind switch
     {

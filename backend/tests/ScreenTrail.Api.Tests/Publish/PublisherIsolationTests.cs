@@ -2,7 +2,6 @@ using Microsoft.Extensions.Logging;
 using ScreenTrail.Api.Data;
 using ScreenTrail.Api.Providers;
 using ScreenTrail.Api.Publish;
-using ScreenTrail.Api.Summarize;
 
 namespace ScreenTrail.Api.Tests.Publish;
 
@@ -182,19 +181,7 @@ public sealed class PublisherIsolationTests(ApiFixture api) : IClassFixture<ApiF
         Minutes = 30,
         StartedAt = PublishDates.StartedAt,
         Destinations = destinations,
-        Note = new DraftJson
-        {
-            Problem = "Printer offline in reception.",
-            Steps = [new DraftStepJson { Text = "Restarted the spooler.", Confidence = "high", FrameRefs = [] }],
-            Result = "Printing works again.",
-            FollowUps = [],
-            SuggestedTitle = "Printer offline",
-            SuggestedTimeMinutes = 23,
-            KbCandidate = false,
-            KbReason = "One-off fix",
-            Source = "cloud",
-            PromptVersion = "note_v2",
-        },
+        Note = PublishNotes.OneOff(),
     };
 
     private sealed class Scripted : IPsaProvider

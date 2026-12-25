@@ -2393,6 +2393,214 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 
 ---
 
+### **ST-148 · Backend: package restore passes its audit again**
+- **Why:** Restore checks every package against the published advisories and stops the build on a match. Since 2026-12-10 it stops on a package no project names (it arrives through the sign-in library), so the Backend, End to end and Web checks fail on every pull request before any code is built.
+- **Acceptance criteria:**
+  - AC1 `dotnet restore` of the backend solution passes with the audit on and no switch that turns it off.
+  - AC2 The backend builds with no warnings and the 1830 existing tests pass, same names.
+  - AC3 The hosted Backend, End to end and Web checks are green on the pull request.
+  - AC4 No other package version changes; no audit, warning or analyzer setting is loosened.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-20), draft pull request #454, not merged. `backend/Directory.Packages.props` holds `Microsoft.Bcl.Cryptography` at 10.0.16 through central transitive pinning; restore passes with the audit on, 1830 tests pass, and the hosted Backend, End to end and Web checks are green (the Backend job's deploy step needed one re-run: the runner's port 443 was taken).
+
+---
+
+### **ST-153 · Installer: the pinned .NET runtime moves to 10.0.16**
+- **Why:** The hosted build machine now ships the December .NET patch, so the Installer (Windows) check stops on every client pull request with "carries 10.0.16, not the 10.0.15 pinned". This is the monthly routine in `docs/dev/installer.md`, "The pinned .NET runtime".
+- **Acceptance criteria:**
+  - AC1 `installer/tools.json` pins both runtime packages at 10.0.16 with the SHA-256 of each, hashed from NuGet without running anything from them.
+  - AC2 The Installer (Windows) check passes and its log prints both runtime lines with those hashes.
+  - AC3 The installer checker's self-test still rejects every bad sample.
+  - AC4 Nothing else in the installer changes.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-20), draft pull request #458, not merged. `installer/tools.json` pins both runtime packages at 10.0.16 with their SHA-256 (hashed from NuGet); the checker's self-test passes (246 bad samples rejected). The hosted Installer (Windows) check passes and its log prints the same two hashes.
+
+---
+
+### **ST-145 · Client tests: share the helpers that are exact copies**
+- **Why:** Several test files in `client/ScreenTrail.Tests` carry private copies of the same small fake or helper. One shared copy each is less code to keep in step. No product code changes.
+- **Acceptance criteria:**
+  - AC1 Each helper that existed as exact copies exists once; the private copies are gone.
+  - AC2 The Mac test run reports the same 5807 tests, all passing; the list of test names is unchanged.
+  - AC3 No assertion is removed or weakened; a guard test file changes nothing but the shared fake it uses.
+  - AC4 No new warnings.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-13), draft pull request #442, not merged. Eleven helpers shared (26 test files, 430 lines removed, 109 added; the idle timer tests keep their own clock, which one of their tests needs); the Mac run is 5807 tests before and after with the same names. Left alone because the copies differ: the three Diagnostics builders and the contrast parser in `RenderHarnessTests`.
+
+---
+
+### **ST-146 · Backend tests: one seed helper, one host wrapper, one sample publish body**
+- **Why:** Many test classes in `backend/tests/ScreenTrail.Api.Tests` carry private copies of the same seeding method, the same test host wrapper and the same sample publish body. One shared copy each is less code to keep in step. No product code changes.
+- **Acceptance criteria:**
+  - AC1 Each of the three helpers exists once where the copies were identical; the private copies are gone.
+  - AC2 The backend test run reports the same 1830 tests with the same names, all passing (the ten that need a real database stay skipped on a machine without one).
+  - AC3 No assertion is removed or weakened; no file changed by an open pull request is touched.
+  - AC4 No new warnings.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-13), draft pull request #443, not merged. Nine seeding copies now call `ApiFixture.SeedTechnicianAsync()`, one `WebApplicationFactoryHost`, two shared sample notes in `Publish/PublishNotes.cs` (17 test files, 299 lines removed, 142 added); 1830 tests before and after with the same names. Copies that differ were left alone.
+
+---
+
+### **ST-147 · Backend: one in-flight gate behind the publish and drafting limits**
+- **Why:** The limit on publishes in flight and the limit on drafts in flight are the same counting logic written twice. One shared gate, with each limiter keeping its own numbers and words, is less code to keep in step. No behavior changes.
+- **Acceptance criteria:**
+  - AC1 Both limiters keep their own limits, wait times, codes and sentences, each pinned by a test.
+  - AC2 A refused request gets exactly the same status, headers and body as before (test).
+  - AC3 The backend test run reports the 1830 existing tests, same names, all passing, plus any added.
+  - AC4 No new warnings; no route, setting name or response shape changes.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-13), draft pull request #444, not merged. The counting, the lease and the middleware live once in `Endpoints/InFlightGate.cs`; `PublishConcurrency` and `DraftingConcurrency` keep their names, limits, wait time, codes and sentences (364 product lines became 301). Seven tests written first in `InFlightLimitsTests` pin the exact sentences, the limits, the drafting refusal over HTTP, that the two count apart, and that a draft gives its place back after a failure or a cancel; 1830 tests became 1837, all passing.
+
+---
+
+### **ST-149 · Backend: remove unused members and repeated small blocks**
+- **Why:** A few members nothing reads, and one error answer built by hand in several endpoint files, are code to keep in step for no gain. No behavior changes.
+- **Acceptance criteria:**
+  - AC1 Each removed member has no reference in the repository (search recorded in the pull request).
+  - AC2 The operator commands `--rotate-vault-keys` and `--upgrade-vault-rows` behave as before (test written first).
+  - AC3 Error answers and `Retry-After` headers are unchanged (tests).
+  - AC4 The backend test run reports the 1830 existing tests, same names, all passing, plus any added; no new warnings.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-20), draft pull request #455, not merged. `ClaudePricing.Knows` and the unused `RateLimitOptions` registration are gone; both 16 KB limits come from `BodyLimits.Default`; the two vault commands live in `Vault/VaultCommands.cs` with one shared report; the mapping routes share one refusal helper. Twelve tests added (four limit rows, six vault command tests, two refusal bodies): 1830 became 1842, all passing. Not built: a shared `Retry-After` writer (each place rounds differently).
+
+---
+
+### **ST-150 · Client: remove unused History helpers and repeated status checks**
+- **Why:** A few History helpers nothing calls, and a status check written out in more than one place, are code to keep in step for no gain. No behavior changes.
+- **Acceptance criteria:**
+  - AC1 Removed members have no reference left in the repository.
+  - AC2 The History list, filters and rail show the same text (existing tests).
+  - AC3 The test count changes only by the tests of removed code, each named in the pull request.
+  - AC4 Hosted Windows CI green; no new warnings.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-20), draft pull request #456, not merged. The unused history filter, the rail's unused second-line helper and its duration pass-through are gone; one `SessionHistory.KnownStatus` replaces three copies of the status check; the rail's two age forms share their common part; `HistoryRow` has no unused defaults. 5807 tests became 5805 (five deleted with their dead code, three added), all passing on the Mac.
+
+---
+
+### **ST-151 · Client: one definition of busy and of the confirmed-action results**
+- **Why:** "A session is being captured" and the results of the confirmed actions (mark as published, discard, delete everything) are each written out in more than one place. One definition each is less to keep in step. No behavior changes.
+- **Acceptance criteria:**
+  - AC1 Mark as published, discard and delete everything refuse and block in the same cases with the same words (tests).
+  - AC2 Retention code is not changed by this ticket.
+  - AC3 The test count changes only by tests named in the pull request.
+  - AC4 No new warnings.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-20), draft pull request #457, not merged. The three confirmed actions share `ConfirmedResult.Blocked` and `ConfirmedResult.RefusedBy`; mark as published and the notices ask `SessionDiscard.Capturing`; `ShellState.Connected` calls `Observe`; the unused `MarkAsPublished.QuestionFor` and `ShellState.Capture` are gone. 5807 tests became 5816 (ten added first, one deleted with its dead code). Left alone: the retention job (hardware-checked folder), the tray menu and the update notices.
+
+---
+
+### **ST-152 · Client: remove unused Review, Settings and Timeline members**
+- **Why:** Members nothing reads in the Review, Settings and Timeline logic are code to keep in step for no gain. No behavior changes.
+- **Acceptance criteria:**
+  - AC1 Removed members have no reference left in the repository (`research/` included).
+  - AC2 `FilmstripTests`, `TimelineTests`, `CapturePanelTests`, `PrivacyPanelTests` and `TimelineAlignerTests` pass unchanged.
+  - AC3 The test count changes only by tests named in the pull request.
+  - AC4 No new warnings.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-20), draft pull request #459, not merged. `TranscriptLine.Display`, `IntegrationCard.IsConnectWise` and `AlignmentOptions` (with its unused parameter) are gone; the eight-second window is a private constant. 5807 tests, unchanged. Not done: a filmstrip helper (two lines saved) and a shared base for the Capture and Privacy panels (left alone).
+
+---
+
+### **ST-154 · Client UI: remove view-model members no screen binds (Review, Settings, Shell)**
+- **Why:** View-model properties and methods that no screen, code or test names are code to keep in step for no gain. No behavior changes.
+- **Acceptance criteria:**
+  - AC1 Each removed member is named in no XAML, code or test.
+  - AC2 Hosted Windows CI: the view-model tests pass and the render steps report 0 binding errors.
+  - AC3 By hand (owner): Review, Settings and the shell look and behave as before.
+  - AC4 No new warnings.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-20), draft pull request #460, not merged. Unbound members removed from the note editor, the publish pane, the Capture, Privacy and Integrations settings view models and `LiveShell`; 75 lines shorter. Mac: builds with 0 warnings, 5807 tests unchanged. Waiting on hosted Windows CI (view-model tests, renders with 0 binding errors) and the owner's look at Review and Settings (AC3).
+
+---
+
+### **ST-155 · Client UI: remove unused members and exact copies in Render, Gallery, Diagnostics, Onboarding**
+- **Why:** Members nothing names and blocks written twice in the render code, the gallery, the Diagnostics panel and the first-run wizard are code to keep in step for no gain. No behavior changes.
+- **Acceptance criteria:**
+  - AC1 Each removed member is named in no XAML, code or test.
+  - AC2 Hosted Windows CI: the view-model tests pass and the render steps report 0 binding errors.
+  - AC3 By hand (owner): the Diagnostics panel, the gallery and the first-run wizard look and behave as before.
+  - AC4 No new warnings.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-20), draft pull request #462, not merged. One visual tree walk and one hex colour parser instead of two each; the Diagnostics view model shows Core's rows directly and asks the service in one place; unused gallery names, wizard properties and a palette name are gone; 53 lines shorter. Mac: 0 warnings, 5808 tests (one added). Waiting on hosted Windows CI (view-model tests, renders with 0 binding errors) and the owner's look at Diagnostics, the gallery and the wizard (AC3).
+
+---
+
+### **ST-156 · Backend: prove the caller with one query**
+- **Why:** Every signed-in device request asks the database twice to prove the caller: once for the device with its technician, once for the tenant. One question answers both, which takes one round trip off every request. Who is let in and who is refused does not change.
+- **Acceptance criteria:**
+  - AC1 Every refusal case answers exactly as today: an unknown or revoked device, a disabled technician, a technician of another tenant, a token naming another tenant or technician, a missing or disabled tenant, a token without its claims (tests written first against today's code).
+  - AC2 The caller check sends one database command per request (test; two before).
+  - AC3 Tenant isolation and revocation tests pass unchanged.
+  - AC4 No migration, no route or response change.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-20), draft pull request #461, not merged. `CallerCheck.ReadAsync` reads the device, its technician and the tenant in one query (two before; a test counts the commands). Fourteen tests in `CallerCheckTests`, written first and passing against the old code, pin who is let in and every refusal. 1830 tests became 1844, all passing on the Mac. Waiting on the hosted Backend job's run against a real Postgres.
+
+---
+
+### **ST-157 · Windows tests: share exact-copy fakes**
+- **Why:** A few fakes and fixed clocks in the Windows-only test project are written out, identically, in more than one test file. One copy each is less to keep in step. No test changes what it checks.
+- **Acceptance criteria:**
+  - AC1 Hosted Windows CI reports the same 667 tests with the same names and the same skips.
+  - AC2 No assertion is removed or changed.
+  - AC3 The measurement tests under `Performance/` are not touched by this ticket.
+  - AC4 No new warnings.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-20), draft pull request #463, not merged. One shared `SameImageForEveryFrame`, `OneSnapshotService` and `FixedTime` replace seven identical copies in the Windows-only tests; no assertion, test name or attribute changed. The Mac compiles them; waiting on hosted Windows CI for the same 667 tests. Not done: the two measurement-test findings under `Performance/` (they need a Windows test machine).
+
+---
+
+### **ST-158 · Web: one error banner component; remove unused parameters and exports**
+- **Why:** The admin pages write the same error banner markup out page by page, and a few parameters and exports are used by nothing. One component and less dead code is less to keep in step. No behavior changes.
+- **Acceptance criteria:**
+  - AC1 Every error banner renders the same element, role and class as before (tests find it by role).
+  - AC2 Unit tests and end-to-end tests pass with the same counts.
+  - AC3 The built bundle is not larger (both sizes in the pull request).
+  - AC4 `package.json` and the lock file are not changed.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-20), draft pull request #464, not merged. One `ErrorBanner` component replaces eleven copies of the same markup (pinned by tests written first); revoke, switch off and withdraw share one helper; an unused parameter, three exports and an end-to-end setting are gone. Unit tests 70 became 85, end-to-end 5 of 5. AC3 is open for the owner: the script is 763 bytes smaller as built and 23 bytes larger compressed.
+
+---
+
+### **ST-159 · Site: remove style rules nothing uses and markup written twice**
+- **Why:** The marketing site carries style rules no page uses, a few rules written twice, and one block of page source written twice. Removing them makes the pages slightly smaller and leaves less to keep in step. Nothing a visitor sees changes.
+- **Acceptance criteria:**
+  - AC1 Screenshots of all pages, desktop and phone, are identical before and after.
+  - AC2 End-to-end tests and accessibility scans pass.
+  - AC3 The built CSS size before and after is in the pull request.
+  - AC4 By hand (owner): the home page looks the same.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-20), draft pull request #465, not merged. The home page's repeated screenshot block and window bar are two components; unused and doubled style rules are gone (built CSS 82,369 to 81,025 bytes). All 16 page screenshots (8 pages, desktop and phone) are byte-identical before and after; end-to-end 78 passed, 4 skipped, unchanged. Waiting on the owner's look at the home page (AC4).
+
+---
+
+### **ST-160 · Site: the home page script does less work per scroll frame**
+- **Why:** While a visitor scrolls the home page, the script writes values that have not changed, every frame. Writing only what changed is less work for the browser. Nothing a visitor sees changes.
+- **Acceptance criteria:**
+  - AC1 Screenshots at ten fixed scroll positions, desktop and phone, are identical before and after.
+  - AC2 Script time per scroll frame, measured the same way before and after on a recorded scroll, is lower (both numbers in the pull request). No measured gain: the change is dropped.
+  - AC3 End-to-end tests pass with the same counts, the reduced-motion path included.
+  - AC4 By hand (owner): the animated scene looks the same.
+- **Blocked By:** Nothing
+- **Laptop:** No
+- **Status:** Built (2026-12-20), draft pull request #466, not merged. The pinned scene writes nothing on a scroll frame whose progress has not changed, and reads each day's transform once: script time per scroll frame went from a median of 200.3 to 151.3 microseconds (about 24% lower), with 32 screenshots byte-identical before and after and two new end-to-end tests. One further idea showed no measured gain and was dropped. Waiting on the owner's look at the animated scene (AC4).
+
+---
+
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
 
 The v0.4 sprint plan stopped describing the build once tickets were taken out of order (ST-079 in "Sprint 14"

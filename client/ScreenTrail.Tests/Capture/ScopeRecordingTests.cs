@@ -614,8 +614,8 @@ public sealed class ScopeRecordingTests
     /// </summary>
     private sealed class CountingCapturer : IScreenshotCapturer
     {
-        private static readonly byte[] Rising = Ramp(rising: true);
-        private static readonly byte[] Falling = Ramp(rising: false);
+        private static readonly byte[] Rising = SyntheticScreen.Ramp(rising: true);
+        private static readonly byte[] Falling = SyntheticScreen.Ramp(rising: false);
 
         public int Captures { get; private set; }
 
@@ -639,18 +639,6 @@ public sealed class ScopeRecordingTests
         {
             GridExpected = expected;
             return Grids++ % 2 == 0 ? Rising : Falling;
-        }
-
-        private static byte[] Ramp(bool rising)
-        {
-            var grid = new byte[PerceptualHash.GridLength];
-            for (var i = 0; i < grid.Length; i++)
-            {
-                var value = ((i % PerceptualHash.Columns) * 10) + ((i / PerceptualHash.Columns) * 5);
-                grid[i] = (byte)(rising ? value : 255 - value);
-            }
-
-            return grid;
         }
     }
 }

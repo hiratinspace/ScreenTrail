@@ -1,18 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AdminApi, SignedIn } from '../api';
 import { DownloadPage } from './DownloadPage';
+import { ErrorBanner } from './ErrorBanner';
 import { IntegrationsPage } from './IntegrationsPage';
 import { PolicyPage } from './PolicyPage';
 import { TechniciansPage } from './TechniciansPage';
 
-export const sections = [
+const sections = [
   { id: 'technicians', label: 'Technicians and seats' },
   { id: 'policy', label: 'Policy' },
   { id: 'integrations', label: 'Integrations' },
   { id: 'download', label: 'Download client' },
 ] as const;
 
-export type SectionId = (typeof sections)[number]['id'];
+type SectionId = (typeof sections)[number]['id'];
 
 function fromHash(): SectionId {
   const id = window.location.hash.replace(/^#/, '');
@@ -82,11 +83,7 @@ export function Shell({ api, session, notice, onSignOut }: ShellProps) {
         <h1 ref={heading} tabIndex={-1} className="title">
           {current.label}
         </h1>
-        {notice && (
-          <div className="banner danger" role="alert">
-            <p>{notice}</p>
-          </div>
-        )}
+        {notice && <ErrorBanner message={notice} />}
         {section === 'technicians' && <TechniciansPage api={api} />}
         {section === 'policy' && <PolicyPage api={api} />}
         {section === 'integrations' && <IntegrationsPage api={api} />}

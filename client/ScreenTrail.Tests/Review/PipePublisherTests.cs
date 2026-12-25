@@ -1,4 +1,3 @@
-using System.IO.Pipes;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
@@ -463,7 +462,7 @@ public sealed class PipePublisherTests : IAsyncDisposable
         await _store.FinalizeSessionAsync("s1", new FinalizeInfo(10_000, false));
 
         var handler = new PipeController(new PublishCommands(_store, _backend), device);
-        _server = new IpcServer(IpcServer.DefaultPipeFactory(_pipeName), _token, new AcceptAll(), handler, _store, "0.0.1-test");
+        _server = new IpcServer(IpcServer.DefaultPipeFactory(_pipeName), _token, new AnyClient(), handler, _store, "0.0.1-test");
         _server.Start();
         _connection = new CaptureConnection(
             new ShellState(),
@@ -632,11 +631,6 @@ public sealed class PipePublisherTests : IAsyncDisposable
                 : d == "time_entry" && FailTime ? new PublishOutcomeRow(d, false, Error: "ConnectWise says no.", Kind: "forbidden")
                 : new PublishOutcomeRow(d, true, "1", Link))]);
         }
-    }
-
-    private sealed class AcceptAll : IClientVerifier
-    {
-        public ValueTask<string?> VerifyAsync(PipeStream connection, CancellationToken ct = default) => ValueTask.FromResult<string?>(null);
     }
 
     private sealed class FixedKey(byte[] key) : IStoreKeyProvider

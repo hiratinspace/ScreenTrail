@@ -75,12 +75,6 @@ public sealed class InboxRailTests
     public void TheRowDrawsTheAgeCompact(double hoursAgo, string age) =>
         Assert.Equal(age, InboxRail.ShortAge(Now.AddHours(-hoursAgo), Now, Utc));
 
-    [Theory]
-    [InlineData(8_000, "8 s")]
-    [InlineData(12 * 60_000, "12 min")]
-    [InlineData(65 * 60_000, "1 h 5 min")]
-    public void DurationIsInMinutes(long ms, string words) => Assert.Equal(words, InboxRail.Duration(ms));
-
     [Fact]
     public void ARowSaysItsToolAgeDurationAndScreenshotsAndIsSpokenWithItsStart()
     {
@@ -92,9 +86,33 @@ public sealed class InboxRailTests
         Assert.Equal("ScreenConnect session, Partial capture, 14 min ago, started Thu 12 Nov 14:46, 12 min · 7 screenshots", item.Spoken);
     }
 
+    [Theory]
+    [InlineData("1", "1")]
+    [InlineData("archived", "Archived")]
+    public void AStatusThisBuildDoesNotKnowWaitsToBeCheckedUnderItsOwnWord(string status, string word)
+    {
+        // A bare number is not a status, though the enum parser would read "1" as Draft.
+        var row = Row("s", status, 72);
+
+        Assert.Equal(InboxGroup.ToCheck, InboxRail.GroupOf(row, Now, Utc));
+        Assert.Equal(word, InboxRail.Badge(row, InboxGroup.ToCheck));
+        Assert.Equal(word, StatusBadges.Of(status).Word);
+        Assert.Equal("Neutral", StatusBadges.Of(status).Tone);
+    }
+
+    [Fact]
+    public void AStatusIsKnownWhateverItsCase()
+    {
+        var row = Row("s", "DISCARDED", 1);
+
+        Assert.Equal(InboxGroup.Earlier, InboxRail.GroupOf(row, Now, Utc));
+        Assert.Equal("Discarded", InboxRail.Badge(row, InboxGroup.Earlier));
+        Assert.Equal(StatusBadges.Discarded, StatusBadges.Of("DISCARDED"));
+    }
+
     [Fact]
     public void OneScreenshotIsSingular() =>
-        Assert.Equal("1 min · 1 screenshot", InboxRail.Meta(Row("s", "draft", 1, frames: 1, durationMs: 60_000)));
+        Assert.Equal("1 min · 1 screenshot", InboxRail.Item(Row("s", "draft", 1, frames: 1, durationMs: 60_000), Now, Utc).Meta);
 
     [Theory]
     [InlineData("screenconnect", true)]

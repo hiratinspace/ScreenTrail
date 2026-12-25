@@ -155,17 +155,6 @@ public sealed class MarkAsPublishedTests
     }
 
     [Fact]
-    public void TheQuestionNamesTheSessionAsHistoryShowsIt()
-    {
-        // Which row is being vouched for, in the words on the row: when it started, how long, the tool.
-        var question = MarkAsPublished.QuestionFor("ScreenConnect session, started Tue 10 Nov 14:02, 9 min");
-
-        Assert.StartsWith("Mark this session as published?\n\nScreenConnect session, started Tue 10 Nov 14:02, 9 min.", question, StringComparison.Ordinal);
-        Assert.EndsWith(MarkAsPublished.Question, question, StringComparison.Ordinal);
-        Assert.DoesNotContain('—', question);
-    }
-
-    [Fact]
     public void TheWordsArePlainAndSayWhatIsBeingClaimed()
     {
         // The technician is vouching for the ticket, and is told what follows: nothing is sent again and

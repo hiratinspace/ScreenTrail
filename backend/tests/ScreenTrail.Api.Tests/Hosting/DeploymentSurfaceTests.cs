@@ -89,6 +89,10 @@ public sealed class DeploymentSurfaceTests(ApiFixture api) : IClassFixture<ApiFi
     [InlineData("POST /v1/metrics/sessions", 16 * 1024)]
     [InlineData("POST /v1/admin/invites", 16 * 1024)]
     [InlineData("PUT /v1/admin/policy", 16 * 1024)]
+    [InlineData("PUT /v1/admin/integrations/{provider}", 16 * 1024)]
+    [InlineData("PUT /v1/integrations/hudu/companies", 16 * 1024)]
+    [InlineData("POST /v1/admin/session", 16 * 1024)]
+    [InlineData("POST /v1/devices/activate", 16 * 1024)]
     public void EachBodyLimitIsTheRoutesOwnOrTheGroupsSixteenKilobytes(string route, long limit)
     {
         // The two large routes keep their own limits over the group's.

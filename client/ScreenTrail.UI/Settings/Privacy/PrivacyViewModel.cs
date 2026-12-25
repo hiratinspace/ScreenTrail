@@ -35,8 +35,6 @@ public sealed partial class PrivacyViewModel : ObservableObject
         Refresh();
     }
 
-    public IReadOnlyList<string> TelemetryFields { get; } = PrivacyPanel.TelemetryFields;
-
     public string TelemetryFieldList { get; } = PrivacyPanel.TelemetryFieldLines;
 
     public ObservableCollection<string> CustomPatterns { get; } = [];
@@ -110,9 +108,6 @@ public sealed partial class PrivacyViewModel : ObservableObject
     public partial string NewPatternProblem { get; set; } = string.Empty;
 
     [ObservableProperty]
-    public partial Visibility NewPatternProblemVisibility { get; set; } = Visibility.Collapsed;
-
-    [ObservableProperty]
     public partial bool CanAddPattern { get; set; }
 
     [ObservableProperty]
@@ -128,16 +123,10 @@ public sealed partial class PrivacyViewModel : ObservableObject
     public partial string NewProcessProblem { get; set; } = string.Empty;
 
     [ObservableProperty]
-    public partial Visibility NewProcessProblemVisibility { get; set; } = Visibility.Collapsed;
-
-    [ObservableProperty]
     public partial bool CanAddProcess { get; set; }
 
     [ObservableProperty]
     public partial string Problem { get; set; } = string.Empty;
-
-    [ObservableProperty]
-    public partial Visibility ProblemVisibility { get; set; } = Visibility.Collapsed;
 
     /// <summary>This section on the Settings page's one Save bar. Your data's actions are never on it: they act at once.</summary>
     public PrivacySection Section { get; }
@@ -210,13 +199,11 @@ public sealed partial class PrivacyViewModel : ObservableObject
         {
             // A clean save clears an earlier export's problem, leaving only what the panel itself says.
             Problem = _panel.Problem ?? string.Empty;
-            ProblemVisibility = Problem.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             return;
         }
 
         // Not saved, or saved from a log that does not verify: either is something to say out loud.
         Problem = saved.Message;
-        ProblemVisibility = Visibility.Visible;
     }
 
     /// <summary>Why the last "Delete everything" did not happen, or empty. Shown beside the button, never as a dialog.</summary>
@@ -277,7 +264,6 @@ public sealed partial class PrivacyViewModel : ObservableObject
     {
         _panel.NewProcess = value;
         NewProcessProblem = value.Length == 0 ? string.Empty : _panel.NewProcessProblem ?? string.Empty;
-        NewProcessProblemVisibility = NewProcessProblem.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         CanAddProcess = _panel.CanAddProcess;
     }
 
@@ -285,7 +271,6 @@ public sealed partial class PrivacyViewModel : ObservableObject
     {
         set();
         Problem = _panel.Problem ?? string.Empty;
-        ProblemVisibility = Problem.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         Counted();
     }
 
@@ -298,7 +283,6 @@ public sealed partial class PrivacyViewModel : ObservableObject
     private void Tried()
     {
         NewPatternProblem = _panel.NewPattern.Length == 0 ? string.Empty : _panel.NewPatternProblem ?? string.Empty;
-        NewPatternProblemVisibility = NewPatternProblem.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         CanAddPattern = _panel.CanAddPattern;
         SampleMasked = _panel.SampleMasked;
     }
@@ -347,7 +331,6 @@ public sealed partial class PrivacyViewModel : ObservableObject
 
         Tried();
         Problem = _panel.Problem ?? string.Empty;
-        ProblemVisibility = Problem.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         CanAddProcess = _panel.CanAddProcess;
         Counted();
     }

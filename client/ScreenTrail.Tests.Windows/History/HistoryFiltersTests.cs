@@ -140,7 +140,7 @@ public sealed class HistoryFiltersTests
     }
 
     private static HistoryViewModel Model(IReadOnlyList<SessionRow> rows) =>
-        new(new ShellState(), _ => Task.FromResult<IReadOnlyList<SessionRow>?>(rows), time: new Fixed(Now), zone: TimeZoneInfo.Utc);
+        new(new ShellState(), _ => Task.FromResult<IReadOnlyList<SessionRow>?>(rows), time: new FixedTime(Now), zone: TimeZoneInfo.Utc);
 
     private static IReadOnlyList<SessionRow> Rows() =>
     [
@@ -160,9 +160,4 @@ public sealed class HistoryFiltersTests
         Frames = 1,
         FramesPurged = 0,
     };
-
-    private sealed class Fixed(DateTimeOffset now) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => now;
-    }
 }

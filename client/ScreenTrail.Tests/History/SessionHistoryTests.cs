@@ -41,34 +41,6 @@ public sealed class SessionHistoryTests : IAsyncDisposable
     }
 
     [Fact]
-    public void FilteringByStatusKeepsOnlyThatStatus()
-    {
-        var sessions = new[]
-        {
-            Summary("s1", title: "one"),
-            Summary("s2", state: SessionStateNames.Discarded),
-            Summary("s3", partial: true),
-        };
-
-        var drafts = SessionHistory.Filter(sessions, new HistoryFilter { Statuses = new HashSet<SessionStatus> { SessionStatus.Draft } });
-
-        Assert.Equal(["s1"], drafts.Select(s => s.Id));
-    }
-
-    [Fact]
-    public void TheEndOfADateRangeIncludesThatDaysSessions()
-    {
-        // "To Friday" means Friday. A range that silently dropped Friday's work would look like the
-        // history losing rows, which is the one thing a history must not do.
-        var friday = new DateTimeOffset(2026, 9, 11, 16, 30, 0, TimeSpan.Zero);
-        var sessions = new[] { Summary("s1", startedAt: friday) };
-
-        var shown = SessionHistory.Filter(sessions, new HistoryFilter { To = friday.AddHours(6) });
-
-        Assert.Single(shown);
-    }
-
-    [Fact]
     public void BulkDiscardCountsOnlyWhatItWillActuallyDestroy()
     {
         // v0.4.1 Q6 confirms with the number selected. Asking a technician to type "3" when only two

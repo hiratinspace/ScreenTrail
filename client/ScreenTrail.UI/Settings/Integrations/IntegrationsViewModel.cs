@@ -98,9 +98,6 @@ public sealed partial class IntegrationsViewModel : ObservableObject
     [ObservableProperty]
     public partial string MappingProblem { get; set; } = string.Empty;
 
-    [ObservableProperty]
-    public partial Visibility MappingProblemVisibility { get; set; } = Visibility.Collapsed;
-
     public async Task LoadAsync(CancellationToken ct = default)
     {
         await _panel.LoadAsync(ct).ConfigureAwait(true);
@@ -126,7 +123,6 @@ public sealed partial class IntegrationsViewModel : ObservableObject
 
         var refusal = await _panel.MapAsync(NewPsaCompany.Trim(), choice.Id).ConfigureAwait(true);
         MappingProblem = refusal ?? string.Empty;
-        MappingProblemVisibility = refusal is null ? Visibility.Collapsed : Visibility.Visible;
         if (refusal is null)
         {
             NewPsaCompany = string.Empty;
@@ -151,7 +147,6 @@ public sealed partial class IntegrationsViewModel : ObservableObject
 
         var refusal = await _panel.UnmapAsync(row.PsaCompany).ConfigureAwait(true);
         MappingProblem = refusal ?? string.Empty;
-        MappingProblemVisibility = refusal is null ? Visibility.Collapsed : Visibility.Visible;
         ShowMappings();
     }
 

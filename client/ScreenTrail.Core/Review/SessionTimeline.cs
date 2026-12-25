@@ -43,13 +43,6 @@ public sealed record TimelineMarker(
 /// <param name="FrameId">The screenshot this was said about, or null when there was none nearby.</param>
 public sealed record TranscriptLine(string Id, string At, long TsMs, string Text, string? FrameId)
 {
-    /// <summary>
-    /// The line as one string, "[14:02:10] clearing the queue now", as Spec §5 S3 first wrote it. The panel
-    /// draws <see cref="Clock"/> and <see cref="Text"/> in two columns since review finding A-22; this stays
-    /// for logs and for what a screen reader would otherwise be read.
-    /// </summary>
-    public string Display => $"[{At}] {Text}";
-
     /// <summary>The time column, to the minute: "14:02" (review finding A-22). The tooltip keeps the seconds.</summary>
     public string Clock => At.Length >= 5 ? At[..5] : At;
 

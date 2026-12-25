@@ -2,16 +2,6 @@ using ScreenTrail.Shared.Schema;
 
 namespace ScreenTrail.Core.Timeline;
 
-public sealed record AlignmentOptions
-{
-    /// <summary>
-    /// How far a screenshot may be from what was said about it. ST-028 sets eight seconds: long enough to
-    /// cover a technician acting and then explaining, short enough that a sentence does not get attached to
-    /// a screenshot from a different step.
-    /// </summary>
-    public TimeSpan Window { get; init; } = TimeSpan.FromSeconds(8);
-}
-
 /// <param name="Segments">The same segments, each with a frame attached where one was found.</param>
 /// <param name="Narration">Events for the segments that had no screenshot near them.</param>
 public sealed record Alignment(IReadOnlyList<TranscriptSegment> Segments, IReadOnlyList<NarrationEvent> Narration)
@@ -42,16 +32,21 @@ public sealed record Alignment(IReadOnlyList<TranscriptSegment> Segments, IReadO
 /// </summary>
 public static class TimelineAligner
 {
+    /// <summary>
+    /// How far a screenshot may be from what was said about it, in milliseconds. ST-028 sets eight seconds:
+    /// long enough to cover a technician acting and then explaining, short enough that a sentence does not
+    /// get attached to a screenshot from a different step.
+    /// </summary>
+    private const long WindowMs = 8_000;
+
     /// <param name="segments">What was said. Order does not matter; they are sorted here.</param>
     /// <param name="frames">The screenshots, with the session-relative time each was taken.</param>
     public static Alignment Align(
         IEnumerable<TranscriptSegment> segments,
-        IEnumerable<Frame> frames,
-        AlignmentOptions? options = null)
+        IEnumerable<Frame> frames)
     {
         ArgumentNullException.ThrowIfNull(segments);
         ArgumentNullException.ThrowIfNull(frames);
-        var window = (long)(options ?? new AlignmentOptions()).Window.TotalMilliseconds;
 
         // Sorted so ties break the same way every run: a note that changes between two runs over the same
         // session is a note nobody can review.
@@ -61,7 +56,7 @@ public static class TimelineAligner
 
         foreach (var segment in segments.OrderBy(s => s.TsMs).ThenBy(s => s.Id, StringComparer.Ordinal))
         {
-            var frame = Nearest(ordered, segment, window);
+            var frame = Nearest(ordered, segment, WindowMs);
             aligned.Add(segment with { FrameId = frame?.Id });
 
             if (frame is null)

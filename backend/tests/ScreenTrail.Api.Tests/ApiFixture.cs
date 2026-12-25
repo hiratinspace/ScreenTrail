@@ -72,6 +72,22 @@ public class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
         return await work(scope.ServiceProvider.GetRequiredService<ScreenTrailContext>());
     }
 
+    /// <summary>A new tenant ("Acme IT", five seats) with one technician and one activated device, all with fresh ids.</summary>
+    public async Task<(Guid TenantId, Guid UserId, Guid DeviceId)> SeedTechnicianAsync()
+    {
+        var tenantId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var deviceId = Guid.NewGuid();
+        _ = await UseAsync(async db =>
+        {
+            db.Tenants.Add(new Tenant { Id = tenantId, Name = "Acme IT", Seats = 5, CreatedAt = DateTimeOffset.UtcNow });
+            db.Users.Add(new User { Id = userId, TenantId = tenantId, Email = $"{userId:N}@acme.example", DisplayName = "A Technician", CreatedAt = DateTimeOffset.UtcNow });
+            db.Devices.Add(new Device { Id = deviceId, TenantId = tenantId, UserId = userId, Name = "TECH-LAPTOP", TokenHash = DeviceTokens.Hash(DeviceTokens.Create()), ActivatedAt = DateTimeOffset.UtcNow });
+            return await db.SaveChangesAsync();
+        });
+        return (tenantId, userId, deviceId);
+    }
+
     public override async ValueTask DisposeAsync()
     {
         // The host first, so the requests it is still serving finish; then the pooled connections, so the

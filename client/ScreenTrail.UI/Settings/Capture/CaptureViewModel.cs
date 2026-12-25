@@ -33,19 +33,14 @@ public sealed partial class HotkeyRowViewModel(HotkeyAction action, string label
     [ObservableProperty]
     public partial string Problem { get; set; } = string.Empty;
 
-    [ObservableProperty]
-    public partial Visibility ProblemVisibility { get; set; } = Visibility.Collapsed;
-
     partial void OnTextChanged(string value)
     {
         Problem = changed(Action, value) ?? string.Empty;
-        ProblemVisibility = Problem.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
     internal void Recheck(string? problem)
     {
         Problem = problem ?? string.Empty;
-        ProblemVisibility = Problem.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 }
 
@@ -200,9 +195,6 @@ public sealed partial class CaptureViewModel : ObservableObject
     [ObservableProperty]
     public partial string Problem { get; set; } = string.Empty;
 
-    [ObservableProperty]
-    public partial Visibility ProblemVisibility { get; set; } = Visibility.Collapsed;
-
     /// <summary>This section on the Settings page's one Save bar: its changes, its save path (the panel, then the Run key) and Undo.</summary>
     public CaptureSection Section { get; }
 
@@ -298,7 +290,6 @@ public sealed partial class CaptureViewModel : ObservableObject
         ScopeWarning = _panel.ScopeWarning ?? string.Empty;
         ScopeWarningVisibility = ScopeWarning.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         Problem = _panel.Problem ?? string.Empty;
-        ProblemVisibility = Problem.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         Changed.Set(Section.Changes);
         Edited?.Invoke(this, EventArgs.Empty);
     }

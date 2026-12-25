@@ -1,22 +1,10 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { ApiError, type Integration, type Integrations } from '../api';
-import { fakeApi, integrations } from '../test/fakeApi';
+import { ApiError, type Integrations } from '../api';
+import { fakeApi, integrations, notConnected } from '../test/fakeApi';
 import { IntegrationsPage } from './IntegrationsPage';
 
 const checked = new Date(Date.now() - 60 * 60_000).toISOString();
-
-const notConnected = (provider: string, name: string): Integration => ({
-  provider,
-  name,
-  connected: false,
-  siteUrl: null,
-  connectedAt: null,
-  connectedBy: null,
-  lastCheckedAt: null,
-  lastResult: null,
-  lastError: null,
-});
 
 const nothingConnected: Integrations = {
   integrations: [notConnected('connectwise', 'ConnectWise Manage'), notConnected('hudu', 'Hudu')],

@@ -227,9 +227,6 @@ public sealed partial class PublishViewModel : ObservableObject
     [ObservableProperty]
     public partial Visibility TodayVisibility { get; set; } = Visibility.Collapsed;
 
-    /// <summary>Settings is reachable from "See integrations".</summary>
-    public Visibility OpenSettingsVisibility => _openSettings is null ? Visibility.Collapsed : Visibility.Visible;
-
     /// <summary>`Ctrl+T` and Change: the ticket picker opens in place under To. With no PSA there is nothing to pick from.</summary>
     [RelayCommand]
     private void ChangeTicket()
@@ -360,13 +357,7 @@ public sealed partial class PublishViewModel : ObservableObject
     public partial string MatchesHeading { get; set; } = "Recent tickets";
 
     [ObservableProperty]
-    public partial string TicketLabel { get; set; } = string.Empty;
-
-    [ObservableProperty]
     public partial string Minutes { get; set; } = "0";
-
-    [ObservableProperty]
-    public partial string RoundingNote { get; set; } = string.Empty;
 
     [ObservableProperty]
     public partial bool IsInternal { get; set; } = true;
@@ -429,12 +420,6 @@ public sealed partial class PublishViewModel : ObservableObject
     public partial Visibility MatchesVisibility { get; set; } = Visibility.Collapsed;
 
     [ObservableProperty]
-    public partial Visibility TicketVisibility { get; set; } = Visibility.Collapsed;
-
-    [ObservableProperty]
-    public partial Visibility SuggestedVisibility { get; set; } = Visibility.Collapsed;
-
-    [ObservableProperty]
     public partial Visibility BlockedVisibility { get; set; } = Visibility.Collapsed;
 
     [ObservableProperty]
@@ -442,9 +427,6 @@ public sealed partial class PublishViewModel : ObservableObject
 
     [ObservableProperty]
     public partial Visibility ConnectVisibility { get; set; } = Visibility.Collapsed;
-
-    [ObservableProperty]
-    public partial Visibility PublishedVisibility { get; set; } = Visibility.Collapsed;
 
     [ObservableProperty]
     public partial Visibility RetryVisibility { get; set; } = Visibility.Collapsed;
@@ -784,13 +766,9 @@ public sealed partial class PublishViewModel : ObservableObject
 
     private void Refresh()
     {
-        TicketLabel = _panel.Ticket?.Label ?? string.Empty;
-        TicketVisibility = _panel.Ticket is null ? Visibility.Collapsed : Visibility.Visible;
-        SuggestedVisibility = _panel.Ticket?.Suggested == true ? Visibility.Visible : Visibility.Collapsed;
-
         // The envelope's To line: the ticket as a chip, why it was matched, and Change (Ctrl+T).
         ToValue = _panel.ToValue;
-        TicketChipVisibility = TicketVisibility;
+        TicketChipVisibility = _panel.Ticket is null ? Visibility.Collapsed : Visibility.Visible;
         NoTicketVisibility = _panel.Ticket is null ? Visibility.Visible : Visibility.Collapsed;
         TicketId = _panel.Ticket is { } bound ? $"#{bound.Id}" : string.Empty;
         TicketRest = _panel.Ticket is { } rest ? $"{rest.Summary} · {rest.Company}" : string.Empty;
@@ -806,7 +784,6 @@ public sealed partial class PublishViewModel : ObservableObject
             Minutes = _panel.Minutes.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 
-        RoundingNote = _panel.RoundingNote;
         IsInternal = _panel.NoteType == NoteType.Internal;
         IsDiscussion = _panel.NoteType == NoteType.Discussion;
         TicketNote = _panel.TicketNote;
@@ -834,7 +811,6 @@ public sealed partial class PublishViewModel : ObservableObject
         var showResults = _panel.Results.Count > 0;
         FormVisibility = showResults ? Visibility.Collapsed : Visibility.Visible;
         ResultsVisibility = showResults ? Visibility.Visible : Visibility.Collapsed;
-        PublishedVisibility = _panel.Published ? Visibility.Visible : Visibility.Collapsed;
 
         // While the article waits on a mapping, the prompt is the retry: Retry alone would fail the same way.
         var needsMapping = _panel.NeedsMapping;

@@ -32,13 +32,13 @@
   "runtime": [
     {
       "id": "Microsoft.NETCore.App.Runtime.win-x64",
-      "version": "10.0.15",
-      "sha256": "7423f58917342b9e4bf276fb164d5726d2c90fe2fe989c552b9e39056256a035"
+      "version": "10.0.16",
+      "sha256": "e5ecd16b22cc7e7268a7974845e343f893749e17d60a0c5af3913401c534bcfc"
     },
     {
       "id": "Microsoft.WindowsDesktop.App.Runtime.win-x64",
-      "version": "10.0.15",
-      "sha256": "a036c174bac57a716e21dedccf96459804e4d8d8c31a08e3a8de649bf7684497"
+      "version": "10.0.16",
+      "sha256": "78f2004aa778cd044cdcb0250b4d389ff12c5263eb3be856dd2db9991bd4ecb2"
     }
   ]
 }

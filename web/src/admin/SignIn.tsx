@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, type SignInNonce } from '../api';
 import type { GoogleButton } from '../google';
+import { ErrorBanner } from './ErrorBanner';
 import { messageOf } from './format';
 
 interface SignInProps {
@@ -72,6 +73,8 @@ export function SignIn({ button, nextNonce, onCredential, busy, error }: SignInP
     };
   }, [button, nextNonce, round]);
 
+  const shownError = error ?? loadError;
+
   return (
     <main id="content" className="center-pane" aria-labelledby="signin-title">
       <section className="card narrow">
@@ -100,11 +103,7 @@ export function SignIn({ button, nextNonce, onCredential, busy, error }: SignInP
           </div>
         )}
 
-        {(error ?? loadError) && (
-          <div className="banner danger" role="alert">
-            <p>{error ?? loadError}</p>
-          </div>
-        )}
+        {shownError && <ErrorBanner message={shownError} />}
       </section>
     </main>
   );

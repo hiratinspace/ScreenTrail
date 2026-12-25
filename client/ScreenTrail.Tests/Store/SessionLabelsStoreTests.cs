@@ -3,6 +3,7 @@ using System.Text.Json;
 using ScreenTrail.Core.Store;
 using ScreenTrail.Shared.Ipc;
 using ScreenTrail.Shared.Schema;
+using ScreenTrail.Tests.Review;
 
 namespace ScreenTrail.Tests.Store;
 
@@ -138,19 +139,7 @@ public sealed class SessionLabelsStoreTests : IAsyncDisposable
 
     private static NewSession Session(string id) => new(id, At, new RemoteTool { Kind = RemoteToolKind.Screenconnect, ClientVersion = "24.1" }, LocalOnly: false, PolicyVersion: "v14");
 
-    private static DraftNote Note(string title) => new()
-    {
-        Problem = "Nothing printed.",
-        Steps = [new DraftStep { Text = "Started the spooler.", Confidence = StepConfidence.High, FrameRefs = [] }],
-        Result = "It prints.",
-        FollowUps = [],
-        SuggestedTitle = title,
-        SuggestedTimeMinutes = 30,
-        KbCandidate = false,
-        KbReason = "one-off",
-        Source = DraftSource.Cloud,
-        PromptVersion = "note_v2",
-    };
+    private static DraftNote Note(string title) => ReviewFixture.Draft() with { SuggestedTitle = title };
 
     private sealed class FixedKeyProvider(byte[] key) : IStoreKeyProvider
     {
