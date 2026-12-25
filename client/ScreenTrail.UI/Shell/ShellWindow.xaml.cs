@@ -723,6 +723,8 @@ public partial class ShellWindow : Window
             ("panel", () => new Diagnostics.DiagnosticsWindow()),
             ("panel-unanswered", () => new Diagnostics.DiagnosticsWindow(DiagnosticsPanel.Unanswered)),
 
+            ("panel-support", () => new Diagnostics.DiagnosticsWindow().WithSupportOpen()),
+
             // The headline's other two states (inventory 1.2): capture suppressed, and out of scope.
             ("panel-paused", () => new Diagnostics.DiagnosticsWindow(Diagnostics.DiagnosticsWindow.Sample with { Suppression = "a password field has focus" })),
             ("panel-not-capturing", () => new Diagnostics.DiagnosticsWindow(Diagnostics.DiagnosticsWindow.Sample with { Scope = "Not capturing: Outlook is not a remote-support tool" })));

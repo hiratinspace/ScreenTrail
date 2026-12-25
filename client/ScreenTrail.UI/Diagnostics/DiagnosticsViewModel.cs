@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using ScreenTrail.Core.Support;
 using CoreShell = ScreenTrail.Core.Shell;
 
 namespace ScreenTrail.UI.Diagnostics;
@@ -21,13 +22,15 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
     private CoreShell.DiagnosticsPanel _panel;
     private readonly Action<string> _copy;
     private readonly TimeProvider _time;
+    private readonly Func<string, string?> _chooseFile;
 
     /// <param name="panel">The rows, answered by the service or saying unknown on every one when it could not be asked (T-152).</param>
-    public DiagnosticsViewModel(CoreShell.DiagnosticsPanel panel, Action<string>? copy = null, TimeProvider? time = null)
+    public DiagnosticsViewModel(CoreShell.DiagnosticsPanel panel, Action<string>? copy = null, TimeProvider? time = null, Func<string, string?>? chooseFile = null)
     {
         _panel = panel ?? throw new ArgumentNullException(nameof(panel));
         _copy = copy ?? System.Windows.Clipboard.SetText;
         _time = time ?? TimeProvider.System;
+        _chooseFile = chooseFile ?? (_ => null);
 
         Headline = _panel.Headline;
         Rows = _panel.Rows;
@@ -84,7 +87,7 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
     private static System.Windows.Visibility VisibilityOf(CoreShell.DiagnosticsPanel panel) =>
         panel.LocalOnly == true ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
 
-    /// <summary>Said beside Copy diagnostics once it has run; empty, and so not shown, before.</summary>
+    /// <summary>Said once Copy diagnostics or a support file's save has run; empty, and so not shown, before.</summary>
     [ObservableProperty]
     public partial string Copied { get; set; } = string.Empty;
 
@@ -93,5 +96,48 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
     {
         _copy(_panel.ToClipboardText(_time.GetUtcNow()));
         Copied = CoreShell.DiagnosticsPanel.Copied;
+    }
+
+    /// <summary>What a support file holds, listed before one is saved (ST-163).</summary>
+    public string SupportHolds { get; } = string.Join('\n', SupportFile.Holds.Select(h => "• " + h));
+
+    public string SupportLeavesOut { get; } = SupportFile.LeavesOut;
+
+    /// <summary>The list and Choose where to save, shown once Save a support file is pressed.</summary>
+    [ObservableProperty]
+    public partial System.Windows.Visibility SupportVisibility { get; private set; } = System.Windows.Visibility.Collapsed;
+
+    [RelayCommand]
+    private void ShowSupport() => SupportVisibility = System.Windows.Visibility.Visible;
+
+    /// <summary>
+    /// Writes the file where the technician chose, from the panel on screen and the service's log on disk,
+    /// so it works with the service not answering. Nothing is sent (INV-8).
+    /// </summary>
+    [RelayCommand]
+    private async Task SaveSupportAsync()
+    {
+        var now = _time.GetUtcNow();
+        if (_chooseFile($"screentrail-support-{now.ToLocalTime():yyyyMMdd-HHmm}.zip") is not { } path)
+        {
+            return;
+        }
+
+        var panel = _panel;
+        var version = typeof(DiagnosticsViewModel).Assembly.GetName().Version?.ToString(3) ?? CoreShell.DiagnosticsPanel.Unknown;
+        try
+        {
+            await Task.Run(() =>
+            {
+                using var file = System.IO.File.Create(path);
+                SupportFile.Write(file, panel, version, LocalLog.DefaultDataDirectory, now, Environment.UserName, Environment.MachineName);
+            }).ConfigureAwait(true);
+            Copied = $"Support file saved: {path}";
+            SupportVisibility = System.Windows.Visibility.Collapsed;
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            Copied = "The support file could not be saved there. Choose another folder.";
+        }
     }
 }

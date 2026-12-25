@@ -5,6 +5,7 @@ using ScreenTrail.Core.Install;
 using ScreenTrail.Core.Ipc;
 using ScreenTrail.Core.Lifecycle;
 using ScreenTrail.Core.Speech;
+using ScreenTrail.Core.Support;
 using ScreenTrail.Platform.Ipc;
 using ScreenTrail.Service;
 using ScreenTrail.Service.Capabilities;
@@ -187,6 +188,11 @@ _ = builder.Logging.ClearProviders();
 // nothing (found by ST-013's end-to-end run).
 _ = builder.Logging.SetMinimumLevel(logLevel);
 _ = builder.Logging.AddProvider(new ScrubbingLoggerProvider(Console.Error, logLevel));
+
+// ST-163: the same scrubbed lines, kept two days on this PC for a support file, never below Information and
+// without exceptions' messages.
+using var localLog = new LocalLog(LocalLog.DefaultDataDirectory);
+_ = builder.Logging.AddProvider(new ScrubbingLoggerProvider(localLog, logLevel > LogLevel.Information ? logLevel : LogLevel.Information, exceptionMessages: false));
 builder.Services.AddHostedService<CaptureHost>();
 var host = builder.Build();
 

@@ -2659,6 +2659,20 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Blocked By:** Nothing
 - **Laptop:** AC8 only
 - **Status:** Built (2026-12-24), draft pull request #476, not merged. No minimum is set. The tray and the rail do not show the PC's standing, so the sentence is in Settings, activation, ticket search and Publish. AC8, one look by hand, is open.
+### **ST-163 · Save a support file from Diagnostics**
+- **Why:** When a session did not record, support needs to see what happened without seeing a screenshot, a note or a customer's name. An installed copy also needs a log to look at.
+- **Acceptance criteria:**
+  - AC1 Diagnostics, Save a support file, lists what the file will hold, then asks where to save it, then says where it is. Nothing modal opens before the Save dialog, and capture is not paused.
+  - AC2 The file is a ZIP of four fixed entries: what is in it, the diagnostics as shown, versions, and the last 24 hours of the service's log.
+  - AC3 Marker words planted as a window title, screen text, transcript, note, company, ticket, token, path, address, user name, PC name and in an error's message do not reach it (INV-1, INV-10).
+  - AC4 A log line ScreenTrail's logger did not write is left out and counted.
+  - AC5 The service keeps its scrubbed log on the PC: today and yesterday, at most 1 MB a day, without errors' messages. "Delete everything" takes it and that run writes no more (INV-12).
+  - AC6 Saving is local: no request is made (INV-8). It works with the service not answering.
+  - AC7 `docs/security/data-flow.md` and the UX spec describe both.
+  - AC8 (Windows) The card in both themes, the Save dialog, and one real file read entry by entry.
+- **Blocked By:** Nothing
+- **Laptop:** AC8
+- **Status:** Built (2026-12-24), draft pull request #477, not merged. The service also keeps two days of its scrubbed log on the PC, since an installed copy kept none. AC8 needs Windows.
 
 ---
 
