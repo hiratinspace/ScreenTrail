@@ -2730,6 +2730,17 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** Nothing.
 - **Status:** Built (2026-12-24), draft pull request #494, not merged.
 
+### **ST-178 · A Discussion note says in the open that the customer reads it**
+- **Why:** A draft is written for the technician's own team. Posting it as Discussion shows it to the customer, and only a tooltip asked for a second look.
+- **Acceptance criteria:**
+  - AC1 While As is Discussion, one line under the envelope says the customer will see the note and to read it as the customer would. An internal note shows nothing and takes no room.
+  - AC2 During the demo the line does not say that a customer will see it.
+  - AC3 The line wraps and is announced when the choice changes.
+  - AC4 On Windows: the line at the smallest window and in both themes.
+- **Blocked By:** Nothing.
+- **Laptop:** One look (AC4).
+- **Status:** Built (2026-12-24), draft pull request #491, not merged. AC4 waits for a look on Windows. The same branch lets three test files wait longer for a pipe server they have just started.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)

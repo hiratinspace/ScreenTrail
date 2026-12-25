@@ -5,6 +5,7 @@ using ScreenTrail.Core.Shell;
 using ScreenTrail.Core.Store;
 using ScreenTrail.Shared.Ipc;
 using ScreenTrail.Shared.Schema;
+using ScreenTrail.Tests.Ipc;
 using ScreenTrail.Tests.Sessions;
 using static ScreenTrail.Tests.Review.ReviewFixture;
 
@@ -401,7 +402,7 @@ public sealed class SessionDiscardTests : IAsyncDisposable
         return new SessionDiscard(_state, _connection);
     }
 
-    private Task<IpcClient> ClientAsync() => IpcClient.ConnectAsync(_pipeName, _token, "test-ui", serverVerifier: null, "0.0.1", ct: Ct);
+    private Task<IpcClient> ClientAsync() => IpcClient.ConnectAsync(_pipeName, _token, "test-ui", serverVerifier: null, "0.0.1", PipeWait.ForAServerJustStarted, Ct);
 
     private async Task StoredAsync(string id)
     {
