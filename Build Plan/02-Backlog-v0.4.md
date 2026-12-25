@@ -2729,7 +2729,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC4 On Windows: the line at the smallest window and in both themes.
 - **Blocked By:** Nothing.
 - **Laptop:** One look (AC4).
-- **Status:** In progress (2026-12-24), branch `st-178-discussion-note-warning`.
+- **Status:** Built (2026-12-24), draft pull request #491, not merged. AC4 waits for a look on Windows. The same branch lets three test files wait longer for a pipe server they have just started.
 
 ---
 
