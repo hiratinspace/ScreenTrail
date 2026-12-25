@@ -1,6 +1,7 @@
 <UserControl x:Class="ScreenTrail.UI.Settings.Privacy.PrivacyPane"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:about="clr-namespace:ScreenTrail.UI.Settings.About"
              xmlns:theme="clr-namespace:ScreenTrail.UI.Theme"
         xmlns:controls="clr-namespace:ScreenTrail.UI.Controls"
              AutomationProperties.Name="Privacy">
@@ -204,6 +205,8 @@
         <!-- Saved by the page's one Save bar (Spec, Settings layout). Why this section cannot be saved as it
              is, or why an export did not land, stays here beside the fields. -->
         <ContentControl Margin="0,4,0,4" Style="{StaticResource Field.ErrorLine}" Content="{Binding Problem}" />
+
+        <about:TrustLinks />
 
         <!-- Your data, the danger zone at the end of Privacy: export the audit log; delete everything, typed
              (INV-12), with the capture guard (#280). Both act at once and are never on the Save bar. Review

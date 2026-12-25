@@ -500,7 +500,7 @@ public partial class ShellWindow : Window
     private sealed class SampleDevice : IDeviceGateway
     {
         public Task<DeviceStanding?> StandingAsync(CancellationToken ct = default) =>
-            Task.FromResult<DeviceStanding?>(new DeviceStanding(true, "Contoso MSP", 0, false, false, "Activated with Contoso MSP."));
+            Task.FromResult<DeviceStanding?>(new DeviceStanding(true, "Contoso MSP", 0, false, false, "Activated with Contoso MSP.", "screentrail.contoso.example"));
 
         public Task<ActivationAnswer> ActivateAsync(string code, string deviceName, CancellationToken ct = default) =>
             Task.FromResult(new ActivationAnswer("Contoso MSP", null));

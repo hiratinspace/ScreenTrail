@@ -32,6 +32,9 @@ public sealed partial class UpdatesViewModel : ObservableObject
     /// <summary>The channel was chosen, so the page's Save bar counts again.</summary>
     public event EventHandler? Edited;
 
+    /// <summary>What this card last heard, which About reads too.</summary>
+    public UpdatesPanel Panel => _panel;
+
     [ObservableProperty]
     public partial string Sentence { get; set; } = string.Empty;
 

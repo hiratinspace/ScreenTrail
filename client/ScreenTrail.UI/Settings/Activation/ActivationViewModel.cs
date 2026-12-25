@@ -16,6 +16,9 @@ public sealed partial class ActivationViewModel : ObservableObject
         Refresh();
     }
 
+    /// <summary>What this card last heard, which About reads too.</summary>
+    public ActivationPanel Panel => _panel;
+
     [ObservableProperty]
     public partial string Code { get; set; } = string.Empty;
 
