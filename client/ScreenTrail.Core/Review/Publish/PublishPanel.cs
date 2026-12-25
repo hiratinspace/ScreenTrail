@@ -360,6 +360,17 @@ public sealed class PublishPanel
         ? "Discussion notes are visible to the customer in ConnectWise."
         : "Discussion notes would be visible to the customer in a real PSA.";
 
+    /// <summary>
+    /// ST-178: the line under the envelope while the note is a Discussion note, or null for an internal one.
+    /// The draft is written for the technician's own team, so the person about to show it to the customer
+    /// is asked to read it as the customer would.
+    /// </summary>
+    public string? DiscussionWarning => NoteType != NoteType.Discussion
+        ? null
+        : DemoNotice is null
+            ? "The customer will see this note. It was written for your team, so read it as the customer would."
+            : "In a real PSA the customer would see this note. It was written for your team, so read it as the customer would.";
+
     public TicketMatch? Ticket { get; private set; }
 
     public IReadOnlyList<TicketMatch> Matches { get; private set; } = [];

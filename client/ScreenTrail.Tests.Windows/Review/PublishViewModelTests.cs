@@ -215,6 +215,23 @@ public sealed class PublishViewModelTests
     }
 
     [Fact]
+    public void TheDiscussionWarningFollowsTheChoice()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only.");
+        var pane = Pane([]);
+        Assert.Equal(System.Windows.Visibility.Collapsed, pane.DiscussionWarningVisibility);
+
+        pane.IsInternal = false;
+        pane.IsDiscussion = true;
+        Assert.Equal(System.Windows.Visibility.Visible, pane.DiscussionWarningVisibility);
+        Assert.StartsWith("The customer will see this note.", pane.DiscussionWarning, StringComparison.Ordinal);
+
+        pane.IsDiscussion = false;
+        pane.IsInternal = true;
+        Assert.Equal(System.Windows.Visibility.Collapsed, pane.DiscussionWarningVisibility);
+    }
+
+    [Fact]
     public void TheDiscussionHintIsBoundAndSaysNoProductDuringTheDemo()
     {
         // Review 2026-10-27: the XAML line was fixed text naming ConnectWise, shown during the demo.

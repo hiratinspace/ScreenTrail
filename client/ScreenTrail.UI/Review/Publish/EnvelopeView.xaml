@@ -216,6 +216,15 @@
             </Grid>
         </Border>
 
+        <!-- ST-178: a Discussion note goes to the customer, and the draft was written for the team. Said here,
+             in the open, and announced when the choice changes; an internal note takes no room for it. -->
+        <TextBlock Margin="0,8,0,0"
+                   Style="{StaticResource Text.Secondary}"
+                   TextWrapping="Wrap"
+                   Text="{Binding DiscussionWarning}"
+                   Visibility="{Binding DiscussionWarningVisibility}"
+                   controls:LiveRegion.Setting="Polite" />
+
         <!-- E-01: the sentences that need a look, whatever the note type, each as plain text with where it
              is and why. A Discussion note waits for the box; Internal, or the tick, is the way through. -->
         <ContentControl Style="{StaticResource Banner}"
