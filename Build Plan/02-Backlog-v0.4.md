@@ -2710,6 +2710,16 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** Nothing.
 - **Status:** Built (2026-12-24), draft pull request #482, not merged.
 
+### **ST-177 · Web admin: the lock file has no package with a known problem**
+- **Why:** The audit named five packages the web admin's build and tests use.
+- **Acceptance criteria:**
+  - AC1 `npm audit` finds nothing in `web/`.
+  - AC2 Every release taken is at least a week old.
+  - AC3 `package.json` does not change, and the web admin builds and passes its tests.
+- **Blocked By:** Nothing.
+- **Laptop:** Nothing.
+- **Status:** Built (2026-12-24), draft pull request #490, not merged. The site's remaining notices come through Astro's image tool and wait for an Astro release.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
