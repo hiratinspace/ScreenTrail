@@ -33,6 +33,7 @@ to trust it and where to change it.
 | `dev/e2e.md` | The end-to-end run (ST-013): one command takes a session through the whole loop on Windows with a scripted drafting provider, and what each step proves |
 | `dev/demo-psa.md` | The demo PSA that stands in for ConnectWise in Development, what the technician sees, and what it does not prove |
 | `dev/installer.md` | Building the Windows installer, switching signing on, deploying it silently as an MSP, and what an uninstall removes (ST-112) |
+| `dev/release.md` | The checklist for giving a customer a new installer: choose the commit, sign, check, publish, tell them, and take a release back (ST-164) |
 | `dev/performance.md` | ST-031's budgets: how each is measured on the laptop, whether CI enforces it, the latest numbers, and what still wakes at idle |
 | `dev/windows-test-loop.md` | How Windows-bound work is verified from a Mac dev box, getting the laptop ready for a CI run, the `run-on-laptop` label a pull request needs, and what keeps strangers' code off the laptop |
 | `dev/web-admin.md` | Running the web admin locally, creating the Google OAuth client id, and the admin configuration keys (ST-099) |
