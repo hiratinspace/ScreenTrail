@@ -82,6 +82,17 @@ public sealed class OutboxControlsTests
     }
 
     [Fact]
+    public void TheDiscussionWarningIsReadOutAndTakesNoRoomForAnInternalNote()
+    {
+        var envelope = Load("Review/Publish", "EnvelopeView.xaml");
+
+        var warning = Assert.Single(envelope.Descendants(Wpf + "TextBlock"), t => (string?)t.Attribute("Text") == "{Binding DiscussionWarning}");
+        Assert.Equal("Polite", (string?)warning.Attribute(Controls + "LiveRegion.Setting"));
+        Assert.Equal("Wrap", (string?)warning.Attribute("TextWrapping"));
+        Assert.Equal("{Binding DiscussionWarningVisibility}", (string?)warning.Attribute("Visibility"));
+    }
+
+    [Fact]
     public void TheReceiptHeadingIsAWordAGlyphAndAColour()
     {
         var receipt = Load("Review/Publish", "PublishPane.xaml");
