@@ -23,6 +23,7 @@ namespace ScreenTrail.Core.Net;
 ///
 /// The five masking fields (ST-192) are optional too, and null when the backend did not say: then what was
 /// last said stands (<see cref="PolicySync"/>), and <see cref="PolicyApplication.RequiredMasking"/> is what applies.
+/// So is <paramref name="ReviewBeforeDrafting"/> (ST-193); <see cref="PolicySync.ReviewRequired"/> is what applies.
 /// </summary>
 /// <param name="UpdateChannel">"stable" or "pilot"; the admin's choice when <paramref name="UpdateChannelLocked"/>.</param>
 /// <param name="UpdateCheckHours">How often the client checks for an update, in hours; 0 turns checks off.</param>
@@ -46,16 +47,18 @@ public sealed record TenantPolicy(
     bool? RedactCardsRequired = null,
     bool? RedactApiKeysRequired = null,
     bool? RedactPasswordsRequired = null,
-    bool? RedactEmailsRequired = null)
+    bool? RedactEmailsRequired = null,
+    bool? ReviewBeforeDrafting = null)
 {
     /// <summary>What applies until a policy has ever been synced: the product's own defaults, named as such. No company, so no masking rule is required.</summary>
-    public static TenantPolicy Default { get; } = new("default", 7, false, false, false, RedactSsnRequired: false, RedactCardsRequired: false, RedactApiKeysRequired: false, RedactPasswordsRequired: false, RedactEmailsRequired: false);
+    public static TenantPolicy Default { get; } = new("default", 7, false, false, false, RedactSsnRequired: false, RedactCardsRequired: false, RedactApiKeysRequired: false, RedactPasswordsRequired: false, RedactEmailsRequired: false, ReviewBeforeDrafting: false);
 
     /// <summary>
     /// What applies when a policy was synced and the copy kept of it is lost (ST-192): the defaults, with
-    /// every masking rule required, since what the company required is not known until the next answer.
+    /// every masking rule required and every session held for review (ST-193), since what the company required
+    /// is not known until the next answer.
     /// </summary>
-    public static TenantPolicy Lost { get; } = Default with { RedactSsnRequired = true, RedactCardsRequired = true, RedactApiKeysRequired = true, RedactPasswordsRequired = true, RedactEmailsRequired = true };
+    public static TenantPolicy Lost { get; } = Default with { RedactSsnRequired = true, RedactCardsRequired = true, RedactApiKeysRequired = true, RedactPasswordsRequired = true, RedactEmailsRequired = true, ReviewBeforeDrafting = true };
 }
 
 /// <summary>Where the last synced policy lives between runs, so a backend that does not answer changes nothing (AC2).</summary>
@@ -180,6 +183,16 @@ public static class PolicyApplication
         };
     }
 
+    /// <summary>
+    /// Whether a finished session waits for its technician to review it before it is sent for drafting
+    /// (ST-193). A policy that never said does not ask for it, as the backend's default does not.
+    /// </summary>
+    public static bool ReviewBeforeDrafting(TenantPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        return policy.ReviewBeforeDrafting ?? false;
+    }
+
     public static AppliedPolicy Resolve(TenantPolicy policy, ClientSettings user)
     {
         ArgumentNullException.ThrowIfNull(policy);
@@ -211,7 +224,11 @@ public static class PolicyApplication
 /// Whether this PC belongs to a company, asked when no policy is kept (ST-192): then the copy was lost and
 /// <see cref="TenantPolicy.Lost"/> applies until the next answer, where a PC never activated has the defaults.
 /// </param>
-public sealed class PolicySync(HttpClient http, Func<string?> token, IPolicyCache cache, TimeProvider? time = null, IAuditLog? audit = null, Func<bool>? activated = null)
+/// <param name="device">
+/// The activation this PC runs under, by its device id, or null for none (ST-193). A new one, for another
+/// company perhaps, is not answered for by the policy the one before it fetched.
+/// </param>
+public sealed class PolicySync(HttpClient http, Func<string?> token, IPolicyCache cache, TimeProvider? time = null, IAuditLog? audit = null, Func<bool>? activated = null, Func<Guid?>? device = null)
 {
     public static readonly TimeSpan Every = TimeSpan.FromHours(1);
 
@@ -236,6 +253,11 @@ public sealed class PolicySync(HttpClient http, Func<string?> token, IPolicyCach
     private TenantPolicy? _current;
     private bool _unapplied;
 
+    /// <summary>The activation the last answer of this run was for, once there was one.</summary>
+    private volatile Answered? _answered;
+
+    private sealed record Answered(Guid? Device);
+
     /// <summary>Raised when a fetch brought a policy that differs from the one in force.</summary>
     public event Action<TenantPolicy>? Changed;
 
@@ -253,11 +275,21 @@ public sealed class PolicySync(HttpClient http, Func<string?> token, IPolicyCach
         }
     }
 
+    /// <summary>
+    /// Whether a session may be sent for drafting only once its technician has reviewed it (ST-193), asked
+    /// where it would be sent. True too while what the company asks for is not known: its policy was lost
+    /// (<see cref="TenantPolicy.Lost"/>), or this PC was activated again and has no answer for that yet.
+    /// </summary>
+    public bool ReviewRequired =>
+        PolicyApplication.ReviewBeforeDrafting(Current) || (_answered is { } answered && answered.Device != device?.Invoke());
+
     public DateTimeOffset? LastSyncedAt { get; private set; }
 
     /// <summary>True when the backend answered with a policy; false leaves <see cref="Current"/> as it was.</summary>
     public async Task<bool> FetchAsync(CancellationToken ct = default)
     {
+        // Before the token: an activation between the two leaves the answer counted for the one before it.
+        var asking = new Answered(device?.Invoke());
         if (_http.BaseAddress is null || _token() is not { Length: > 0 } bearer)
         {
             return false;
@@ -299,8 +331,16 @@ public sealed class PolicySync(HttpClient http, Func<string?> token, IPolicyCach
 
             LastSyncedAt = _time.GetUtcNow();
             var before = Current;
-            policy = KeepingWhatIsNotSaid(policy, before);
+            policy = KeepingWhatIsNotSaid(policy, before) with
+            {
+                // ST-193. Kept the same way, from what this company said: the hold while a policy is lost, or
+                // what another company asked for, is not that. A backend that does not know the setting could
+                // never lift either.
+                ReviewBeforeDrafting = policy.ReviewBeforeDrafting
+                    ?? (ReferenceEquals(before, TenantPolicy.Lost) || (_answered is { } last && last != asking) ? null : before.ReviewBeforeDrafting),
+            };
             _current = policy;
+            _answered = asking;
             _cache.Save(policy);
             if (policy != before || _unapplied)
             {

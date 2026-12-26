@@ -30,6 +30,33 @@ internal static partial class SentAudit
             ? Task.CompletedTask
             : WriteAsync(AuditTypes.SendUnanswered, audit, sessionId, bytes, destination, baseAddress, logger);
 
+    /// <summary>The <c>session_sent_for_drafting</c> row (ST-193): which session the request that left, or may have, was drafting.</summary>
+    public static async Task RecordDraftingAsync(IAuditLog? audit, string sessionId, int screenshots, bool answered, ILogger? logger)
+    {
+        if (audit is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await audit.RecordAsync(AuditTypes.SessionSentForDrafting, sessionId, screenshots, answered ? Answered : Unanswered, CancellationToken.None).ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // As below: nothing about an audit write may undo the answer.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            if (logger is not null)
+            {
+                LogAuditFailed(logger, ex.GetType().Name);
+            }
+        }
+    }
+
+    public const string Answered = "answered";
+
+    public const string Unanswered = "unanswered";
+
     /// <summary>The connection never opened, so not a byte of the request left.</summary>
     public static bool NeverSent(HttpRequestException error) =>
         error.HttpRequestError is HttpRequestError.NameResolutionError or HttpRequestError.ConnectionError or HttpRequestError.SecureConnectionError;

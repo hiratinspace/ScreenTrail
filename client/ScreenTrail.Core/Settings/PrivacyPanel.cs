@@ -161,7 +161,7 @@ public sealed class PrivacyPanel(IPrivacyGateway gateway)
 
     /// <summary>What the wait is for, under the picker.</summary>
     public static string SendHoldLine =>
-        "When a session ends, it waits this long before it is sent for drafting. Until then you can discard it with nothing sent, or press Send now. A change applies from the next session. In local-only mode nothing is sent, so there is no wait.";
+        "When a session ends, it waits this long before it is sent for drafting. Until then you can discard it with nothing sent, or press Send now. If your company asks for a review first, it waits until you send it from Review instead. A change applies from the next session. In local-only mode nothing is sent, so there is no wait.";
 
     /// <summary>The company's shortest wait in words, and why it applies when the technician's own is shorter. Empty when there is none.</summary>
     public string SendHoldMinimumLine

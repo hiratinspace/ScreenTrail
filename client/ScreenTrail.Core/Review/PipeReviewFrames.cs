@@ -28,6 +28,16 @@ public sealed class PipeReviewFrames(CaptureConnection connection) : IReviewFram
     public Task<SessionLoaded?> LoadAsync(string sessionId, CancellationToken ct = default) =>
         _connection.RequestAsync<SessionLoaded>(id => new GetSessionCommand { RequestId = id, SessionId = sessionId }, ct);
 
+    /// <summary>
+    /// The same for a pane that opens on it, asked once, with the service's words when the session is too large
+    /// to open: they say what can be done instead. Null words for every other reason there is no session.
+    /// </summary>
+    public async Task<(SessionLoaded? Loaded, ReviewNotOpened? Why)> OpenAsync(string sessionId, CancellationToken ct = default)
+    {
+        var answer = await _connection.AskAsync<SessionLoaded>(id => new GetSessionCommand { RequestId = id, SessionId = sessionId }, ct).ConfigureAwait(false);
+        return (answer.Reply, answer.Refusal is { } refusal && refusal.StartsWith(ReviewCommands.SessionTooLarge, StringComparison.Ordinal) ? new ReviewNotOpened(refusal) : null);
+    }
+
     /// <summary>The whole note, written back. False when it did not land, which the editor shows as "Not saved: retrying".</summary>
     public async Task<bool> SaveDraftAsync(string sessionId, DraftNote draft, CancellationToken ct = default) =>
         (await _connection.SendAsync(id => new SaveDraftCommand { RequestId = id, SessionId = sessionId, Draft = draft }, ct).ConfigureAwait(false)).Ok;
@@ -87,3 +97,6 @@ public sealed class PipeReviewFrames(CaptureConnection connection) : IReviewFram
         };
     }
 }
+
+/// <summary>Why a session cannot be shown in Review, said in the pane's place.</summary>
+public sealed record ReviewNotOpened(string Words);

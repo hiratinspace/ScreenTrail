@@ -425,10 +425,7 @@ public sealed class Policy
 
     public bool RedactEmailsRequired { get; set; }
 
-    // ST-180. Stored, and not yet part of the policy: no answer carries it and nothing sets it; a new row
-    // keeps what the latest one holds (Policies.SetAsync). It joins the policy with the client that enforces it (INV-11).
-
-    /// <summary>Whether a technician looks through a session's screenshots before it is sent for drafting.</summary>
+    /// <summary>Whether a finished session waits on the PC until its technician has opened it and sent it for drafting (ST-193).</summary>
     public bool ReviewBeforeDrafting { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }

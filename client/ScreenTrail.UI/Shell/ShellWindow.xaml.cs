@@ -328,6 +328,7 @@ public partial class ShellWindow : Window
                 write: SampleWrite(id),
                 publish: SamplePublish(SampleSession(fixture, id), id),
                 timelineExpanded: id == "preview-timeline",
+                sendForDrafting: id == FirstLook ? (_, _) => Task.CompletedTask : null,
 
                 // The sample state is recording session "preview", so its Review shows Discard held with
                 // the reason beside it, as the running application does.
@@ -340,7 +341,8 @@ public partial class ShellWindow : Window
                     fixture,
                     new SentReported
                     {
-                        Hosts = new Dictionary<string, long> { ["screentrail.contoso.example"] = 217_088 },
+                        Hosts = id == FirstLook ? new Dictionary<string, long>() : new Dictionary<string, long> { ["screentrail.contoso.example"] = 217_088 },
+                        Drafting = id == FirstLook ? null : DraftingSent.Sent,
                         Unanswered = 0,
                         ItemsMasked = 6,
                         ScreenshotsPurged = 1,
@@ -388,6 +390,9 @@ public partial class ShellWindow : Window
         }
     }
 
+    /// <summary>The sample session that waits for its technician's review (ST-193).</summary>
+    private const string FirstLook = "preview-first-look";
+
     /// <summary>
     /// The envelope and the receipt in each state Spec v0.6.0 §5 S3 draws, keyed by the session id the
     /// harness opens: a suggested ticket with a PSA connected, no ticket yet, no PSA at all, everything
@@ -415,6 +420,9 @@ public partial class ShellWindow : Window
         {
             case "preview-no-psa":
                 return PublishPanel.Unconnected(fixture);
+
+            case FirstLook:
+                return new PublishPanel(fixture, connected, (q, _) => Task.FromResult(Search(q)), (r, _) => Task.FromResult(Publish(r, failTime: false)), reviewFirst: true);
 
             // A PSA connected and no ticket bound: To reads "No ticket yet" and Publish waits with its reason.
             case "preview-no-ticket":
@@ -683,6 +691,7 @@ public partial class ShellWindow : Window
             ("review-needs-mapping", () => state.OpenSession("preview-needs-mapping")),
             ("review-failed", () => state.OpenSession("preview-failed")),
             ("review-not-confirmed", () => state.OpenSession("preview-not-confirmed")),
+            ("review-first-look", () => state.OpenSession(FirstLook)),
             ("review-timeline", () => state.OpenSession("preview-timeline")),
             ("history", () => state.Navigate(ShellView.History)),
             ("settings", () => state.Navigate(ShellView.Settings)),

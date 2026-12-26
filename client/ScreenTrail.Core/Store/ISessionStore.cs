@@ -413,6 +413,13 @@ public static class AuditTypes
     /// </summary>
     public const string SendUnanswered = "send_unanswered";
 
+    /// <summary>
+    /// A session went to be drafted (ST-193), beside the <see cref="BundleSent"/> or <see cref="SendUnanswered"/>
+    /// row that says how much and where. <c>detail</c> is <c>answered</c> or <c>unanswered</c>, <c>count</c> how
+    /// many screenshots it carried.
+    /// </summary>
+    public const string SessionSentForDrafting = "session_sent_for_drafting";
+
     /// <summary>A session began recording. <c>detail</c> is who began it (<see cref="Audit.SessionCause"/>).</summary>
     public const string SessionStarted = "session_started";
 

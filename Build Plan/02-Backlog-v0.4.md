@@ -3062,7 +3062,27 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC7 Nothing else changes: no other schema change, and `Devices:TokenRotation` stays `report`.
 - **Blocked By:** ST-180.
 - **Laptop:** Nothing.
-- **Status:** Built (2026-12-25), draft pull request #510, not merged. Has not run on a deployed server.
+- **Status:** Built (2026-12-25), merged (#510). Has not run on a deployed server.
+
+### **ST-193 · A company can have technicians review a session before it is sent for drafting**
+- **Why:** A finished session is sent for drafting by itself after a short wait. A company can now ask that its technician looks at it first, so what goes for drafting is what a person chose to send.
+- **Acceptance criteria:**
+  - AC1 The policy carries `reviewBeforeDrafting`, off by default. The owner sets it on the web admin's Policy page or with `--set-policy review-before-drafting=true|false`. No database migration: the column exists.
+  - AC2 GIVEN it is on, WHEN a session ends, THEN it is not sent for drafting until its technician has opened it in Review and pressed Send for drafting. No timer, restart, reconnect, retry or "Send now" sends it. The service holds it, in the queue and again as the last thing before the request (INV-11).
+  - AC3 GIVEN sessions already waiting on a PC, WHEN the setting arrives, THEN they are held too. WHEN it is turned off, THEN those that wait go after the usual wait.
+  - AC4 GIVEN no network, a failed or refused answer, or an answer that leaves the setting out, THEN what was last said stands, after a restart too. GIVEN a kept policy that is damaged or gone from a PC that is activated, or a PC activated again whose company has not answered yet, THEN sessions are held until the next answer.
+  - AC5 Until it is sent the technician can look at every screenshot, leave out, blur or delete any, and discard the session. What is sent is what was left in: a delete still in its undo time is made first, a blur still being applied is waited for, and the service refuses when it has an included screenshot that Review did not show.
+  - AC6 The pill, the tray, the window, one notice per session and the session lists say that it waits for a review. Several can wait, and the tray counts them. Nothing is said during a recording. A session that waits holds up nothing else: recording, an update, a discard, or trying another session's failed draft again.
+  - AC7 Once sent, Review's record says that every screenshot counts as sent, except those ScreenTrail withheld and those left out before. Leaving out, deleting or blurring a screenshot after that says it counts as sent if it was in the session then. Where the record does not say which request was for drafting, Review says "may". A row in the audit log says the session went, with a count and no content.
+  - AC8 GIVEN local-only mode or no backend, THEN the note is drafted on the PC as before and nothing waits: a session already waiting fails with the reason, as any queued draft does then, and can be drafted on the PC or tried again. Tried again once sending is possible, it waits for its review. Retention treats a waiting session as any other.
+  - AC8b A session too large to open in Review cannot be sent while the setting is on. It says so, and that it can be discarded in All sessions.
+  - AC9 GIVEN a policy page opened before this setting existed, WHEN it saves, THEN nothing is saved and it says to reload the page. A save that does not name it keeps it.
+  - AC10 The web admin's card passes the browser test's accessibility check, and says that a PC needs the version that came with the setting to follow it.
+  - AC11 The pipe contract (v28) and the documents describe it. The store has no migration, and an earlier build opens it.
+  - AC12 (Windows) With it on in the web admin, a recorded session ends with "waiting for your review" on the pill and one toast. The pane, the screenshots, leaving one out, Send for drafting, then the note, in both themes, by keyboard and with Narrator. The same after a restart of the PC and offline.
+- **Blocked By:** ST-180 (the column), ST-173, ST-190 and ST-192 (the wait, the policy and the pipe contract).
+- **Laptop:** AC12
+- **Status:** Built (2026-12-25), draft pull request #512, not merged. AC12 needs Windows.
 
 ### **ST-196 · The web admin fits a phone whatever the company is called**
 - **Why:** The bar at the top did not wrap, so a long company name or address made every page wider than a phone's screen.
@@ -3072,7 +3092,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC3 At 1280 pixels nothing changes.
 - **Blocked By:** Nothing.
 - **Laptop:** Nothing.
-- **Status:** Built (2026-12-25), draft pull request #513, not merged.
+- **Status:** Built (2026-12-25), merged (#513).
 
 ---
 

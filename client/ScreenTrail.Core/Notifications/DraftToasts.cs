@@ -1,3 +1,4 @@
+using ScreenTrail.Core.Shell;
 using ScreenTrail.Shared.Ipc;
 
 namespace ScreenTrail.Core.Notifications;
@@ -16,7 +17,8 @@ public static class DraftToasts
 
     /// <summary>
     /// The tags, of those ScreenTrail's toasts carry now, to remove for what capture is doing: every
-    /// "Draft ready" toast but the one for a session the service says is the draft ready now. Nothing while
+    /// "Draft ready" toast but the one for a session the service says is the draft ready now, and every
+    /// "Session ready to review" one whose session no longer waits. Nothing while
     /// the service is not answering: what it last said may be out of date, and a toast is not a capture.
     /// </summary>
     /// <param name="shown">The tags of ScreenTrail's toasts in Windows' notification centre.</param>
@@ -32,7 +34,15 @@ public static class DraftToasts
         var keep = known is { State: CaptureStates.DraftReady, SessionId: { Length: > 0 } id }
             ? ToastContent.Tag(new Notification(string.Empty, NotificationAction.Review, KeyPrefix + id))
             : null;
-        return [.. shown.Where(tag => tag.StartsWith(KeyPrefix, StringComparison.Ordinal) && !string.Equals(tag, keep, StringComparison.Ordinal)).Distinct(StringComparer.Ordinal)];
+
+        // "Session ready to review" (ST-193) names nobody, and goes once that session no longer waits.
+        var waiting = (known.WaitingForReview ?? []).Select(id => ToastContent.Tag(ReviewFirstWords.Notice(id))).ToHashSet(StringComparer.Ordinal);
+        return
+        [
+            .. shown.Where(tag => (tag.StartsWith(KeyPrefix, StringComparison.Ordinal) && !string.Equals(tag, keep, StringComparison.Ordinal))
+                    || (tag.StartsWith(ReviewFirstWords.NoticePrefix, StringComparison.Ordinal) && !waiting.Contains(tag)))
+                .Distinct(StringComparer.Ordinal),
+        ];
     }
 
     /// <summary>How long the uninstaller waits for Windows to clear one user's toasts before it goes on.</summary>

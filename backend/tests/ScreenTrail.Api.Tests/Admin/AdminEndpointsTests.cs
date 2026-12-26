@@ -499,6 +499,43 @@ public sealed class AdminEndpointsTests(AdminApiFixture api) : IClassFixture<Adm
         Assert.Equal((ssn, cards, apiKeys, passwords, emails), (row!.RedactSsnRequired, row.RedactCardsRequired, row.RedactApiKeysRequired, row.RedactPasswordsRequired, row.RedactEmailsRequired));
     }
 
+    [Fact]
+    public async Task TheOwnerTurnsReviewBeforeDraftingOnAndOffAgain()
+    {
+        // ST-193.
+        var owner = await api.SeedOwnerAsync();
+        using var client = api.Owner(owner);
+        var before = await client.GetFromJsonAsync<TenantPolicyResponse>(new Uri("/v1/admin/policy", UriKind.Relative), TestContext.Current.CancellationToken);
+
+        using var on = await client.PutAsJsonAsync(new Uri("/v1/admin/policy", UriKind.Relative), Policy(review: true), TestContext.Current.CancellationToken);
+        var set = await client.GetFromJsonAsync<TenantPolicyResponse>(new Uri("/v1/admin/policy", UriKind.Relative), TestContext.Current.CancellationToken);
+        using var off = await client.PutAsJsonAsync(new Uri("/v1/admin/policy", UriKind.Relative), Policy(), TestContext.Current.CancellationToken);
+        var row = await api.UseAsync(db => Policies.LatestAsync(db, owner.TenantId));
+
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.OK), (on.StatusCode, off.StatusCode));
+        Assert.Equal((false, true, false), (before!.ReviewBeforeDrafting, set!.ReviewBeforeDrafting, row!.ReviewBeforeDrafting));
+    }
+
+    [Fact]
+    public async Task APageThatDoesNotSendReviewBeforeDraftingIsToldToReloadAndTheSettingStays()
+    {
+        // ST-193. Read as off, a page opened before the setting would let every waiting session go.
+        var owner = await api.SeedOwnerAsync();
+        using var client = api.Owner(owner);
+        using var set = await client.PutAsJsonAsync(new Uri("/v1/admin/policy", UriKind.Relative), Policy(review: true), TestContext.Current.CancellationToken);
+        var body = System.Text.Json.JsonSerializer.SerializeToNode(Policy(retention: 9), System.Text.Json.JsonSerializerOptions.Web)!.AsObject();
+        Assert.True(body.Remove("reviewBeforeDrafting"));
+
+        using var older = await client.PutAsJsonAsync(new Uri("/v1/admin/policy", UriKind.Relative), body, TestContext.Current.CancellationToken);
+        var said = await older.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        var kept = await client.GetFromJsonAsync<TenantPolicyResponse>(new Uri("/v1/admin/policy", UriKind.Relative), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, set.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, older.StatusCode);
+        Assert.Contains("Reload the page", said, StringComparison.Ordinal);
+        Assert.Equal((7, true), (kept!.RetentionDays, kept.ReviewBeforeDrafting));
+    }
+
     [Theory]
     [InlineData("redactSsnRequired")]
     [InlineData("redactCardsRequired")]
@@ -736,6 +773,6 @@ public sealed class AdminEndpointsTests(AdminApiFixture api) : IClassFixture<Adm
         Assert.Equal("https://downloads.screentrail.example/ScreenTrail.msi", download!.Url);
     }
 
-    private static UpdatePolicyRequest Policy(int retention = 7, bool localOnly = false, bool locked = false, bool allWindows = false, bool confirm = false, string channel = "stable", int hours = 24, int increment = 15, int minimum = 15, int sendHold = 30, bool ssn = true, bool cards = true, bool apiKeys = true, bool passwords = true, bool emails = false) =>
-        new(retention, localOnly, locked, allWindows, confirm, channel, false, hours, false, increment, minimum, sendHold, ssn, cards, apiKeys, passwords, emails);
+    private static UpdatePolicyRequest Policy(int retention = 7, bool localOnly = false, bool locked = false, bool allWindows = false, bool confirm = false, string channel = "stable", int hours = 24, int increment = 15, int minimum = 15, int sendHold = 30, bool ssn = true, bool cards = true, bool apiKeys = true, bool passwords = true, bool emails = false, bool review = false) =>
+        new(retention, localOnly, locked, allWindows, confirm, channel, false, hours, false, increment, minimum, sendHold, ssn, cards, apiKeys, passwords, emails, review);
 }

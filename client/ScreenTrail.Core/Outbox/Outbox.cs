@@ -83,6 +83,12 @@ public sealed class Outbox(
     public Action<DateTimeOffset>? Held { get; set; }
 
     /// <summary>
+    /// The review a company can ask for before a session is sent for drafting (ST-193). Applied at every turn,
+    /// to what is queued then, so a policy that changes reaches sessions already waiting. Null asks for none.
+    /// </summary>
+    public ReviewRule? Review { get; set; }
+
+    /// <summary>
     /// Queues work, unless the same work is already queued.
     ///
     /// <returns>False when the idempotency key is already there, which is not a failure.</returns>
@@ -92,13 +98,20 @@ public sealed class Outbox(
         ArgumentNullException.ThrowIfNull(work);
         var now = _time.GetUtcNow();
         var due = now + (work.Hold > TimeSpan.Zero ? work.Hold : TimeSpan.Zero);
+        var payload = work.Payload;
+        if (work.Kind == OutboxKind.Draft && Review?.Required() == true)
+        {
+            // Sent once already, by the technician who reviewed it: trying again needs no second review.
+            payload = await store.WasReviewedAsync(work.SessionId, ct).ConfigureAwait(false) ? DraftReview.Done : DraftReview.Waiting;
+        }
+
         var queued = await store.EnqueueAsync(
             new OutboxItem(
                 Guid.NewGuid().ToString("N")[..16],
                 work.SessionId,
                 work.Kind,
                 work.IdempotencyKey,
-                work.Payload,
+                payload,
                 OutboxState.Pending,
                 Attempts: 0,
                 CreatedAt: now,
@@ -107,7 +120,7 @@ public sealed class Outbox(
                 LastError: null,
                 RemoteId: null),
             ct).ConfigureAwait(false);
-        if (queued && due > now)
+        if (queued && due > now && payload != DraftReview.Waiting)
         {
             Held?.Invoke(due);
         }
@@ -122,6 +135,22 @@ public sealed class Outbox(
     /// <returns>False when there was nothing to do, so a caller can idle rather than spin.</returns>
     public async Task<bool> DrainAsync(CancellationToken ct = default)
     {
+        if (Review is { } review)
+        {
+            await ApplyReviewAsync(review, ct).ConfigureAwait(false);
+
+            // Nothing waits for a send that cannot happen (local-only, no backend): it fails with the reason,
+            // as any queued draft does then, and is not touched by sending becoming possible again. Trying it
+            // again queues it anew, and then it waits for its review as at first (ST-193).
+            if (review.Blocked?.Invoke() is { } reason)
+            {
+                foreach (var failed in await store.FailWaitingForReviewAsync(reason, ct).ConfigureAwait(false))
+                {
+                    await TellSettledAsync(failed, ct).ConfigureAwait(false);
+                }
+            }
+        }
+
         // Resolution first. An uncertain item blocks nothing, but leaving it while newer work goes past
         // means the one thing a person has to look at is also the one thing nothing looks at.
         //
@@ -142,6 +171,44 @@ public sealed class Outbox(
         }
 
         return await AttemptAsync(item, ct).ConfigureAwait(false);
+    }
+
+    private async Task ApplyReviewAsync(ReviewRule review, CancellationToken ct)
+    {
+        var now = _time.GetUtcNow();
+        var required = review.Required();
+        var due = now;
+        if (!required && review.Wait() is var wait && wait > TimeSpan.Zero)
+        {
+            due += wait;
+        }
+
+        if (await store.ApplyReviewAsync(required, due, now, ct).ConfigureAwait(false) == 0)
+        {
+            return;
+        }
+
+        if (!required && due > now)
+        {
+            Held?.Invoke(due);
+        }
+
+        if (review.Changed is { } changed)
+        {
+            try
+            {
+                await changed(ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+#pragma warning disable CA1031 // The queue has changed; whoever was listening must not stop it.
+            catch (Exception)
+#pragma warning restore CA1031
+            {
+            }
+        }
     }
 
     /// <summary>
@@ -285,24 +352,34 @@ public sealed class Outbox(
         // meanwhile. It is settled for nobody: telling the machine wrote a failure over a discarded row.
         var present = await store.UpdateAsync(stored, ct).ConfigureAwait(false);
 
-        if (present && state is OutboxState.Done or OutboxState.Failed && Settled is { } settled)
+        if (present && state is OutboxState.Done or OutboxState.Failed)
         {
-            try
-            {
-                await settled(stored, ct).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-#pragma warning disable CA1031 // The item is settled and stored; whoever was listening must not stop the queue.
-            catch (Exception)
-#pragma warning restore CA1031
-            {
-            }
+            await TellSettledAsync(stored, ct).ConfigureAwait(false);
         }
 
         return true;
+    }
+
+    private async Task TellSettledAsync(OutboxItem item, CancellationToken ct)
+    {
+        if (Settled is not { } settled)
+        {
+            return;
+        }
+
+        try
+        {
+            await settled(item, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+#pragma warning disable CA1031 // The item is settled and stored; whoever was listening must not stop the queue.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+        }
     }
 
     private async Task<bool> ResolveAsync(OutboxItem item, CancellationToken ct)

@@ -158,6 +158,21 @@ export function PolicyPage({ api }: Props) {
       </fieldset>
 
       <fieldset className="card">
+        <legend className="section-title">Review before drafting</legend>
+        <Check
+          id="review-before-drafting"
+          label="Technicians review each session before it is sent for drafting"
+          hint="Ticked, a finished session stays on the PC until its technician opens it in Review and sends it. They can leave out screenshots or discard the session first. Unticked, it is sent by itself after the wait above."
+          checked={draft.reviewBeforeDrafting}
+          onChange={(v) => set('reviewBeforeDrafting', v)}
+        />
+        <p className="hint">
+          When a PC gets this change, ticked also holds sessions it has not sent yet, and unticked sends the ones still
+          held, after the wait above. A PC with an older version of ScreenTrail does not follow this until it is updated.
+        </p>
+      </fieldset>
+
+      <fieldset className="card">
         <legend className="section-title">Masking</legend>
         <p>
           ScreenTrail always masks social security numbers, card numbers, API keys and passwords on every PC it is
@@ -351,6 +366,7 @@ function changeFrom(policy: Policy): PolicyChange {
     redactApiKeysRequired: policy.redactApiKeysRequired,
     redactPasswordsRequired: policy.redactPasswordsRequired,
     redactEmailsRequired: policy.redactEmailsRequired,
+    reviewBeforeDrafting: policy.reviewBeforeDrafting,
     confirmAllWindows: false,
   };
 }

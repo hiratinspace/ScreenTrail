@@ -18,6 +18,7 @@ namespace ScreenTrail.Shared.Ipc;
 [JsonDerivedType(typeof(DiscardHeldDraftCommand), "discard_held_draft")]
 [JsonDerivedType(typeof(RetryDraftCommand), "retry_draft")]
 [JsonDerivedType(typeof(DraftHereCommand), "draft_here")]
+[JsonDerivedType(typeof(SendForDraftingCommand), "send_for_drafting")]
 [JsonDerivedType(typeof(MarkMomentCommand), "mark_moment")]
 [JsonDerivedType(typeof(GetStateCommand), "get_state")]
 [JsonDerivedType(typeof(GetCapabilitiesCommand), "get_capabilities")]
@@ -130,6 +131,21 @@ public sealed record RetryDraftCommand : IpcCommand
 {
     [JsonPropertyName("session_id")]
     public required string SessionId { get; init; }
+}
+
+/// <summary>
+/// Sends a session for drafting that the company has a technician review first (ST-193, contract v28). Only
+/// Review sends it, for the session it shows. Refused for a session that is not waiting, and when the session
+/// holds a screenshot that would go and is not in <see cref="FrameIds"/>.
+/// </summary>
+public sealed record SendForDraftingCommand : IpcCommand
+{
+    [JsonPropertyName("session_id")]
+    public required string SessionId { get; init; }
+
+    /// <summary>The screenshots the technician was shown as included.</summary>
+    [JsonPropertyName("frame_ids")]
+    public required IReadOnlyList<string> FrameIds { get; init; }
 }
 
 /// <summary>Writes a plain note on this PC for a session whose draft failed (ST-174, contract v23). Nothing is sent.</summary>
@@ -373,6 +389,13 @@ public sealed record SessionLoaded : IpcEvent
     /// <summary>The shortest time entry, in minutes, 0 for none (ST-187, contract v25).</summary>
     [JsonPropertyName("time_minimum_minutes")]
     public int TimeMinimumMinutes { get; init; } = 15;
+
+    /// <summary>
+    /// The session waits for its technician to look at it and send it for drafting (ST-193, contract v28).
+    /// Nothing sends it until then.
+    /// </summary>
+    [JsonPropertyName("review_first")]
+    public bool ReviewFirst { get; init; }
 }
 
 /// <summary>One session's audit rows added up: hosts and numbers only (INV-10).</summary>
@@ -392,6 +415,24 @@ public sealed record SentReported
     /// <summary>Screenshots deleted because they could not be masked.</summary>
     [JsonPropertyName("screenshots_purged")]
     public required long ScreenshotsPurged { get; init; }
+
+    /// <summary>
+    /// Whether the session went for drafting (ST-193, contract v28): one of <see cref="DraftingSent"/>, or
+    /// absent when there is no record of it.
+    /// </summary>
+    [JsonPropertyName("drafting")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Drafting { get; init; }
+}
+
+/// <summary>The values of <c>sent.drafting</c>.</summary>
+public static class DraftingSent
+{
+    /// <summary>A request with the session was answered, so it left this PC.</summary>
+    public const string Sent = "sent";
+
+    /// <summary>A request with the session got no answer, so it may have left this PC.</summary>
+    public const string Unanswered = "unanswered";
 }
 
 /// <summary>Asks for one redacted frame's image. Answered by a <see cref="FrameLoaded"/>.</summary>
@@ -1235,6 +1276,26 @@ public sealed record CaptureStateSnapshot
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DraftsWait { get; init; }
 
+    /// <summary>
+    /// The sessions waiting for their technician to review them and send them for drafting (ST-193, contract
+    /// v28), the one queued last first. Absent when none is.
+    /// </summary>
+    [JsonPropertyName("waiting_for_review")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? WaitingForReview { get; init; }
+
+    /// <summary>
+    /// The sessions whose note is on its way: queued to be drafted, and not waiting for a review (ST-193,
+    /// contract v28). One that leaves the list has its note, or failed, whatever <see cref="State"/> is about.
+    /// Absent when there is none.
+    /// </summary>
+    [JsonPropertyName("drafts_owed")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? DraftsOwed { get; init; }
+
+    /// <summary>Whether that session waits for its technician's review.</summary>
+    public bool WaitsForReview(string? sessionId) => sessionId is not null && WaitingForReview?.Contains(sessionId, StringComparer.Ordinal) == true;
+
     public static CaptureStateSnapshot Idle { get; } = new() { State = CaptureStates.Idle };
 }
 
@@ -1545,6 +1606,11 @@ public sealed record SessionRow
     /// </summary>
     [JsonPropertyName("publish_unconfirmed")]
     public bool PublishUnconfirmed { get; init; }
+
+    /// <summary>The session waits for its technician to review it and send it for drafting (ST-193, contract v28). Absent when it does not.</summary>
+    [JsonPropertyName("waiting_for_review")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WaitingForReview { get; init; }
 
     /// <summary>
     /// The drafted note's title, as the technician last saved it (contract v11): the note's own words,

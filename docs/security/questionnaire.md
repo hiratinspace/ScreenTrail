@@ -170,11 +170,12 @@ Yes, with a five-second undo. After that it is permanent and an audit row record
 
 **3.1 What leaves the device?**
 Only a redacted bundle sent to produce the draft note, and only what the technician publishes. The bundle is
-sent by itself when the session ends, about 30 seconds after it and before the technician opens Review; in
-local-only mode (3.3) it is not sent. Review governs what is published to the ticket, not what the drafting
-model saw: a screenshot the technician excludes or blurs in Review may already have been sent for drafting, in
-its redacted form. ⚠ A tenant setting to hold the draft until the screenshots have been reviewed is planned and
-not built.
+sent by itself when the session ends, about 30 seconds after it and before the technician opens Review, unless
+the company turns on "Review before drafting" (ST-193): then it stays on the PC until the technician has opened
+the session in Review and sent it. In local-only mode (3.3) it is not sent. Review governs what is published to the ticket, not what the drafting
+model saw: without that setting, a screenshot the technician excludes or blurs in Review may already have been sent for drafting, in
+its redacted form, and Review says so. A PC follows the setting from the client version it came with on; the web
+admin lists each PC's version, and a deployment can refuse older ones.
 
 **3.2 Can the product publish automatically?**
 No. There is no automatic publishing path. *(INV-3)*

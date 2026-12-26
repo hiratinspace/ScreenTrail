@@ -56,7 +56,7 @@ public sealed class PolicySyncTests : IDisposable
         Assert.True(await sync.FetchAsync(TestContext.Current.CancellationToken));
 
         Assert.Equal(
-            new TenantPolicy("p20260925140200000", 3, LocalOnly: true, LocalOnlyLocked: true, CaptureAllWindows: true, UpdateChannel: "pilot", UpdateChannelLocked: true, UpdateCheckHours: 6, UpdateChecksUnderLocalOnly: true, TimeIncrementMinutes: 6, TimeMinimumMinutes: 12, SendHoldSeconds: 45, RedactSsnRequired: false, RedactCardsRequired: false, RedactApiKeysRequired: false, RedactPasswordsRequired: false, RedactEmailsRequired: true),
+            new TenantPolicy("p20260925140200000", 3, LocalOnly: true, LocalOnlyLocked: true, CaptureAllWindows: true, UpdateChannel: "pilot", UpdateChannelLocked: true, UpdateCheckHours: 6, UpdateChecksUnderLocalOnly: true, TimeIncrementMinutes: 6, TimeMinimumMinutes: 12, SendHoldSeconds: 45, RedactSsnRequired: false, RedactCardsRequired: false, RedactApiKeysRequired: false, RedactPasswordsRequired: false, RedactEmailsRequired: true, ReviewBeforeDrafting: true),
             sync.Current);
         using var contract = JsonDocument.Parse(body);
         using var read = JsonDocument.Parse(JsonSerializer.Serialize(sync.Current, WebJson));
@@ -281,6 +281,139 @@ public sealed class PolicySyncTests : IDisposable
         var sync = new PolicySync(Client(new OneReply(new HttpResponseMessage(HttpStatusCode.NotFound))), () => null, new FilePolicyCache(Path.Combine(_dir, "policy.json")), activated: () => activated);
 
         Assert.Equal(activated ? RequiredMasking.All : RequiredMasking.None, PolicyApplication.RequiredMasking(sync.Current));
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task ReviewBeforeDraftingIsWhatTheCompanySaysAndOffWhenItNeverSaid(bool? said, bool required)
+    {
+        // ST-193. Null is a backend from before the setting.
+        var path = Path.Combine(_dir, "policy.json");
+        var sync = new PolicySync(Client(new OneReply(Text(Review(said)))), () => "token", new FilePolicyCache(path), activated: () => true);
+        Assert.True(sync.ReviewRequired);
+
+        Assert.True(await sync.FetchAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal(required, sync.ReviewRequired);
+        Assert.Equal(required, new PolicySync(Client(new OneReply(new HttpResponseMessage(HttpStatusCode.NotFound))), () => null, new FilePolicyCache(path), activated: () => true).ReviewRequired);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnAnswerThatLeavesReviewOutKeepsTheLastOne(bool asNull)
+    {
+        // ST-193. A backend put back to an older version must not let go what the company holds.
+        var path = Path.Combine(_dir, "policy.json");
+        new FilePolicyCache(path).Save(new TenantPolicy("p1", 7, false, false, false, ReviewBeforeDrafting: true));
+        var sync = new PolicySync(Client(new OneReply(Text(Review(null, asNull)))), () => "token", new FilePolicyCache(path));
+
+        Assert.True(await sync.FetchAsync(TestContext.Current.CancellationToken));
+
+        Assert.True(sync.ReviewRequired);
+        Assert.True(new FilePolicyCache(path).Load()!.ReviewBeforeDrafting);
+    }
+
+    [Fact]
+    public async Task ReviewOfAnotherTypeRefusesTheAnswer()
+    {
+        var path = Path.Combine(_dir, "policy.json");
+        new FilePolicyCache(path).Save(new TenantPolicy("p1", 7, false, false, false, ReviewBeforeDrafting: true));
+        var sync = new PolicySync(Client(new OneReply(Text(Review(true).Replace("\"reviewBeforeDrafting\":true", "\"reviewBeforeDrafting\":\"no\"", StringComparison.Ordinal)))), () => "token", new FilePolicyCache(path));
+
+        Assert.False(await sync.FetchAsync(TestContext.Current.CancellationToken));
+
+        Assert.True(sync.ReviewRequired);
+    }
+
+    [Fact]
+    public async Task ALostPolicyHoldsEverySessionUntilTheNextAnswer()
+    {
+        // ST-193. Damaged, or gone from an activated PC: what the company asked for is not known.
+        var path = Path.Combine(_dir, "policy.json");
+        Directory.CreateDirectory(_dir);
+        await File.WriteAllTextAsync(path, "{ \"version\"", TestContext.Current.CancellationToken);
+        var sync = new PolicySync(Client(new OneReply(Text(Review(false)))), () => "token", new FilePolicyCache(path));
+
+        Assert.True(sync.ReviewRequired);
+        Assert.True(await sync.FetchAsync(TestContext.Current.CancellationToken));
+        Assert.False(sync.ReviewRequired);
+    }
+
+    [Fact]
+    public async Task APcActivatedWhileTheServiceRunsHoldsSessionsUntilItsCompanyAnswers()
+    {
+        // ST-193. Before it there was no company, so nothing asked for a review.
+        Guid? device = null;
+        var sync = new PolicySync(Client(new OneReply(Text(Review(false)))), () => "token", new FilePolicyCache(Path.Combine(_dir, "policy.json")), activated: () => device is not null, device: () => device);
+        Assert.False(sync.ReviewRequired);
+
+        device = Guid.NewGuid();
+        Assert.True(sync.ReviewRequired);
+        Assert.True(await sync.FetchAsync(TestContext.Current.CancellationToken));
+        Assert.False(sync.ReviewRequired);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task APcActivatedAgainHoldsSessionsUntilTheNewCompanyAnswers(bool? second)
+    {
+        // ST-193. The first company's policy says nothing about the second's, and what the first asked for is not kept for it.
+        var device = Guid.NewGuid();
+        var body = Review(second is null);
+        var sync = new PolicySync(Client(new Replies(() => body)), () => "token", new FilePolicyCache(Path.Combine(_dir, "policy.json")), activated: () => true, device: () => device);
+        Assert.True(await sync.FetchAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(second is null, sync.ReviewRequired);
+
+        device = Guid.NewGuid();
+        Assert.True(sync.ReviewRequired);
+
+        body = Review(second);
+        Assert.True(await sync.FetchAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(second ?? false, sync.ReviewRequired);
+    }
+
+    [Fact]
+    public async Task AnAnswerAskedForBeforeAnActivationIsNotTheNewCompanys()
+    {
+        // ST-193. Activated again while the request was out: the answer is the first company's.
+        var device = Guid.NewGuid();
+        var sync = new PolicySync(
+            Client(new Replies(() =>
+            {
+                device = Guid.NewGuid();
+                return Review(false);
+            })),
+            () => "token",
+            new FilePolicyCache(Path.Combine(_dir, "policy.json")),
+            activated: () => true,
+            device: () => device);
+
+        Assert.True(await sync.FetchAsync(TestContext.Current.CancellationToken));
+
+        Assert.True(sync.ReviewRequired);
+    }
+
+    private sealed class Replies(Func<string> body) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => Task.FromResult(Text(body()));
+    }
+
+    /// <summary>The contract's answer with review before drafting as given; null leaves it out, or sends it as null.</summary>
+    private static string Review(bool? said, bool asNull = false)
+    {
+        var body = JsonNode.Parse(Contract("response"))!.AsObject();
+        Assert.True(body.Remove("reviewBeforeDrafting"));
+        if (said is not null || asNull)
+        {
+            body["reviewBeforeDrafting"] = said;
+        }
+
+        return body.ToJsonString();
     }
 
     /// <summary>The contract's answer without the masking fields, or with each of them null.</summary>

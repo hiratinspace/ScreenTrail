@@ -24,7 +24,7 @@ internal static class Screens
 {
     public static readonly string[] All =
     [
-        "review", "review-no-psa", "review-published", "review-partial", "review-needs-mapping", "review-timeline", "review-enlarged",
+        "review", "review-no-psa", "review-published", "review-partial", "review-needs-mapping", "review-first-look", "review-timeline", "review-enlarged",
         "review-blur-box", "review-note-inferred", "review-note-masked", "review-strip", "review-step-enlarged", "rail-not-confirmed", "history", "settings", "settings-pending", "service-down",
         "onboarding-welcome", "onboarding-activate", "onboarding-permissions", "onboarding-tools", "onboarding-connect", "onboarding-tryit", "onboarding-done",
         "diagnostics", "diagnostics-support", "diagnostics-unanswered",

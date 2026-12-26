@@ -106,7 +106,7 @@ public static class InboxRail
         ArgumentNullException.ThrowIfNull(row);
         return SessionHistory.KnownStatus(row.Status) switch
         {
-            SessionStatus.Discarded or SessionStatus.Partial or SessionStatus.Pending => StatusBadges.Of(row.Status).Word,
+            SessionStatus.Discarded or SessionStatus.Partial or SessionStatus.Pending => StatusBadges.Of(row).Word,
             SessionStatus.Published when group == InboxGroup.Earlier => StatusBadges.Published.Word,
             SessionStatus.Draft or SessionStatus.Published => null,
             _ => row.Status.Length == 0 ? null : StatusBadges.Of(row.Status).Word,

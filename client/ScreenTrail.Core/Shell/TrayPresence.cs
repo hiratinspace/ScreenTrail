@@ -71,9 +71,10 @@ public sealed record TrayPresence(TrayIcon Icon, string Tooltip, string StateLin
             "draft_failed" => (TrayIcon.DraftReady, "Draft failed"),
             // "Not recording", as the pill and the shell say it (review finding E-01): "Not capturing" is
             // kept for a running session that skips a window, and always names the app.
+            CaptureStates.DraftPending when ReviewFirstWords.Rests(capture) => (TrayIcon.DraftReady, ReviewFirstWords.Line),
             CaptureStates.DraftPending when capture.DraftsWait is not null => (TrayIcon.Idle, DraftsWaitWords.Line),
             CaptureStates.DraftPending => (TrayIcon.Idle, "Not recording: drafting the note"),
-            CaptureStates.Idle => (drafts > 0 ? TrayIcon.DraftReady : TrayIcon.Idle, "Not recording"),
+            CaptureStates.Idle => (drafts > 0 || capture.WaitingForReview is { Count: > 0 } ? TrayIcon.DraftReady : TrayIcon.Idle, "Not recording"),
 
             // The store would not open (F-10, contract v19). Nothing is captured, which is a fact, so the idle
             // ring; the words say what is wrong, and the menu offers the two ways on.
@@ -127,6 +128,12 @@ public sealed record TrayPresence(TrayIcon Icon, string Tooltip, string StateLin
         {
             // First of them (ST-175): it is the only one that stops every later note too.
             parts.Add(DraftsWaitWords.Count(reason));
+        }
+
+        // Those the state line does not already speak of (ST-193): nothing sends them but the technician.
+        if (ReviewFirstWords.Count((capture.WaitingForReview?.Count ?? 0) - (ReviewFirstWords.Rests(capture) ? 1 : 0)) is { } toReview)
+        {
+            parts.Add(toReview);
         }
 
         if (DraftsCount(capture.State == CaptureStates.DraftReady && drafts == 1 ? 0 : drafts) is { } waiting)

@@ -26,6 +26,7 @@ export const defaults: Policy = {
   redactApiKeysRequired: true,
   redactPasswordsRequired: true,
   redactEmailsRequired: false,
+  reviewBeforeDrafting: false,
 };
 
 const recently = new Date(Date.now() - 5 * 60_000).toISOString();

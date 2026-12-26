@@ -83,6 +83,8 @@ public sealed class SessionMachine : IAsyncDisposable
     private string? _draftTitle;
     private int _pendingRedactions;
     private HeldDraft? _held;
+    private IReadOnlyList<string> _waitingForReview = [];
+    private IReadOnlyList<string> _draftsOwed = [];
     private int _draftsReady;
 
     /// <summary>Sessions whose publish may have reached the ticket and was never confirmed (contract v10), for the tray.</summary>
@@ -181,6 +183,8 @@ public sealed class SessionMachine : IAsyncDisposable
                     HeldSessionId = held is null ? null : _held?.SessionId,
                     HeldMs = held,
                     DraftsWait = _draftsWait,
+                    WaitingForReview = _waitingForReview.Count > 0 ? _waitingForReview : null,
+                    DraftsOwed = _draftsOwed.Count > 0 ? _draftsOwed : null,
                 };
             }
         }
@@ -733,6 +737,74 @@ public sealed class SessionMachine : IAsyncDisposable
         }
     }
 
+    /// <summary>The queue changed which drafts wait for a review, or when one is due (ST-193): read again, and told as the counts are.</summary>
+    public async Task ReviewChangedAsync(CancellationToken ct = default)
+    {
+        if (await RefreshDraftCountAsync(ct).ConfigureAwait(false))
+        {
+            QueueCountsTelling();
+        }
+    }
+
+    public const string NotWaitingForReview = "This session is not waiting for your review, so there is nothing to send.";
+
+    public const string ScreenshotsNotShown = "This session has a screenshot that was not shown here. Open the session again, then send it.";
+
+    /// <summary>
+    /// The technician reviewed a session the company asks them to, and sends it for drafting (ST-193). What
+    /// goes is what they were shown: a session with an included screenshot that is not in
+    /// <paramref name="shown"/> is not sent.
+    ///
+    /// The machine rests on that session, as it does on one tried again, so the pill, the tray and Review
+    /// follow it. A session under way, or being finished, is left as it is, and this one goes all the same.
+    /// </summary>
+    /// <returns>Null when it goes; otherwise why not, in words for the technician.</returns>
+    public async Task<string?> SendReviewedAsync(string sessionId, IReadOnlyCollection<string> shown, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        ArgumentNullException.ThrowIfNull(shown);
+        await _transitions.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_store is not IHeldDrafts holds
+                || await _store.GetSessionSummaryAsync(sessionId, ct).ConfigureAwait(false) is not { } row
+                || await _store.LoadSessionAsync(sessionId, ct).ConfigureAwait(false) is not { } session)
+            {
+                return NotWaitingForReview;
+            }
+
+            var seen = shown.ToHashSet(StringComparer.Ordinal);
+            var withheld = Intel.BundleBuilder.Withheld(session);
+            if (session.Frames.Any(f => !f.ExcludedByUser && !withheld(f) && !seen.Contains(f.Id)))
+            {
+                return ScreenshotsNotShown;
+            }
+
+            if (!await holds.ReviewedAsync(sessionId, _time.GetUtcNow(), ct).ConfigureAwait(false))
+            {
+                return NotWaitingForReview;
+            }
+
+            _ = await RefreshDraftCountAsync(ct).ConfigureAwait(false);
+            var current = string.Equals(_session?.Id, sessionId, StringComparison.Ordinal);
+            if (!current && State is SessionState.Idle or SessionState.DraftReady or SessionState.DraftFailed or SessionState.DraftPending)
+            {
+                _session = new ActiveSession(sessionId, _time.GetTimestamp(), row.RemoteTool, activeMs: row.DurationMs ?? 0);
+                SetState(SessionState.DraftPending, null);
+            }
+            else
+            {
+                Announce(Snapshot);
+            }
+
+            return null;
+        }
+        finally
+        {
+            _transitions.Release();
+        }
+    }
+
     private async Task HeldDiscardUnfinishedAsync(string sessionId)
     {
         _ = await _store.SetSessionStateIfAsync(sessionId, SessionStateNames.DraftPending, CaptureStates.DraftFailed, HeldDiscardUnfinishedReason, CancellationToken.None).ConfigureAwait(false);
@@ -1042,7 +1114,8 @@ public sealed class SessionMachine : IAsyncDisposable
                 return null;
             }
 
-            if (State is not (SessionState.Idle or SessionState.DraftReady or SessionState.DraftFailed))
+            // One that waits for its review can wait for days, and is nothing under way (ST-193).
+            if (State is not (SessionState.Idle or SessionState.DraftReady or SessionState.DraftFailed) && !RestsOnAReview)
             {
                 return RetryAfterThisSession;
             }
@@ -1086,6 +1159,18 @@ public sealed class SessionMachine : IAsyncDisposable
         }
     }
 
+    /// <summary>Whether the session the machine rests on only waits for its technician's review (ST-193).</summary>
+    private bool RestsOnAReview
+    {
+        get
+        {
+            lock (_stateLock)
+            {
+                return _state == SessionState.DraftPending && _session is { } session && _waitingForReview.Contains(session.Id, StringComparer.Ordinal);
+            }
+        }
+    }
+
     /// <summary>
     /// What a session says, in the pill and in Review, when recovery finds it draft_pending with nothing
     /// left in the outbox to settle it.
@@ -1114,12 +1199,18 @@ public sealed class SessionMachine : IAsyncDisposable
         await _transitions.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            var moved = await RefreshDraftCountAsync(ct).ConfigureAwait(false);
             if (State != SessionState.DraftPending || !string.Equals(_session?.Id, sessionId, StringComparison.Ordinal))
             {
+                // Another session that waited for a review (ST-193) no longer does.
+                if (moved)
+                {
+                    QueueCountsTelling();
+                }
+
                 return false;
             }
 
-            await RefreshDraftCountAsync(ct).ConfigureAwait(false);
             SetState(SessionState.DraftFailed, PurgedBeforeDraftedReason);
             return true;
         }
@@ -1729,10 +1820,22 @@ public sealed class SessionMachine : IAsyncDisposable
 
             // And the draft waiting out its hold (ST-173): the queue is the record, so a restart finds it.
             var held = _store is IHeldDrafts holds ? await holds.GetHeldDraftAsync(_time.GetUtcNow(), ct).ConfigureAwait(false) : null;
+
+            // And the sessions waiting for a review (ST-193). The list is kept when it did not move.
+            IReadOnlyList<string> waiting = _store is IHeldDrafts queue ? await queue.ListWaitingForReviewAsync(ct).ConfigureAwait(false) : [];
+
+            // And those whose note is on its way, so a window open on one learns that it came, or failed,
+            // whatever the machine is doing meanwhile.
+            var pending = await _store.ListSessionsInStatesAsync([SessionStateNames.DraftPending], ct).ConfigureAwait(false);
+            IReadOnlyList<string> owed = [.. pending.Except(waiting, StringComparer.Ordinal).Order(StringComparer.Ordinal)];
             lock (_stateLock)
             {
-                var moved = _draftsReady != ready.Count || _publishesUnconfirmed != unconfirmed || _held != held;
+                var others = !waiting.SequenceEqual(_waitingForReview, StringComparer.Ordinal);
+                var notes = !owed.SequenceEqual(_draftsOwed, StringComparer.Ordinal);
+                var moved = _draftsReady != ready.Count || _publishesUnconfirmed != unconfirmed || _held != held || others || notes;
+                _draftsOwed = notes ? owed : _draftsOwed;
                 _held = held;
+                _waitingForReview = others ? waiting : _waitingForReview;
                 _draftsReady = ready.Count;
                 _publishesUnconfirmed = unconfirmed;
                 return moved;

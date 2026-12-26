@@ -150,6 +150,7 @@ internal static class HudPreview
         yield return ("draft-ready", For(CaptureStates.DraftReady), HudTone.Idle);
         yield return ("draft-failed", For(CaptureStates.DraftFailed), HudTone.Idle);
         yield return ("draft-pending", For(CaptureStates.DraftPending), HudTone.Idle);
+        yield return ("review-first", Session(new PreviewTime(), Capture(CaptureStates.DraftPending) with { WaitingForReview = ["preview"] }).Model, HudTone.Idle);
         yield return ("suppressed-sensitive", For(CaptureStates.Suppressed, reason: CaptureReasons.SensitiveContext), HudTone.Paused);
 
         // A reason this build has not heard of falls back to the plain word.

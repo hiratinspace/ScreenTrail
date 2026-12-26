@@ -90,9 +90,15 @@ public static class NoteBanners
     /// Why the draft failed, and whether trying again could help (review finding E-10), when it is known.
     /// Null words it as a failure that can be tried again, as before.
     /// </param>
-    public static string? PublishBlockedBecause(Session session, bool ticketChosen, bool offline = false, bool draftPending = false, Notifications.DraftFailure? failure = null)
+    /// <param name="reviewFirst">The session waits for the technician to send it for drafting (ST-193).</param>
+    public static string? PublishBlockedBecause(Session session, bool ticketChosen, bool offline = false, bool draftPending = false, Notifications.DraftFailure? failure = null, bool reviewFirst = false)
     {
         ArgumentNullException.ThrowIfNull(session);
+
+        if (session.Draft is null && reviewFirst)
+        {
+            return Shell.ReviewFirstWords.NothingToPublish;
+        }
 
         if (session.Draft is null && draftPending)
         {

@@ -39,6 +39,10 @@ namespace ScreenTrail.Core.Net;
 /// because enrolment is a thing that happens later, not a thing that has gone wrong.
 /// </param>
 /// <param name="logger">Where a failed audit write is reported, by exception type only. Null reports nothing.</param>
+/// <param name="reviewRequired">
+/// Whether a session goes only once its technician has reviewed it (ST-193). Asked before anything is read,
+/// and again as the last thing before the request, so a policy that arrived while the bundle was built holds it.
+/// </param>
 public sealed class DraftSender(
     HttpClient http,
     ISessionStore store,
@@ -47,7 +51,8 @@ public sealed class DraftSender(
     Func<IReadOnlyList<string>>? styleHints = null,
     IAuditLog? audit = null,
     TimeProvider? time = null,
-    ILogger? logger = null)
+    ILogger? logger = null,
+    Func<bool>? reviewRequired = null)
 {
     /// <summary>The audit detail when a host cannot be written as a label: still a row, still the bytes.</summary>
     public const string UnnamedHost = "unnamed-host";
@@ -125,6 +130,11 @@ public sealed class DraftSender(
             return await DraftHereAsync(item.SessionId, ct).ConfigureAwait(false);
         }
 
+        if (MustWaitForReview(item))
+        {
+            return SendOutcome.NotSent(DraftReview.NotReviewed, null);
+        }
+
         if (token() is not { Length: > 0 } bearer)
         {
             return SendOutcome.NotSent("This PC is not enrolled yet, so the session was not sent.", NotEnrolledWait);
@@ -149,6 +159,11 @@ public sealed class DraftSender(
         request.Content = new ByteArrayContent(body);
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
 
+        if (MustWaitForReview(item))
+        {
+            return SendOutcome.NotSent(DraftReview.NotReviewed, null);
+        }
+
         HttpResponseMessage response;
         try
         {
@@ -164,6 +179,11 @@ public sealed class DraftSender(
             // by the same daily cap as everything else, and a missing note costs the technician the
             // session, which is the larger of the two.
             await SentAudit.RecordUnansweredAsync(_audit, ex, item.SessionId, body.Length, request.RequestUri, http.BaseAddress, logger).ConfigureAwait(false);
+            if (ex is not HttpRequestException refused || !SentAudit.NeverSent(refused))
+            {
+                await SentAudit.RecordDraftingAsync(_audit, item.SessionId, wire.Frames.Count, answered: false, logger).ConfigureAwait(false);
+            }
+
             return SendOutcome.Retry("The backend did not answer.");
         }
         catch (EgressBlockedException blocked)
@@ -191,9 +211,12 @@ public sealed class DraftSender(
                 // The same row, written the same way, as the publish call and the metric (SentAudit): never
                 // costing the draft, not cancellable once the bytes have left, a failure logged by type.
                 await SentAudit.RecordAsync(_audit, item.SessionId, body.Length, response.RequestMessage?.RequestUri ?? request.RequestUri, http.BaseAddress, logger).ConfigureAwait(false);
+                await SentAudit.RecordDraftingAsync(_audit, item.SessionId, wire.Frames.Count, answered: true, logger).ConfigureAwait(false);
             }
         }
     }
+
+    private bool MustWaitForReview(OutboxItem item) => reviewRequired?.Invoke() == true && item.Payload != DraftReview.Done;
 
     /// <summary>How long drafting is still held, or null when it is not.</summary>
     private TimeSpan? HeldFor()

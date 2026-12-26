@@ -785,6 +785,11 @@ public partial class ShellWindow
     internal static Shared.Schema.Session SampleSession(Shared.Schema.Session fixture, string id)
     {
         ArgumentNullException.ThrowIfNull(fixture);
+        if (id == FirstLook)
+        {
+            return fixture with { Draft = null };
+        }
+
         if (fixture.Draft is not { } draft)
         {
             return fixture;

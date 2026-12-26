@@ -56,7 +56,13 @@ public sealed partial class ReviewCommands(ISessionStore store, IFrameMasker mas
     // In the technician's words, not the store's or the pipe's (review finding E-12).
     private const string NoFrame = "This screenshot is not ready yet. It shows once masking finishes.";
 
-    private const string SessionTooLarge = "This session is too large to open here. Ask your ScreenTrail admin to check it in the web admin.";
+    /// <summary>How every refusal of a session too large to open begins, so the window can tell it from the others and say it.</summary>
+    public const string SessionTooLarge = "This session is too large to open here";
+
+    private const string TooLargeToOpen = SessionTooLarge + ". You can discard it in All sessions. Until then it stays on this PC for as long as sessions are kept.";
+
+    /// <summary>The same for one that waits for its review (ST-193): it cannot be sent unseen.</summary>
+    private const string TooLargeToReview = SessionTooLarge + ", so it cannot be reviewed and sent for drafting. You can discard it in All sessions. Until then it stays on this PC for as long as sessions are kept.";
 
     private const string TextTooLarge = "This screenshot's text is too large to show here.";
 
@@ -110,7 +116,7 @@ public sealed partial class ReviewCommands(ISessionStore store, IFrameMasker mas
             GetSessionCommand get => await SessionAsync(get, ct).ConfigureAwait(false) switch
             {
                 (null, _) => (false, "There is no such session."),
-                (_, var bytes and > IpcFraming.MaxMessageBytes) => (false, TooLarge(SessionTooLarge, "session", bytes, IpcFraming.MaxMessageBytes)),
+                (_, var bytes and > IpcFraming.MaxMessageBytes) => (false, TooLarge(await WaitsForReviewAsync(get.SessionId, ct).ConfigureAwait(false) ? TooLargeToReview : TooLargeToOpen, "session", bytes, IpcFraming.MaxMessageBytes)),
                 _ => (true, null),
             },
             GetFrameTextCommand get => await FrameTextAsync(get, ct).ConfigureAwait(false) switch
@@ -286,9 +292,13 @@ public sealed partial class ReviewCommands(ISessionStore store, IFrameMasker mas
             Sent = await SentAsync(get.SessionId, ct).ConfigureAwait(false),
             TimeIncrementMinutes = rounding.IncrementMinutes,
             TimeMinimumMinutes = rounding.MinimumMinutes,
+            ReviewFirst = await WaitsForReviewAsync(get.SessionId, ct).ConfigureAwait(false),
         };
         return (reply, IpcFraming.MeasureBytes<IpcEvent>(reply));
     }
+
+    private async Task<bool> WaitsForReviewAsync(string sessionId, CancellationToken ct) =>
+        _store is Outbox.IHeldDrafts queue && (await queue.ListWaitingForReviewAsync(ct).ConfigureAwait(false)).Contains(sessionId, StringComparer.Ordinal);
 
     /// <summary>What left this PC for this session (ST-166), or null when the audit log cannot be read: the session opens all the same.</summary>
     private async Task<SentReported?> SentAsync(string sessionId, CancellationToken ct)

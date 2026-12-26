@@ -249,6 +249,9 @@ public sealed class PublishPanel
 
     /// <summary>The draft is on its way from the backend (ST-013), so the reason Publish waits says so.</summary>
     private readonly bool _draftPending;
+
+    /// <summary>The session waits for the technician to send it for drafting (ST-193).</summary>
+    private readonly bool _reviewFirst;
     private readonly CompanyMapping? _mapping;
     private readonly Dictionary<Destination, DestinationResult> _results = [];
 
@@ -293,8 +296,10 @@ public sealed class PublishPanel
         IReadOnlyDictionary<Destination, EarlierOutcome>? earlierOutcomes = null,
         Func<CancellationToken, Task<IReadOnlyDictionary<Destination, EarlierOutcome>>>? reloadEarlier = null,
         TimeProvider? time = null,
-        Notifications.DraftFailure? draftFailure = null)
+        Notifications.DraftFailure? draftFailure = null,
+        bool reviewFirst = false)
     {
+        _reviewFirst = reviewFirst;
         _draftFailure = draftFailure;
         _reloadEarlier = reloadEarlier;
         _time = time ?? TimeProvider.System;
@@ -557,7 +562,7 @@ public sealed class PublishPanel
                 return ConnectPrompt;
             }
 
-            if (NoteBanners.PublishBlockedBecause(_session, ticketChosen: Ticket is not null, _offline, _draftPending, _draftFailure) is { } reason)
+            if (NoteBanners.PublishBlockedBecause(_session, ticketChosen: Ticket is not null, _offline, _draftPending, _draftFailure, _reviewFirst) is { } reason)
             {
                 return reason;
             }

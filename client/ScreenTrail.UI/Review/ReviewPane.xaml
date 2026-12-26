@@ -228,6 +228,16 @@
                 <Border x:Name="TimelineRow" Grid.Row="2" Margin="0,16,0,0" SizeChanged="OnFormPartSizeChanged">
                     <StackPanel>
                         <timeline:TimelineView DataContext="{Binding Timeline}" />
+                        <!-- ST-193: a screenshot was left out, deleted or blurred after the session went for
+                             drafting. Here, beside what left this PC, so it shows whichever of the note, the
+                             strip and an enlarged frame it was done from. -->
+                        <TextBlock x:Name="SentNotice"
+                                   Margin="0,8,0,0"
+                                   Style="{StaticResource Text.Body}"
+                                   TextWrapping="Wrap"
+                                   Text="{Binding Strip.SentNotice}"
+                                   Visibility="{Binding Strip.HasSentNotice, Converter={StaticResource Visible}}"
+                                   controls:LiveRegion.Setting="Polite" />
                         <!-- ST-166: what left this PC, the pane's last line. -->
                         <review:SentView Margin="0,8,0,0" DataContext="{Binding Sent}" />
                     </StackPanel>

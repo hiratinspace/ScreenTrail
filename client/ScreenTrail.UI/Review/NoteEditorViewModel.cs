@@ -230,6 +230,11 @@ public sealed partial class NoteEditorViewModel : ObservableObject, IAsyncDispos
     /// <param name="retryDraft">Asks for the note again after a failed draft (ST-061).</param>
     /// <param name="draftHere">Writes the plain note on this PC after a failed draft (ST-174).</param>
     /// <param name="draftsWait">Why no draft can be sent now (ST-175): one of the wire's reasons, or null.</param>
+    /// <param name="sendForDrafting">
+    /// Sends the session for drafting once the technician has looked at it (ST-193). Given, the session waits
+    /// for that and the pane asks for it; null when it does not wait.
+    /// </param>
+    /// <param name="sentBefore">A request for this session's draft has gone, or may have, before now.</param>
     /// <param name="showFrame">Opens a step's frame when its thumbnail is pressed (T-165): selected in the strip and enlarged.</param>
     /// <param name="draftPending">The draft is queued for the backend (ST-013): on its way, not failed.</param>
     /// <param name="discardBlocked">
@@ -255,7 +260,9 @@ public sealed partial class NoteEditorViewModel : ObservableObject, IAsyncDispos
         FilmstripViewModel? strip = null,
         Core.Notifications.DraftFailure? draftFailure = null,
         Func<CancellationToken, Task>? draftHere = null,
-        string? draftsWait = null)
+        string? draftsWait = null,
+        Func<CancellationToken, Task>? sendForDrafting = null,
+        bool sentBefore = false)
     {
         ArgumentNullException.ThrowIfNull(session);
         _session = session;
@@ -283,7 +290,10 @@ public sealed partial class NoteEditorViewModel : ObservableObject, IAsyncDispos
         // Spec S3 draws the draft-failed state as the pane saying so, with the timeline and screenshots
         // still there. An empty editor over a session that has no note would look like a note nobody wrote.
         HasDraft = session.Draft is not null;
-        DraftPending = !HasDraft && draftPending;
+        _sendForDrafting = sendForDrafting;
+        ReviewFirst = !HasDraft && sendForDrafting is not null;
+        ReviewFirstState = sentBefore ? ReviewFirstWords.SentBefore : ReviewFirstWords.NothingSent;
+        DraftPending = !HasDraft && !ReviewFirst && draftPending;
         IsDrafting = DraftPending && draftsWait is null;
         DraftPendingMessage = draftsWait is null ? "Drafting the note. It appears here when it arrives." : DraftsWaitWords.Pending(draftsWait);
         _note = new NoteDraft(session.Draft ?? EmptyDraft);
@@ -302,7 +312,7 @@ public sealed partial class NoteEditorViewModel : ObservableObject, IAsyncDispos
         Banners = [.. NoteBanners.For(session, offline).Select(Row)];
         // A failure the caller did not describe can be tried again when there is a way to (the harness).
         _failure = draftFailure ?? Core.Notifications.DraftFailure.For(null) with { CanRetryNow = retryDraft is not null };
-        PublishBlockedBecause = NoteBanners.PublishBlockedBecause(session, ticketChosen: false, offline, draftPending, _failure);
+        PublishBlockedBecause = NoteBanners.PublishBlockedBecause(session, ticketChosen: false, offline, draftPending, _failure, ReviewFirst);
         _problem = _note.Problem;
         _result = _note.Result;
         _followUps = _note.FollowUpsText();
@@ -480,13 +490,43 @@ public sealed partial class NoteEditorViewModel : ObservableObject, IAsyncDispos
 
     public bool HasDraft { get; }
 
+    private readonly Func<CancellationToken, Task>? _sendForDrafting;
+
+    /// <summary>The session waits for its technician to look at it and send it for drafting (ST-193).</summary>
+    public bool ReviewFirst { get; }
+
+    /// <summary>Whether anything went for drafting before, said under the heading.</summary>
+    public string ReviewFirstState { get; }
+
+    /// <summary>Why it was not sent, under the buttons; empty otherwise.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSendError))]
+    private string _sendError = string.Empty;
+
+    public bool HasSendError => SendError.Length > 0;
+
+    /// <summary>"Send for drafting". Refused, the pane says why; taken, the shell reads the session again.</summary>
+    [RelayCommand(CanExecute = nameof(ReviewFirst))]
+    private async Task SendForDraftingAsync()
+    {
+        SendError = string.Empty;
+        try
+        {
+            await _sendForDrafting!(CancellationToken.None).ConfigureAwait(true);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            SendError = error.Message;
+        }
+    }
+
     /// <summary>The note as it is now, edited, for publishing (ST-078). Never the draft as it arrived.</summary>
     public DraftNote CurrentNote => _note.ToSchema();
 
     /// <summary>The other half, for the pane that replaces the editor. Two properties rather than an
     /// inverting converter, because a converter parameter that silently does nothing is how a pane ends up
     /// showing both states at once.</summary>
-    public bool DraftFailed => !HasDraft && !DraftPending;
+    public bool DraftFailed => !HasDraft && !DraftPending && !ReviewFirst;
 
     /// <summary>Spec v0.4.1 Q4: what the pane says instead of an editor when drafting failed (E-10's words).</summary>
     public string DraftFailedMessage { get; } = Core.Notifications.DraftFailure.Headline;

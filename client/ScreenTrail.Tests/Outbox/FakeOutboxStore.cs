@@ -37,7 +37,7 @@ internal sealed class FakeOutboxStore : IOutboxStore
         }
 
         return Task.FromResult(Items
-            .Where(item => item.State == OutboxState.Pending && item.DueAt <= now)
+            .Where(item => item.State == OutboxState.Pending && item.DueAt <= now && item.Payload != DraftReview.Waiting)
             .OrderBy(item => item.CreatedAt)
             .ThenBy(item => item.Id, StringComparer.Ordinal)
             .FirstOrDefault());
@@ -60,6 +60,43 @@ internal sealed class FakeOutboxStore : IOutboxStore
 
         return Task.FromResult(at >= 0);
     }
+
+    public Task<int> ApplyReviewAsync(bool required, DateTimeOffset due, DateTimeOffset now, CancellationToken ct = default)
+    {
+        var changed = 0;
+        for (var i = 0; i < Items.Count; i++)
+        {
+            var item = Items[i];
+            if (item is not { Kind: OutboxKind.Draft, State: OutboxState.Pending } || item.Payload == DraftReview.Done || (item.Payload == DraftReview.Waiting) == required)
+            {
+                continue;
+            }
+
+            Items[i] = required
+                ? item with { Payload = DraftReview.Waiting, LastError = null }
+                : item with { Payload = DraftReview.None, LastError = null, DueAt = due, CreatedAt = now };
+            changed++;
+        }
+
+        return Task.FromResult(changed);
+    }
+
+    public Task<IReadOnlyList<OutboxItem>> FailWaitingForReviewAsync(string reason, CancellationToken ct = default)
+    {
+        var failed = new List<OutboxItem>();
+        for (var i = 0; i < Items.Count; i++)
+        {
+            if (Items[i] is { Kind: OutboxKind.Draft, State: OutboxState.Pending, Payload: DraftReview.Waiting } item)
+            {
+                failed.Add(Items[i] = item with { State = OutboxState.Failed, LastError = reason });
+            }
+        }
+
+        return Task.FromResult<IReadOnlyList<OutboxItem>>(failed);
+    }
+
+    public Task<bool> WasReviewedAsync(string sessionId, CancellationToken ct = default) =>
+        Task.FromResult(Items.Exists(i => i.SessionId == sessionId && i.Kind == OutboxKind.Draft && i.Payload == DraftReview.Done));
 
     public Task<OutboxWaiting> CountWaitingAsync(CancellationToken ct = default) => Task.FromResult(new OutboxWaiting(
         Items.Count(i => i.State == OutboxState.Pending && i.Kind == OutboxKind.Draft),

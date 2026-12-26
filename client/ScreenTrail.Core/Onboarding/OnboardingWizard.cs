@@ -174,7 +174,7 @@ public sealed class OnboardingWizard(
     /// <summary>Whether the step is waiting on the service, with the ring beside its words, and checking again.</summary>
     public bool WaitingOnService => Step == OnboardingStep.Permissions && !PermissionsKnown;
 
-    public const string TestDrafting = "The draft is on its way. It opens in Review when it is ready, usually within a minute.";
+    public const string TestDrafting = "The draft is on its way. It opens in Review when it is ready, usually within a minute. If your company asks for a review first, open it in Review and send it.";
 
     private static string Elapsed(TimeSpan span)
     {

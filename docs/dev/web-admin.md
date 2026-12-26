@@ -88,12 +88,24 @@ Open `http://localhost:5173`, sign in with an address on the allowlist, name the
 2. On a Windows PC with the client, **Settings → This device**, enter the code. Within fifteen seconds
    (or on **Refresh**) the device appears under Technicians and devices, and the seat count goes up.
    What the list says about each PC is described below.
-3. **Policy**: change retention, lock local-only, set the shortest wait before a session is sent, choose which
+3. **Policy**: change retention, lock local-only, set the shortest wait before a session is sent, have
+   technicians review each session before it is sent, choose which
    masking rules every PC keeps on or how time entries are rounded, and **Save policy**. Devices pick it up within the hour (ST-047's sync).
    **Time entries** (ST-187) takes the step time is rounded up to (1 to 60 minutes) and the shortest entry
    (0 to 240, a multiple of the step), 15 and 15 to begin with, and shows an example that follows the
    numbers. **Wait before sending** (ST-190) takes 0 to 120 seconds, 30 to begin with: a technician can
    choose a longer wait in Settings, Privacy, not a shorter one, and it holds once a policy is saved.
+   **Review before drafting** (ST-193) is off to begin with. Ticked, a finished session stays on its PC until
+   the technician has opened it in Review and pressed **Send for drafting**; no timer, restart or reconnect
+   sends it. Sessions already waiting on a PC when the setting reaches it are held too, and unticked, the ones
+   that wait go after the usual wait. A session in local-only mode is drafted on the PC and is not affected.
+   One already waiting when local-only is switched on has its draft fail with that reason; the technician can
+   have the note written on the PC, or try again later, and it then waits for a review as before. A very long
+   session can be too large to open in Review. It cannot be sent then, and the technician can discard it.
+   A PC needs the version of ScreenTrail that came with this setting to follow it, and one with an earlier
+   version sends as before. **Technicians and devices** shows each PC's version; update the ones that are
+   behind, or set `Clients__MinimumVersion` on the deployment, and a PC below it sends nothing until it is
+   updated ([deploy.md, "Retire an old client version"](deploy.md#retire-an-old-client-version)).
    **Masking** (ST-192) has one tick, email addresses, unticked to begin with: ticked, no technician can switch
    that rule off. Installed copies always mask social security numbers, cards, API keys and passwords, so the
    page says so and has no tick for them; `--set-policy` can still set them, which matters only for a
@@ -227,7 +239,7 @@ the single-use token and the CSRF header, an invite (a validation error, the cod
 the clipboard and gone after Done and after a reload), a device activating with that code and connecting
 ConnectWise, the device's version in the list, revoke on the second click (Cancel revokes nothing) and the
 reason shown after it, the policy editor (a validation error,
-the shortest wait before sending, the masking rules, how time entries are rounded, a save, a page from
+the shortest wait before sending, review before drafting, the masking rules, how time entries are rounded, a save, a page from
 before a setting refused, every-window capture only once
 confirmed, and the backend refusing it unconfirmed, INV-5),
 Integrations showing no credential, the download link, and sign-out (the cookie gone, and a copy of it

@@ -28,7 +28,7 @@ public enum ServiceConnection
 /// <param name="Banner">What to show across the top, or null when there is nothing wrong.</param>
 /// <param name="Reviewing">
 /// The session the Review pane shows, or null when there is nothing to review yet. Set by a draft
-/// becoming ready or failing, and by the technician opening a row in History.
+/// becoming ready or failing, by a finished session that waits for its review (ST-193), and by the technician opening a row in History.
 /// </param>
 public sealed record ShellSnapshot(
     ServiceConnection Connection,
@@ -114,8 +114,9 @@ public sealed class ShellState
             // An event arriving while the UI thought it was disconnected means it was wrong, and the
             // service is the authority. Reconnecting on evidence beats waiting for a retry timer.
             _connection = ServiceConnection.Connected;
+            var before = _capture;
             _capture = state;
-            NoticeDraft(state);
+            NoticeDraft(state, before);
         });
     }
 
@@ -140,9 +141,23 @@ public sealed class ShellState
     /// A draft that is ready, or failed, is the session to review, over whatever was open before. The
     /// notification says "Draft ready" and opens the window, and it has to open on that draft.
     /// </summary>
-    private void NoticeDraft(CaptureStateSnapshot state)
+    /// <remarks>
+    /// Once each: a state said again, with a count that moved, takes the place of nothing opened meanwhile.
+    ///
+    /// A session that has just finished and waits for its review (ST-193) is the one to review too. One that
+    /// capture was resting on already is not news when it starts to wait, because a policy arrived: the
+    /// session the technician has open stays.
+    /// </remarks>
+    private void NoticeDraft(CaptureStateSnapshot state, CaptureStateSnapshot? before)
     {
-        if (state.SessionId is { } id && state.State is CaptureStates.DraftReady or CaptureStates.DraftFailed)
+        if (state.SessionId is not { } id)
+        {
+            return;
+        }
+
+        var restedOnIt = before?.SessionId == id && before.State is CaptureStates.DraftPending or CaptureStates.DraftReady or CaptureStates.DraftFailed;
+        var arrived = state.State is CaptureStates.DraftReady or CaptureStates.DraftFailed && !(restedOnIt && before!.State == state.State);
+        if (arrived || (ReviewFirstWords.Rests(state) && !restedOnIt))
         {
             _reviewing = id;
         }

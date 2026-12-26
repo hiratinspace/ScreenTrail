@@ -148,6 +148,22 @@ public sealed class ShellViewModelTests
         Assert.Equal("pane s1", model.Content);
     }
 
+    [Fact]
+    public void ASessionThatCannotBeOpenedSaysWhyInItsPlace()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only.");
+        var state = new ShellState();
+        using var model = new ShellViewModel(state, loadReview: (id, _) => Task.FromResult<object?>(id == "big" ? new Core.Review.ReviewNotOpened("Too large.") : null));
+
+        state.Connected(new CaptureStateSnapshot { State = CaptureStates.Idle });
+        state.OpenSession("big");
+        Assert.Equal("Too large.", model.Content);
+        Assert.Null(model.HeldReview);
+
+        state.OpenSession("s1");
+        Assert.StartsWith("The capture service could not hand over", Assert.IsType<string>(model.Content), StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("recording_with_audio")]
     [InlineData("IDLE")]

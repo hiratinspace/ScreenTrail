@@ -37,7 +37,17 @@ public static class SentLine
             Unanswered = rows.Count(r => r.SessionId == sessionId && r.Type == AuditTypes.SendUnanswered),
             ItemsMasked = summary.RedactionsByKind.Values.Sum(),
             ScreenshotsPurged = summary.FramesPurgedUnredacted,
+            Drafting = Drafting(rows, sessionId),
         };
+    }
+
+    /// <summary>Whether the session went for drafting, by its own rows (ST-193). One answer settles it, whatever went unanswered.</summary>
+    private static string? Drafting(IReadOnlyList<AuditRecord> rows, string sessionId)
+    {
+        var requests = rows.Where(r => r.SessionId == sessionId && r.Type == AuditTypes.SessionSentForDrafting).ToList();
+        return requests.Count == 0 ? null
+            : requests.Exists(r => r.Detail == Net.SentAudit.Answered) ? DraftingSent.Sent
+            : DraftingSent.Unanswered;
     }
 
     /// <param name="sent">Null when the audit log could not be read.</param>
@@ -51,6 +61,14 @@ public static class SentLine
         }
 
         var details = new List<string>();
+        if (sent.Drafting is { } drafting)
+        {
+            var withheld = Intel.BundleBuilder.Withheld(session);
+            var kept = session.Frames.Count(f => !f.ExcludedByUser && withheld(f));
+            var except = kept == 0 ? "any you left out before it went" : $"{Count(kept, "screenshot")} ScreenTrail withheld and any you left out before it went";
+            details.Add($"{(drafting == DraftingSent.Sent ? "Sent for drafting." : "It may have been sent for drafting: the backend did not answer.")} Every screenshot here counts as sent, except {except}");
+        }
+
         foreach (var (host, bytes) in sent.Hosts.OrderBy(h => h.Key, StringComparer.Ordinal))
         {
             details.Add($"{Size(bytes)} to {host}");
@@ -78,6 +96,68 @@ public static class SentLine
 
         return new SentSummary(Headline(sent, session, published), details);
     }
+
+    /// <summary>
+    /// <see cref="WentForDrafting"/>'s answer when something of the session left, or may have, and nothing says
+    /// whether it was a request to draft it or a publish. Never on the wire.
+    /// </summary>
+    public const string Unclear = "unclear";
+
+    /// <summary>
+    /// Whether this session went for drafting (ST-193): <see cref="DraftingSent"/>, <see cref="Unclear"/>, or
+    /// null when nothing says it did.
+    ///
+    /// A session from before the row that records it has only its hosts and bytes, which a publish and a count
+    /// of the session write too. Both need a note, so while there is none they are a request to draft it. A
+    /// cloud note proves one. With a note written here they may be either.
+    /// </summary>
+    /// <param name="sent">Null when the audit log could not be read, which rules nothing out.</param>
+    /// <param name="onItsWay">A draft of it may be out right now (<see cref="MayBeOut"/>).</param>
+    public static string? WentForDrafting(SentReported? sent, Session session, bool onItsWay)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        if (sent?.Drafting is { } recorded)
+        {
+            return recorded;
+        }
+
+        if (session.LocalOnly)
+        {
+            return null;
+        }
+
+        return session.Draft switch
+        {
+            { Source: DraftSource.Cloud } => DraftingSent.Sent,
+            null when sent?.Hosts.Count > 0 => DraftingSent.Sent,
+            null when sent?.Unanswered > 0 || onItsWay => DraftingSent.Unanswered,
+            _ => sent is null || sent.Hosts.Count > 0 || sent.Unanswered > 0 ? Unclear : null,
+        };
+    }
+
+    /// <summary>
+    /// Whether a request for the session's draft may be out now: it is owed one, and nothing keeps it here (its
+    /// review, its hold, or a PC that cannot send for drafting). With the service away nothing is known, so it may.
+    /// </summary>
+    /// <param name="known">What capture is doing now, or null when nobody answers.</param>
+    public static bool MayBeOut(CaptureStateSnapshot? known, string sessionId) =>
+        known is null || (!known.WaitsForReview(sessionId) && known.HeldSessionId != sessionId && known.DraftsWait is null);
+
+    /// <summary>
+    /// Said when a screenshot is left out, deleted or blurred after that: the change is for this PC and the
+    /// ticket, and takes nothing back. Null when the session has not gone.
+    ///
+    /// Whether this one screenshot went is not known: it may have been left out then and put back since.
+    /// </summary>
+    public static string? AlreadySent(string? drafting) => drafting switch
+    {
+        null => null,
+        DraftingSent.Sent => $"This session was already sent for drafting. {IfItWasInIt}",
+        Unclear => $"Something from this session may already have left this PC. {IfItWasInIt}",
+        _ => $"This session may already have been sent for drafting. {IfItWasInIt}",
+    };
+
+    private const string IfItWasInIt = "If this screenshot was in it then, it counts as sent. Your change is for this PC and the ticket.";
 
     private static string Headline(SentReported sent, Session session, bool published)
     {

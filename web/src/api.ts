@@ -107,6 +107,8 @@ export interface Policy {
   redactApiKeysRequired: boolean;
   redactPasswordsRequired: boolean;
   redactEmailsRequired: boolean;
+  /** Whether a finished session waits until its technician has opened it and sent it for drafting. */
+  reviewBeforeDrafting: boolean;
 }
 
 export type PolicyChange = Omit<Policy, 'version'> & { confirmAllWindows: boolean };

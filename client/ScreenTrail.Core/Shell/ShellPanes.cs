@@ -61,11 +61,12 @@ public sealed class ShellPanes
     private bool _reviewHadDraft;
     private bool _reviewFailed;
     private int _reviewReads;
-    private string? _reviewWait;
+    private (string? DraftsWait, bool ReviewFirst) _reviewWait;
+    private bool _reviewOwed;
     private ServiceConnection? _connection;
 
     /// <summary>What All sessions was last read for: the session and whether it was being recorded or had ended.</summary>
-    private (string? Session, string? State)? _historyRead;
+    private (string? Session, string? State, string Waiting)? _historyRead;
 
     /// <summary>The view the content area belongs to now, or null before the first snapshot.</summary>
     public ShellView? View => _view;
@@ -102,13 +103,18 @@ public sealed class ShellPanes
         }
 
         // Asked to be read again, or a note still owed whose reason for waiting has changed (ST-175: this PC
-        // was just activated). Kept until Review is what shows, since activating is done in Settings.
+        // was just activated; ST-193: it now waits for its review, or no longer does). Kept until Review is what shows, since activating is done in Settings.
         var readAgain = false;
         if (snapshot.View == ShellView.Review)
         {
-            readAgain = snapshot.ReviewReads != _reviewReads || (!_reviewHadDraft && snapshot.Capture?.DraftsWait != _reviewWait);
+            //
+            // Or its note came, or failed, while capture was about another session (ST-193): it is no longer
+            // among those owed one. Seen when Review is shown again, too, if it happened meanwhile.
+            var owed = snapshot.Capture?.DraftsOwed?.Contains(snapshot.Reviewing, StringComparer.Ordinal) == true;
+            readAgain = snapshot.ReviewReads != _reviewReads || (!_reviewHadDraft && (Waits(snapshot) != _reviewWait || (_reviewOwed && !owed)));
             _reviewReads = snapshot.ReviewReads;
-            _reviewWait = snapshot.Capture?.DraftsWait;
+            _reviewWait = Waits(snapshot);
+            _reviewOwed = owed;
         }
 
         switch (snapshot.View)
@@ -149,7 +155,7 @@ public sealed class ShellPanes
                 // ends; not on every event the service sends. Each read rebuilt the table, which cleared the
                 // selection and scrolled to the top while another session recorded (review finding D-22).
                 // Moving between recording, paused and a privacy pause changes nothing the table shows.
-                var historyKey = (snapshot.Capture?.SessionId, Resting(snapshot.Capture?.State));
+                var historyKey = (snapshot.Capture?.SessionId, Resting(snapshot.Capture?.State), WaitingForReview(snapshot));
                 var refresh = entering || reconnected || _historyRead != historyKey;
                 _historyRead = historyKey;
                 return new PaneStep(PaneAction.History, ReleaseReview: release, RefreshHistory: refresh);
@@ -176,6 +182,13 @@ public sealed class ShellPanes
             _reviewFailed = true;
         }
     }
+
+    /// <summary>What a note still owed is waiting for, for the session under review.</summary>
+    private static (string? DraftsWait, bool ReviewFirst) Waits(ShellSnapshot snapshot) =>
+        (snapshot.Capture?.DraftsWait, snapshot.Capture?.WaitsForReview(snapshot.Reviewing) == true);
+
+    /// <summary>The sessions waiting for a review (ST-193), as one value to compare: their rows say so.</summary>
+    public static string WaitingForReview(ShellSnapshot snapshot) => string.Join(',', snapshot.Capture?.WaitingForReview ?? []);
 
     private static bool Drafted(ShellSnapshot snapshot, string sessionId) =>
         snapshot.Capture is { } capture
@@ -333,6 +346,7 @@ public static class ShellStatus
             CaptureStates.Finalizing => "Finishing up",
             CaptureStates.DraftReady => "Draft ready",
             CaptureStates.DraftFailed => "Draft failed",
+            CaptureStates.DraftPending when ReviewFirstWords.Rests(capture) => ReviewFirstWords.Line,
             CaptureStates.DraftPending when capture.DraftsWait is not null => DraftsWaitWords.Line,
             CaptureStates.DraftPending => "Not recording: drafting the note",
             CaptureStates.Idle => "Not recording",

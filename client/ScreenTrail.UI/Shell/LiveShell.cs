@@ -305,7 +305,9 @@ public sealed class LiveShell : IAsyncDisposable
             return;
         }
 
-        if (_state.Snapshot.KnownCapture is { State: CaptureStates.DraftReady or CaptureStates.DraftFailed, SessionId: { Length: > 0 } session })
+        // A session that waits for its review (ST-193) is what there is to open, too.
+        if (_state.Snapshot.KnownCapture is { SessionId: { Length: > 0 } session } known
+            && (known.State is CaptureStates.DraftReady or CaptureStates.DraftFailed || ReviewFirstWords.Rests(known)))
         {
             _state.OpenSession(session);
         }
@@ -615,8 +617,9 @@ public sealed class LiveShell : IAsyncDisposable
     }
 
     /// <summary>
-    /// The Review pane for one session, everything over the pipe (ST-085 remainder). Null when the
-    /// service would not hand the session over, which the shell shows as a sentence rather than a crash.
+    /// The Review pane for one session, everything over the pipe (ST-085 remainder). Null, or the reason when
+    /// it has one for the technician, when the service would not hand the session over, which the shell shows
+    /// as a sentence rather than a crash.
     ///
     /// The note's save goes back the same way, and a save the service refused is thrown so the editor
     /// shows "Not saved: retrying" (Spec v0.4.3) instead of a tick over a note that never landed.
@@ -628,13 +631,13 @@ public sealed class LiveShell : IAsyncDisposable
         // on screen (below).
         var frames = new PipeReviewFrames(_connection);
         var publisher = new PipePublisher(_connection);
-        var loading = frames.LoadAsync(sessionId, ct);
+        var loading = frames.OpenAsync(sessionId, ct);
         var asking = publisher.IntegrationsAsync(ct);
         await Task.WhenAll(loading, asking).ConfigureAwait(true);
-        var loaded = await loading.ConfigureAwait(true);
+        var (loaded, why) = await loading.ConfigureAwait(true);
         if (loaded?.Session is not { } session)
         {
-            return null;
+            return why;
         }
 
         // ST-013: a draft still on its way says so, rather than that it could not be drafted.
@@ -660,7 +663,8 @@ public sealed class LiveShell : IAsyncDisposable
             draftPending: draftPending,
             draftFailure: draftFailure,
             earlierOutcomes: PipePublisher.Earlier(loaded.PublishOutcomes),
-            reloadEarlier: c => publisher.EarlierAsync(sessionId, c));
+            reloadEarlier: c => publisher.EarlierAsync(sessionId, c),
+            reviewFirst: loaded.ReviewFirst);
         publish.SendEnded = answered => PublishEnded(publish, sessionId, answered);
 
         // ST-077: the ticket number the coordinator read off the window when the session started. The
@@ -702,7 +706,11 @@ public sealed class LiveShell : IAsyncDisposable
             openSettings: () => _state.NavigateToSettings("Integrations"),
             sent: sent,
             retryDraft: c => DraftAgainAsync(id => new RetryDraftCommand { RequestId = id, SessionId = sessionId }, c),
-            draftHere: c => DraftAgainAsync(id => new DraftHereCommand { RequestId = id, SessionId = sessionId }, c));
+            draftHere: c => DraftAgainAsync(id => new DraftHereCommand { RequestId = id, SessionId = sessionId }, c),
+
+            // ST-193: the service holds it until this. Sent, the state says so and the pane is read again.
+            sendForDrafting: loaded.ReviewFirst ? (shown, c) => SendForDraftingAsync(sessionId, shown, c) : null,
+            draftOnItsWay: () => draftPending && SentLine.MayBeOut(_state.Snapshot.KnownCapture, sessionId));
         if (session.SuggestedTicket is { } hinted)
         {
             _ = review.Publish.LookUpSuggestedAsync(
@@ -712,6 +720,15 @@ public sealed class LiveShell : IAsyncDisposable
         }
 
         return review;
+    }
+
+    private async Task SendForDraftingAsync(string sessionId, IReadOnlyList<string> shown, CancellationToken ct)
+    {
+        var result = await _connection.SendAsync(id => new SendForDraftingCommand { RequestId = id, SessionId = sessionId, FrameIds = shown }, ct).ConfigureAwait(true);
+        if (!result.Ok)
+        {
+            throw new IOException(string.IsNullOrWhiteSpace(result.Error) ? ConfirmedAction.NotConnected : result.Error);
+        }
     }
 
     /// <summary>A failed draft's two ways on (ST-174). Taken, the pane is read again; refused, it says the service's words.</summary>
