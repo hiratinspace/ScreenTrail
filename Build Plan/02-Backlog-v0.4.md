@@ -3062,7 +3062,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC7 Nothing else changes: no other schema change, and `Devices:TokenRotation` stays `report`.
 - **Blocked By:** ST-180.
 - **Laptop:** Nothing.
-- **Status:** Built (2026-12-25), draft pull request #510, not merged. Has not run on a deployed server.
+- **Status:** Built (2026-12-25), merged (#510). Has not run on a deployed server.
 
 ### **ST-196 · The web admin fits a phone whatever the company is called**
 - **Why:** The bar at the top did not wrap, so a long company name or address made every page wider than a phone's screen.
@@ -3072,7 +3072,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC3 At 1280 pixels nothing changes.
 - **Blocked By:** Nothing.
 - **Laptop:** Nothing.
-- **Status:** Built (2026-12-25), draft pull request #513, not merged.
+- **Status:** Built (2026-12-25), merged (#513).
 
 ---
 
