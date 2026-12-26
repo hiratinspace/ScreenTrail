@@ -6,7 +6,11 @@ namespace ScreenTrail.Core.Net;
 
 /// <param name="RefreshToken">Long-lived, shown once by the backend, kept here under DPAPI and never logged.</param>
 /// <param name="LastContactAt">The last time the backend answered this device, for the grace count.</param>
-public sealed record DeviceCredential(string RefreshToken, string TenantName, Guid DeviceId, DateTimeOffset LastContactAt);
+/// <param name="TenantId">
+/// The company's id (<see cref="AccessTokenCompany"/>), or null in a file from before it was kept (ST-198),
+/// until the next sign-in.
+/// </param>
+public sealed record DeviceCredential(string RefreshToken, string TenantName, Guid DeviceId, DateTimeOffset LastContactAt, Guid? TenantId = null);
 
 /// <summary>Where the refresh token lives between runs. DPAPI on Windows; memory in tests.</summary>
 public interface IDeviceCredentials
@@ -74,6 +78,9 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
     private volatile bool _erased;
     private Task<string?>? _signingIn;
     private EgressPurpose? _signingInFor;
+
+    // What the backend refused, so the PC's company is known although its file cannot be read just now.
+    private DeviceCredential? _refused;
 
     /// <summary>
     /// What the device card says, and an activation is refused with, when no backend address is configured
@@ -205,7 +212,7 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
         // An activated PC is not moved to another tenant by a code (security review B-05): that would put
         // the next sessions, drafts and publishes in the new tenant with nothing said. Moving goes through
         // Delete everything, which takes the old tenant's sessions with it. A revoked one may be activated
-        // again: the backend has already said its token is no good.
+        // again, for the same company (KeepActivation): the backend has already said its token is no good.
         if (!Revoked && _credentials.Load() is { } held)
         {
             return GatewayAnswer.Refused<ActivatedDeviceRow>($"This PC is already activated with {held.TenantName}. Delete everything in Settings, Privacy to move it.");
@@ -252,10 +259,10 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
                 return GatewayAnswer.Refused<ActivatedDeviceRow>("The backend answered something this version does not understand.");
             }
 
-            var now = _time.GetUtcNow();
-            if (!Keep(new DeviceCredential(answer.RefreshToken, answer.TenantName ?? string.Empty, answer.DeviceId, now), answer.AccessToken, answer.ExpiresAt))
+            var activated = new DeviceCredential(answer.RefreshToken, answer.TenantName ?? string.Empty, answer.DeviceId, _time.GetUtcNow(), AccessTokenCompany.Of(answer.AccessToken));
+            if (KeepActivation(activated, answer.AccessToken, answer.ExpiresAt) is { } notKept)
             {
-                return GatewayAnswer.Refused<ActivatedDeviceRow>(ErasedRefusal);
+                return GatewayAnswer.Refused<ActivatedDeviceRow>(notKept);
             }
 
             Revoked = false;
@@ -425,7 +432,7 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
             {
                 Revoked = true;
-                Forget();
+                Forget(credential);
                 return RevokedStanding;
             }
 
@@ -463,7 +470,8 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
             // saved before the access token is used: one that cannot be written is not acted on, and the
             // device presents the token it still has next time (security review D-03).
             var renewed = string.IsNullOrEmpty(answer.RefreshToken) ? credential : credential with { RefreshToken = answer.RefreshToken };
-            if (!Keep(renewed with { LastContactAt = _time.GetUtcNow() }, answer.AccessToken, answer.ExpiresAt, saveFirst: renewed != credential, presented: credential))
+            var kept = renewed with { LastContactAt = _time.GetUtcNow(), TenantId = credential.TenantId ?? AccessTokenCompany.Of(answer.AccessToken) };
+            if (!Keep(kept, answer.AccessToken, answer.ExpiresAt, saveFirst: renewed != credential, presented: credential))
             {
                 return ErasedSignIn;
             }
@@ -521,6 +529,58 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
     }
 
     /// <summary>
+    /// Keeps an activation, or says why not and leaves the stored credential, the one beside it and the
+    /// PC's standing as they were.
+    ///
+    /// A PC that has a company takes only that company's activation (ST-198). What is on it does not say
+    /// whose it is: the sessions waiting to be drafted, the notes not published yet, what drafting learned
+    /// from edits and the kept policy would all become the next company's. So this holds with nothing
+    /// waiting too, and Delete everything, which clears all of them, is the way to another company. Asked
+    /// here, under the gate, because which company a code is for is known only from the answer, and what
+    /// is stored may have changed while the answer was on its way.
+    /// </summary>
+    private string? KeepActivation(DeviceCredential activated, string access, DateTimeOffset expires)
+    {
+        lock (_gate)
+        {
+            if (_erased)
+            {
+                return ErasedRefusal;
+            }
+
+            if ((_credentials.Load() ?? _refused) is { } held && !SameCompany(held, activated))
+            {
+                return AnotherCompany(held.TenantName, activated.TenantName);
+            }
+
+            _ = Keep(activated, access, expires);
+            _refused = null;
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// By id where both have one. A PC whose access ended before ids were kept is compared by name, and a
+    /// company renamed since then counts as another: refusing is the safe way to be wrong.
+    /// </summary>
+    private static bool SameCompany(DeviceCredential held, DeviceCredential activated) =>
+        held.TenantId is { } ours && activated.TenantId is { } theirs
+            ? ours == theirs
+            : held.TenantName.Length > 0 && string.Equals(held.TenantName, activated.TenantName, StringComparison.Ordinal);
+
+    private static string AnotherCompany(string held, string activated)
+    {
+        var ours = held.Length > 0 ? held : "a company with no name";
+        var theirs = activated.Length == 0 ? "another company"
+            : string.Equals(held, activated, StringComparison.Ordinal) ? $"another company called {activated}"
+            : activated;
+        return $"This code is for {theirs}, but this PC was activated with {ours}, so nothing was changed. "
+            + $"To keep the sessions on this PC, ask your ScreenTrail admin at {ours} for a new invite. "
+            + $"To move this PC to {theirs}, first choose Delete everything in Settings, Privacy: it deletes every session, draft, screenshot and transcript on this PC for good, the sessions still waiting included, and your settings. "
+            + $"The code you entered is now used, so ask {theirs} for another.";
+    }
+
+    /// <summary>
     /// Holds the access token and saves the credential, unless everything was erased meanwhile. With
     /// <paramref name="saveFirst"/> (a new refresh token) the save comes first, and the access token is
     /// held only once the new refresh token is on disk. A renewal names the credential it
@@ -563,10 +623,11 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
     private bool Replaced(DeviceCredential presented) =>
         _credentials.Load() is { } stored && !string.Equals(stored.RefreshToken, presented.RefreshToken, StringComparison.Ordinal);
 
-    private void Forget()
+    private void Forget(DeviceCredential refused)
     {
         lock (_gate)
         {
+            _refused = refused;
             _access = null;
             _accessExpires = default;
         }
