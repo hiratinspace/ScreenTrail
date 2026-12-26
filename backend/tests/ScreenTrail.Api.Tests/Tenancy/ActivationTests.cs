@@ -248,17 +248,26 @@ public sealed class ActivationTests(ApiFixture api) : IClassFixture<ApiFixture>
     [Fact]
     public async Task ADeviceWhoseTechnicianBelongsToAnotherTenantIsRefused()
     {
-        // D-10. A device row that pairs one tenant with another tenant's technician is not a caller of
+        // A device row that pairs one tenant with another tenant's technician is not a caller of
         // either: /v1/me would otherwise show the other tenant's technician, and so would a publish footer.
-        var (home, _) = await InviteAsync(seats: 2, "home@acme.example");
-        var (other, _) = await InviteAsync(seats: 2, "other@birch.example");
-        var stranger = Guid.NewGuid();
+        // The database refuses such a row now (the test below), so one written before the key is planted
+        // with the keys off.
+        var (home, stranger) = await HomeAndStrangerAsync();
         var device = Guid.NewGuid();
         _ = await api.UseAsync(async db =>
         {
-            db.Users.Add(new User { Id = stranger, TenantId = other, Email = "stranger@birch.example", DisplayName = "Another Tenant's Technician", CreatedAt = DateTimeOffset.UtcNow });
-            db.Devices.Add(new Device { Id = device, TenantId = home, UserId = stranger, Name = "MISPAIRED", TokenHash = DeviceTokens.Hash(DeviceTokens.Create()), ActivatedAt = DateTimeOffset.UtcNow });
-            return await db.SaveChangesAsync();
+            await db.Database.OpenConnectionAsync(TestContext.Current.CancellationToken);
+            _ = await db.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys = OFF;", TestContext.Current.CancellationToken);
+            try
+            {
+                db.Devices.Add(Mispaired(device, home, stranger));
+                return await db.SaveChangesAsync();
+            }
+            finally
+            {
+                // The connection goes back to the pool as it came.
+                _ = await db.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys = ON;", CancellationToken.None);
+            }
         });
         using var client = api.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", api.Issuer.ForDevice(home, stranger, device).Token);
@@ -268,11 +277,44 @@ public sealed class ActivationTests(ApiFixture api) : IClassFixture<ApiFixture>
         Assert.Equal(HttpStatusCode.Unauthorized, me.StatusCode);
     }
 
+    [Fact]
+    public async Task TheDatabaseRefusesADeviceWhoseTechnicianBelongsToAnotherTenant()
+    {
+        var (home, stranger) = await HomeAndStrangerAsync();
+        var device = Guid.NewGuid();
+
+        _ = await Assert.ThrowsAsync<DbUpdateException>(() => api.UseAsync(db =>
+        {
+            db.Devices.Add(Mispaired(device, home, stranger));
+            return db.SaveChangesAsync();
+        }));
+
+        Assert.False(await api.UseAsync(db => db.Devices.AnyAsync(d => d.Id == device)));
+    }
+
+    private static Device Mispaired(Guid device, Guid tenant, Guid stranger) =>
+        new() { Id = device, TenantId = tenant, UserId = stranger, Name = "MISPAIRED", TokenHash = DeviceTokens.Hash(DeviceTokens.Create()), ActivatedAt = DateTimeOffset.UtcNow };
+
+    /// <summary>A tenant, and a technician of another one.</summary>
+    private async Task<(Guid Home, Guid Stranger)> HomeAndStrangerAsync()
+    {
+        var (home, _) = await InviteAsync(seats: 2, "home@acme.example");
+        var (other, _) = await InviteAsync(seats: 2, "other@birch.example");
+        var stranger = Guid.NewGuid();
+        _ = await api.UseAsync(db =>
+        {
+            db.Users.Add(new User { Id = stranger, TenantId = other, Email = "stranger@birch.example", DisplayName = "Another Tenant's Technician", CreatedAt = DateTimeOffset.UtcNow });
+            return db.SaveChangesAsync();
+        });
+        return (home, stranger);
+    }
+
     /// <summary>A row of every tenant-owned type, for one tenant. Keyed by type so the test above can tell which are missing.</summary>
     private static readonly Dictionary<Type, Action<ScreenTrailContext, Guid, Guid, Guid>> TenantRows = new()
     {
         [typeof(User)] = (db, tenant, user, _) => db.Users.Add(new User { Id = user, TenantId = tenant, Email = $"{user:N}@acme.example", DisplayName = "A Technician", CreatedAt = DateTimeOffset.UtcNow }),
         [typeof(Device)] = (db, tenant, user, device) => db.Devices.Add(new Device { Id = device, TenantId = tenant, UserId = user, Name = "PC", TokenHash = DeviceTokens.Hash(DeviceTokens.Create()), ActivatedAt = DateTimeOffset.UtcNow }),
+        [typeof(DeviceToken)] = (db, tenant, _, device) => db.DeviceTokens.Add(new DeviceToken { Id = Guid.NewGuid(), TenantId = tenant, DeviceId = device, TokenHash = DeviceTokens.Hash(DeviceTokens.Create()), IssuedAt = DateTimeOffset.UtcNow }),
         [typeof(Owner)] = (db, tenant, _, _) => db.Owners.Add(new Owner { Id = Guid.NewGuid(), TenantId = tenant, GoogleSubject = $"g-{Guid.NewGuid():N}", Email = "owner@acme.example", DisplayName = "Owner", CreatedAt = DateTimeOffset.UtcNow }),
         [typeof(Invite)] = (db, tenant, _, device) => db.Invites.Add(new Invite { Id = Guid.NewGuid(), TenantId = tenant, Email = "t@acme.example", DisplayName = "T", CodeHash = Invites.Hash(Invites.NewCode()), CreatedAt = DateTimeOffset.UtcNow, ExpiresAt = DateTimeOffset.UtcNow + Invites.Lifetime, AcceptedAt = DateTimeOffset.UtcNow, DeviceId = device }),
         [typeof(Integration)] = (db, tenant, _, _) => db.Integrations.Add(new Integration { Id = Guid.NewGuid(), TenantId = tenant, Provider = "hudu", SiteUrl = "https://x.example", ConnectedAt = DateTimeOffset.UtcNow }),
@@ -280,7 +322,8 @@ public sealed class ActivationTests(ApiFixture api) : IClassFixture<ApiFixture>
         [typeof(CompanyMapping)] = (db, tenant, _, _) => db.CompanyMappings.Add(new CompanyMapping { Id = Guid.NewGuid(), TenantId = tenant, PsaCompany = "Acme", DocCompanyId = "7", DocCompanyName = "Acme", Confidence = "manual", CreatedAt = DateTimeOffset.UtcNow }),
         [typeof(Policy)] = (db, tenant, _, _) => db.Policies.Add(new Policy { Id = Guid.NewGuid(), TenantId = tenant, Version = "p1", CreatedAt = DateTimeOffset.UtcNow }),
         [typeof(SessionMetric)] = (db, tenant, _, device) => db.SessionMetrics.Add(new SessionMetric { Id = Guid.NewGuid(), TenantId = tenant, DeviceId = device, SessionId = "s-1", StartedAt = DateTimeOffset.UtcNow }),
-        [typeof(DraftCost)] = (db, tenant, _, _) => db.DraftCosts.Add(new DraftCost { Id = Guid.NewGuid(), TenantId = tenant, SessionId = "s-1", Provider = "gemini", CostUsd = 0.01m, At = DateTimeOffset.UtcNow }),
+        [typeof(PublishEvent)] = (db, tenant, user, device) => db.PublishEvents.Add(new PublishEvent { Id = Guid.NewGuid(), TenantId = tenant, UserId = user, DeviceId = device, At = DateTimeOffset.UtcNow, SessionId = "s-1", TicketId = "10042", NoteType = "internal", Destinations = "ticket_note,time_entry", Minutes = 15, Landed = 2 }),
+        [typeof(DraftCost)] = (db, tenant, _, device) => db.DraftCosts.Add(new DraftCost { Id = Guid.NewGuid(), TenantId = tenant, DeviceId = device, SessionId = "s-1", Provider = "gemini", CostUsd = 0.01m, At = DateTimeOffset.UtcNow }),
     };
 
     /// <summary>The tenant itself (by its id) and every entity type with a TenantId property (by that), as the model has them.</summary>
