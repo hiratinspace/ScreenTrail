@@ -2867,6 +2867,22 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** Nothing.
 - **Status:** Built (2026-12-25), draft pull request #495, not merged. Has not run on a deployed server.
 
+### **ST-187 · A company chooses how time entries are rounded**
+- **Why:** Companies bill in different steps, a tenth of an hour or a quarter, and some have a minimum charge. The minutes Review suggests follow the company's own rule.
+- **Acceptance criteria:**
+  - AC1 The policy carries `timeIncrementMinutes` (1 to 60) and `timeMinimumMinutes` (0 to 240, 0 or a multiple of the increment), 15 and 15 by default. The owner's save and `--set-policy` refuse anything else, in words that name the nearest values that fit.
+  - AC2 Review suggests the session's active minutes rounded up to the increment and never less than the shortest entry (INV-11).
+  - AC3 GIVEN a policy without the two fields, from a backend or from the file on the PC, THEN 15 and 15 apply. GIVEN a pair out of range, THEN 15 and 15 apply, Review opens, and the rest of the policy is in force.
+  - AC4 GIVEN an open draft, WHEN another policy arrives, THEN the minutes on screen, edited or not, do not change. The next session opened uses the new policy.
+  - AC5 GIVEN a policy page opened before this setting existed, WHEN it saves, THEN nothing is saved and it says to reload the page.
+  - AC6 A new policy row keeps every column its writer was not asked to change.
+  - AC7 The web admin's Policy page has both fields, with an example that follows the numbers, and passes the browser test's accessibility check.
+  - AC8 The pipe contract and the documents describe it.
+  - AC9 (Windows) With 6 and 12 set in the web admin, a short session opens in Review with 12 minutes and "Rounded up from" its own time.
+- **Blocked By:** ST-180 (it adds the two columns).
+- **Laptop:** AC9
+- **Status:** Building.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
