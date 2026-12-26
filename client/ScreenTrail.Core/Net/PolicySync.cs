@@ -18,12 +18,14 @@ namespace ScreenTrail.Core.Net;
 /// The four update fields (ST-113) are optional, with the product's defaults, so a backend from before
 /// them still syncs: the stable channel, the technician's to change, a check a day, and no update checks
 /// under local-only. Only the admin can allow those (<paramref name="UpdateChecksUnderLocalOnly"/>).
-/// The two time fields (ST-187) are optional the same way: 15 and 15.
+/// The two time fields (ST-187) are optional the same way: 15 and 15. So is the shortest wait before a
+/// session is sent for drafting (ST-190): 30 seconds.
 /// </summary>
 /// <param name="UpdateChannel">"stable" or "pilot"; the admin's choice when <paramref name="UpdateChannelLocked"/>.</param>
 /// <param name="UpdateCheckHours">How often the client checks for an update, in hours; 0 turns checks off.</param>
 /// <param name="TimeIncrementMinutes">What a time entry is rounded up to a multiple of. As it arrived; <see cref="PolicyApplication.TimeEntries"/> is what applies.</param>
 /// <param name="TimeMinimumMinutes">The shortest time entry, 0 for none. As it arrived, the same way.</param>
+/// <param name="SendHoldSeconds">The shortest wait before a session is sent for drafting, 0 for none. As it arrived; <see cref="PolicyApplication.SendHold"/> is what applies.</param>
 public sealed record TenantPolicy(
     string Version,
     int RetentionDays,
@@ -35,7 +37,8 @@ public sealed record TenantPolicy(
     int UpdateCheckHours = 24,
     bool UpdateChecksUnderLocalOnly = false,
     int TimeIncrementMinutes = 15,
-    int TimeMinimumMinutes = 15)
+    int TimeMinimumMinutes = 15,
+    int SendHoldSeconds = ClientSettings.DefaultSendHoldSeconds)
 {
     /// <summary>What applies until a policy has ever been synced: the product's own defaults, named as such.</summary>
     public static TenantPolicy Default { get; } = new("default", 7, false, false, false);
@@ -114,6 +117,30 @@ public static class PolicyApplication
     {
         ArgumentNullException.ThrowIfNull(policy);
         return TimeEntryOptions.OrDefault(policy.TimeIncrementMinutes, policy.TimeMinimumMinutes);
+    }
+
+    /// <summary>
+    /// The company's shortest wait before a session is sent for drafting, in seconds, 0 for none (ST-190).
+    /// Only a policy the admin saved sets one, as with retention. A saved one whose number is out of range,
+    /// or from a backend that does not send it, is the product's 30.
+    /// </summary>
+    public static int SendHoldMinimumSeconds(TenantPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        return policy.Version == TenantPolicy.Default.Version ? 0
+            : policy.SendHoldSeconds is >= 0 and <= ClientSettings.MaxSendHoldSeconds ? policy.SendHoldSeconds
+            : ClientSettings.DefaultSendHoldSeconds;
+    }
+
+    /// <summary>
+    /// How long a session that ends now waits before it is sent (ST-173, ST-190): the technician's own
+    /// wait, and never less than the company's shortest. Asked once, as the draft is queued. The queue then
+    /// keeps the moment it is due, so neither a policy that arrives later nor a restart moves it.
+    /// </summary>
+    public static TimeSpan SendHold(TenantPolicy policy, ClientSettings user)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        return TimeSpan.FromSeconds(Math.Max(SendHoldMinimumSeconds(policy), user.SendHoldSeconds));
     }
 
     public static AppliedPolicy Resolve(TenantPolicy policy, ClientSettings user)

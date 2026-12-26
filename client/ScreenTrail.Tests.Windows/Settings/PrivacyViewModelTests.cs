@@ -106,6 +106,44 @@ public sealed class PrivacyViewModelTests(Accessibility.TheApplication app)
         Assert.Equal(12, gateway.Saved!.RetentionDays);
     }
 
+    [Fact]
+    public async Task TheWaitPickerFollowsTheCompanysShortestAndWritesOnlyWhatWasChosen()
+    {
+        // ST-190. The pane is kept between visits, so its picker sees its lines replaced as the policy
+        // changes. A picker whose line goes away writes null back, which must not become a choice.
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only.");
+        await app.RunAsync(async () =>
+        {
+            var gateway = new FakePrivacy();
+            var screen = new PrivacyViewModel(new PrivacyPanel(gateway), () => null, () => Task.FromResult(new ConfirmedResult(ConfirmedOutcome.Declined)));
+            var pane = new PrivacyPane { DataContext = screen };
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            var picker = Find<ComboBox>(pane, "Wait before sending") ?? throw new InvalidOperationException("The pane has no wait picker.");
+
+            async Task Shows(int minimum, int seconds, int lines)
+            {
+                gateway.Snapshot = new SettingsSnapshot(new ClientSettings { SendHoldSeconds = 15 }, false, true, "p1", false, 7, SendHoldMinimumSeconds: minimum);
+                await screen.LoadAsync();
+                await Dispatcher.Yield(DispatcherPriority.Background);
+                Assert.Equal(seconds, Assert.IsType<SendHoldChoice>(picker.SelectedItem).Seconds);
+                Assert.Equal(lines, picker.Items.Count);
+                Assert.Equal(minimum == 0 ? Visibility.Collapsed : Visibility.Visible, screen.SendHoldMinimumVisibility);
+                Assert.False(screen.HasUnsavedEdits);
+            }
+
+            await Shows(minimum: 0, seconds: 15, lines: 7);
+            await Shows(minimum: 60, seconds: 60, lines: 3);
+            await Shows(minimum: 120, seconds: 120, lines: 1);
+            await Shows(minimum: 0, seconds: 15, lines: 7);
+            await Shows(minimum: 30, seconds: 30, lines: 5);
+
+            picker.SelectedIndex = 2;
+            Assert.True(screen.HasUnsavedEdits);
+            Assert.Null(await screen.Section.SaveAsync());
+            Assert.Equal(60, gateway.Saved!.SendHoldSeconds);
+        });
+    }
+
     /// <summary>
     /// Builds the real pane, then gives it the view model, in the order SettingsPane.xaml does. Bindings made
     /// while a pane loads its XAML attach later, when the dispatcher reaches data binding, in the order the

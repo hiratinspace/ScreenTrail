@@ -26,6 +26,22 @@ public sealed class SettingsCommandsTests : IDisposable
         Assert.Equal(7, reported.Settings.RetentionDays); // the technician's own, kept for when the policy lets go
     }
 
+    [Theory]
+    [InlineData("p1", 60, 60)]
+    [InlineData("p1", 0, 0)]
+    [InlineData("p1", 999, 30)]
+    [InlineData("default", 60, 0)]
+    public async Task ReadingReportsTheCompanysShortestWaitBesideTheTechniciansOwn(string version, int sent, int minimum)
+    {
+        // ST-190. The technician's own shorter wait is reported as it is on disk; the screen raises it.
+        Save(new ClientSettings { SendHoldSeconds = 10 });
+        var commands = Commands(TenantPolicy.Default with { Version = version, SendHoldSeconds = sent });
+
+        var reported = Assert.IsType<SettingsReported>(await commands.ReplyToAsync(new GetSettingsCommand { RequestId = 1 }));
+
+        Assert.Equal((minimum, 10), (reported.SendHoldMinimumSeconds, reported.Settings.SendHoldSeconds));
+    }
+
     [Fact]
     public async Task ALockedFieldIsReportedAsTheAdminSetIt()
     {
@@ -253,6 +269,8 @@ public sealed class SettingsCommandsTests : IDisposable
     [InlineData("local-only off")]
     [InlineData("telemetry on")]
     [InlineData("retention")]
+    [InlineData("send wait shorter")]
+    [InlineData("send wait longer")]
     [InlineData("ssn off")]
     [InlineData("cards off")]
     [InlineData("api keys off")]
@@ -275,6 +293,8 @@ public sealed class SettingsCommandsTests : IDisposable
             "local-only off" => before with { LocalOnly = false },
             "telemetry on" => before with { Telemetry = true },
             "retention" => before with { RetentionDays = 3 },
+            "send wait shorter" => before with { SendHoldSeconds = 0 },
+            "send wait longer" => before with { SendHoldSeconds = 90 },
             "ssn off" => before with { Ssn = false },
             "cards off" => before with { Cards = false },
             "api keys off" => before with { ApiKeys = false },

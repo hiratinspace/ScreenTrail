@@ -55,7 +55,7 @@ public sealed class PolicySyncTests : IDisposable
         Assert.True(await sync.FetchAsync(TestContext.Current.CancellationToken));
 
         Assert.Equal(
-            new TenantPolicy("p20260925140200000", 3, LocalOnly: true, LocalOnlyLocked: true, CaptureAllWindows: true, UpdateChannel: "pilot", UpdateChannelLocked: true, UpdateCheckHours: 6, UpdateChecksUnderLocalOnly: true, TimeIncrementMinutes: 6, TimeMinimumMinutes: 12),
+            new TenantPolicy("p20260925140200000", 3, LocalOnly: true, LocalOnlyLocked: true, CaptureAllWindows: true, UpdateChannel: "pilot", UpdateChannelLocked: true, UpdateCheckHours: 6, UpdateChecksUnderLocalOnly: true, TimeIncrementMinutes: 6, TimeMinimumMinutes: 12, SendHoldSeconds: 45),
             sync.Current);
         using var contract = JsonDocument.Parse(body);
         using var read = JsonDocument.Parse(JsonSerializer.Serialize(sync.Current, WebJson));
@@ -145,6 +145,45 @@ public sealed class PolicySyncTests : IDisposable
 
         Assert.Equal(3, sync.Current.RetentionDays);
         Assert.Equal(new TimeEntryOptions(), PolicyApplication.TimeEntries(sync.Current));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(-1)]
+    [InlineData(500)]
+    public async Task ASendWaitThatIsMissingOrOutOfRangeIsThirtySecondsAndTheRestOfThePolicyApplies(int? seconds)
+    {
+        // ST-190. From a backend before the field, or one that sends nonsense: a lock never waits on it (INV-11).
+        var body = JsonNode.Parse(Contract("response"))!.AsObject();
+        Assert.True(body.Remove("sendHoldSeconds"));
+        if (seconds is { } sent)
+        {
+            body["sendHoldSeconds"] = sent;
+        }
+
+        var cache = new FilePolicyCache(Path.Combine(_dir, "policy.json"));
+        var sync = new PolicySync(Client(new OneReply(Text(body.ToJsonString()))), () => "token", cache);
+
+        Assert.True(await sync.FetchAsync(TestContext.Current.CancellationToken));
+
+        Assert.True(sync.Current.LocalOnlyLocked);
+        Assert.Equal(30, PolicyApplication.SendHoldMinimumSeconds(sync.Current));
+
+        // The same after a restart with no network, from the file.
+        Assert.Equal(30, PolicyApplication.SendHoldMinimumSeconds(cache.Load()!));
+    }
+
+    [Fact]
+    public async Task WithNoNetworkTheLastSyncedSendWaitApplies()
+    {
+        var path = Path.Combine(_dir, "policy.json");
+        var online = new PolicySync(Client(new OneReply(Text(Contract("response")))), () => "token", new FilePolicyCache(path));
+        Assert.True(await online.FetchAsync(TestContext.Current.CancellationToken));
+
+        var offline = new PolicySync(Client(new OneReply(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable))), () => "token", new FilePolicyCache(path));
+        Assert.False(await offline.FetchAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal(45, PolicyApplication.SendHoldMinimumSeconds(offline.Current));
     }
 
     [Theory]

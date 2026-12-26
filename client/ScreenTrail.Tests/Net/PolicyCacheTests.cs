@@ -32,7 +32,7 @@ public sealed class PolicyCacheTests : IDisposable
     public void TheCacheThisBuildWritesLoadsBack()
     {
         var path = Path.Combine(_folder, "policy.json");
-        var policy = new TenantPolicy("p20260925140200000", 3, true, true, false, "pilot", true, 6, true, 6, 12);
+        var policy = new TenantPolicy("p20260925140200000", 3, true, true, false, "pilot", true, 6, true, 6, 12, 45);
         new FilePolicyCache(path).Save(policy);
 
         Assert.Equal(policy, new FilePolicyCache(path).Load());
@@ -72,7 +72,7 @@ public sealed class PolicyCacheTests : IDisposable
             }
             """)).Load();
 
-        Assert.Equal((15, 15), (loaded!.TimeIncrementMinutes, loaded.TimeMinimumMinutes));
+        Assert.Equal((15, 15, 30), (loaded!.TimeIncrementMinutes, loaded.TimeMinimumMinutes, loaded.SendHoldSeconds));
         Assert.Equal(new TimeEntryOptions(), PolicyApplication.TimeEntries(loaded));
     }
 }

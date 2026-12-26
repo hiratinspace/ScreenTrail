@@ -709,6 +709,14 @@ public sealed record SettingsReported : IpcEvent
     /// </summary>
     [JsonPropertyName("built_in_rules_locked")]
     public bool BuiltInRulesLocked { get; init; }
+
+    /// <summary>
+    /// The company's shortest wait before a session is sent for drafting, in seconds, 0 for none (ST-190,
+    /// contract v26). <see cref="Settings"/> keeps the technician's own, which may be shorter; the longer
+    /// of the two applies.
+    /// </summary>
+    [JsonPropertyName("send_hold_minimum_seconds")]
+    public int SendHoldMinimumSeconds { get; init; }
 }
 
 /// <summary>The whole document, every time. Refused with the first problem as a failed <c>result</c>.</summary>

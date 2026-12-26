@@ -47,6 +47,33 @@ public sealed partial class PrivacyViewModel : ObservableObject
     [ObservableProperty]
     public partial bool LocalOnlyEditable { get; set; } = true;
 
+    /// <summary>The waits offered before a session is sent (ST-190). Replaced only when they differ, so an open picker is left alone.</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<SendHoldChoice> SendHoldChoices { get; set; } = [];
+
+    /// <summary>The picker's line. The null a picker writes while its lines are replaced is not a choice.</summary>
+    public SendHoldChoice? SelectedSendHold
+    {
+        get => _panel.SelectedSendHold;
+        set
+        {
+            if (value is not null && value != _panel.SelectedSendHold)
+            {
+                Field(() => _panel.SelectedSendHold = value);
+                ShowSendHold();
+            }
+        }
+    }
+
+    public string SendHoldLine { get; } = PrivacyPanel.SendHoldLine;
+
+    /// <summary>The company's shortest wait, in words; empty when there is none.</summary>
+    [ObservableProperty]
+    public partial string SendHoldMinimumLine { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial Visibility SendHoldMinimumVisibility { get; set; } = Visibility.Collapsed;
+
     [ObservableProperty]
     public partial int RetentionDays { get; set; } = 7;
 
@@ -267,6 +294,19 @@ public sealed partial class PrivacyViewModel : ObservableObject
         CanAddProcess = _panel.CanAddProcess;
     }
 
+    private void ShowSendHold()
+    {
+        var choices = _panel.SendHoldChoices;
+        if (!choices.SequenceEqual(SendHoldChoices))
+        {
+            SendHoldChoices = choices;
+        }
+
+        OnPropertyChanged(nameof(SelectedSendHold));
+        SendHoldMinimumLine = _panel.SendHoldMinimumLine;
+        SendHoldMinimumVisibility = SendHoldMinimumLine.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     private void Field(Action set)
     {
         set();
@@ -292,6 +332,7 @@ public sealed partial class PrivacyViewModel : ObservableObject
     {
         LocalOnly = _panel.LocalOnly;
         LocalOnlyEditable = !_panel.LocalOnlyLocked;
+        ShowSendHold();
 
         // The slider clamps its value to its top and pushes the clamped value back here. Read the panel
         // first, widen the top to cover both the old value and the new, move the value, then settle the

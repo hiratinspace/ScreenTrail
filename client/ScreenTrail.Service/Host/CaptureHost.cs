@@ -331,7 +331,7 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
             logger,
             outbox,
             canSend: () => backend is not null && egressPolicy.Decide(EgressPurpose.Summarisation, backend).Allowed,
-            hold: () => TimeSpan.FromSeconds(settingsStore.Load().SendHoldSeconds));
+            hold: () => PolicyApplication.SendHold(policySync.Current, settingsStore.Load()));
         // One engine for what is seen and what is said. Two would drift the day a tenant's own patterns
         // are loaded into one of them, and speech would go on being checked against the defaults.
         var redactionEngine = new RedactionEngine();

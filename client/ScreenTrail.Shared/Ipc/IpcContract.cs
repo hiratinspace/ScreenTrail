@@ -123,8 +123,11 @@ namespace ScreenTrail.Shared.Ipc;
 ///
 /// Version 25 (ST-187): the session gains <c>time_increment_minutes</c> and <c>time_minimum_minutes</c>, how
 /// the tenant rounds a time entry. New members on an event again, so the version moves.
+///
+/// Version 26 (ST-190): the settings reply gains <c>send_hold_minimum_seconds</c>, the company's shortest
+/// wait before a session is sent for drafting. A new member on an event, so the version moves.
 /// </summary>
 public static class IpcContract
 {
-    public const int Version = 25;
+    public const int Version = 26;
 }

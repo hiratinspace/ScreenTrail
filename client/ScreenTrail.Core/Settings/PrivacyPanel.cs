@@ -14,14 +14,18 @@ namespace ScreenTrail.Core.Settings;
 /// <param name="EffectiveLocalOnly">Local-only as it is in force; shown in place of the technician's own when locked.</param>
 /// <param name="EffectiveRetentionDays">Retention as it is in force; shown in place of the technician's own when locked.</param>
 /// <param name="BuiltInRulesLocked">An installed build: the four built-in rules stay on (DEC-06), shown on and read-only.</param>
-public sealed record SettingsSnapshot(ClientSettings Settings, bool LocalOnlyLocked, bool RetentionLocked, string PolicyVersion, bool EffectiveLocalOnly, int EffectiveRetentionDays, bool BuiltInRulesLocked = false)
+/// <param name="SendHoldMinimumSeconds">The company's shortest wait before a session is sent (ST-190), 0 for none.</param>
+public sealed record SettingsSnapshot(ClientSettings Settings, bool LocalOnlyLocked, bool RetentionLocked, string PolicyVersion, bool EffectiveLocalOnly, int EffectiveRetentionDays, bool BuiltInRulesLocked = false, int SendHoldMinimumSeconds = 0)
 {
     public static SettingsSnapshot From(SettingsReported reported)
     {
         ArgumentNullException.ThrowIfNull(reported);
-        return new(reported.Settings, reported.LocalOnlyLocked, reported.RetentionLocked, reported.PolicyVersion, reported.EffectiveLocalOnly, reported.EffectiveRetentionDays, reported.BuiltInRulesLocked);
+        return new(reported.Settings, reported.LocalOnlyLocked, reported.RetentionLocked, reported.PolicyVersion, reported.EffectiveLocalOnly, reported.EffectiveRetentionDays, reported.BuiltInRulesLocked, reported.SendHoldMinimumSeconds);
     }
 }
+
+/// <summary>One line of the wait picker (ST-190).</summary>
+public sealed record SendHoldChoice(int Seconds, string Label);
 
 /// <param name="Saved">The file is where the technician asked for it.</param>
 /// <param name="Intact">The log verified when it was written.</param>
@@ -74,6 +78,7 @@ public sealed class PrivacyPanel(IPrivacyGateway gateway)
     private string? _refusal;
     private bool _localOnly;
     private int _retentionDays = 7;
+    private int _sendHoldSeconds = ClientSettings.DefaultSendHoldSeconds;
 
     /// <summary>The exact field names usage telemetry sends: <c>shared/contracts/session-metric.v1.json</c>, read off the type.</summary>
     public static IReadOnlyList<string> TelemetryFields { get; } =
@@ -125,6 +130,56 @@ public sealed class PrivacyPanel(IPrivacyGateway gateway)
     }
 
     public bool RetentionLocked { get; private set; }
+
+    /// <summary>The company's shortest wait before a session is sent, in seconds, 0 for none (ST-190).</summary>
+    public int SendHoldMinimumSeconds { get; private set; }
+
+    /// <summary>
+    /// The wait before a session is sent, as it applies (ST-190): the technician's own, or the company's
+    /// shortest when that is longer. A shorter one written here is raised to it.
+    /// </summary>
+    public int SendHoldSeconds
+    {
+        get => _sendHoldSeconds;
+        set => _sendHoldSeconds = Math.Max(value, SendHoldMinimumSeconds);
+    }
+
+    /// <summary>The waits offered: none below the company's shortest, with that one and the one in force always among them.</summary>
+    public IReadOnlyList<SendHoldChoice> SendHoldChoices =>
+    [
+        .. new[] { 0, 15, 30, 45, 60, 90, ClientSettings.MaxSendHoldSeconds, SendHoldMinimumSeconds, Math.Max(_loaded.SendHoldSeconds, SendHoldMinimumSeconds), SendHoldSeconds }
+            .Where(s => s >= SendHoldMinimumSeconds).Distinct().Order().Select(s => new SendHoldChoice(s, s == 0 ? "No wait" : $"{s} seconds")),
+    ];
+
+    /// <summary>The line the picker shows. Choosing it writes <see cref="SendHoldSeconds"/>.</summary>
+    public SendHoldChoice SelectedSendHold
+    {
+        get => SendHoldChoices.First(c => c.Seconds == SendHoldSeconds);
+        set => SendHoldSeconds = value?.Seconds ?? SendHoldSeconds;
+    }
+
+    /// <summary>What the wait is for, under the picker.</summary>
+    public static string SendHoldLine =>
+        "When a session ends, it waits this long before it is sent for drafting. Until then you can discard it with nothing sent, or press Send now. A change applies from the next session. In local-only mode nothing is sent, so there is no wait.";
+
+    /// <summary>The company's shortest wait in words, and why it applies when the technician's own is shorter. Empty when there is none.</summary>
+    public string SendHoldMinimumLine
+    {
+        get
+        {
+            if (SendHoldMinimumSeconds == 0)
+            {
+                return string.Empty;
+            }
+
+            var line = SendHoldMinimumSeconds >= ClientSettings.MaxSendHoldSeconds
+                ? $"Your company's shortest wait is {SendHoldMinimumSeconds} seconds, the longest there is."
+                : $"Your company's shortest wait is {SendHoldMinimumSeconds} seconds. You can choose a longer one.";
+            return Current().SendHoldSeconds < SendHoldMinimumSeconds
+                ? $"{line} Your own choice, {(_loaded.SendHoldSeconds == 0 ? "no wait" : $"{_loaded.SendHoldSeconds} seconds")}, is shorter, so it is not used."
+                : line;
+        }
+    }
 
     /// <summary>
     /// An installed build (DEC-06): social security numbers, cards, API keys and passwords are masked
@@ -253,8 +308,9 @@ public sealed class PrivacyPanel(IPrivacyGateway gateway)
         CustomPatterns = [.. _patterns],
         ExcludedProcesses = [.. _processes],
 
-        // No field for it on the screen, so a save carries it as it was.
-        SendHoldSeconds = _loaded.SendHoldSeconds,
+        // Shown raised to the company's shortest and not touched since: the technician's own shorter
+        // choice is kept, for when the company's lets go of it.
+        SendHoldSeconds = SendHoldSeconds == Math.Max(_loaded.SendHoldSeconds, SendHoldMinimumSeconds) ? _loaded.SendHoldSeconds : SendHoldSeconds,
     };
 
     public async Task LoadAsync(CancellationToken ct = default)
@@ -293,6 +349,8 @@ public sealed class PrivacyPanel(IPrivacyGateway gateway)
         _localOnly = LocalOnlyLocked ? snapshot.EffectiveLocalOnly : _loaded.LocalOnly;
         RetentionLocked = snapshot.RetentionLocked;
         _retentionDays = RetentionLocked ? snapshot.EffectiveRetentionDays : _loaded.RetentionDays;
+        SendHoldMinimumSeconds = snapshot.SendHoldMinimumSeconds;
+        SendHoldSeconds = _loaded.SendHoldSeconds;
         BuiltInRulesLocked = snapshot.BuiltInRulesLocked;
         PolicyVersion = snapshot.PolicyVersion;
         Telemetry = _loaded.Telemetry;

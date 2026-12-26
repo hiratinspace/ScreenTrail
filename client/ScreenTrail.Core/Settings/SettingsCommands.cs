@@ -94,6 +94,7 @@ public sealed class SettingsCommands(
                         EffectiveLocalOnly = applied.LocalOnly,
                         EffectiveRetentionDays = applied.Retention.Days,
                         BuiltInRulesLocked = builtInRulesLocked,
+                        SendHoldMinimumSeconds = PolicyApplication.SendHoldMinimumSeconds(tenant),
                     };
                 }
 

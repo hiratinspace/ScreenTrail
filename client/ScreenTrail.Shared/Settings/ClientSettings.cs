@@ -27,7 +27,7 @@ public sealed record ClientSettings
     [JsonPropertyName("retention_days")]
     public int RetentionDays { get; init; } = 7;
 
-    /// <summary>How long a finished session waits before its draft request is sent (ST-173). 0 sends it at once.</summary>
+    /// <summary>How long a finished session waits before its draft request is sent (ST-173). 0 sends it at once. The technician's own choice; the company's shortest wait applies when it is longer (ST-190).</summary>
     [JsonPropertyName("send_hold_seconds")]
     public int SendHoldSeconds { get; init; } = DefaultSendHoldSeconds;
 

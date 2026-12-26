@@ -44,6 +44,7 @@ public sealed class PipeSettingsGatewaysTests : IAsyncDisposable
                 PolicyVersion = "p-42",
                 EffectiveLocalOnly = true,
                 EffectiveRetentionDays = 30,
+                SendHoldMinimumSeconds = 45,
             }
             : null;
         var privacy = new PipePrivacy(await ConnectAsync());
@@ -56,6 +57,7 @@ public sealed class PipeSettingsGatewaysTests : IAsyncDisposable
         Assert.Equal("p-42", snapshot.PolicyVersion);
         Assert.True(snapshot.EffectiveLocalOnly);
         Assert.Equal(30, snapshot.EffectiveRetentionDays);
+        Assert.Equal(45, snapshot.SendHoldMinimumSeconds);
         Assert.True(snapshot.Settings.Emails);
         Assert.False(snapshot.Settings.LocalOnly);
         Assert.Equal(7, snapshot.Settings.RetentionDays);
