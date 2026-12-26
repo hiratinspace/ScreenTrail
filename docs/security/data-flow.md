@@ -453,7 +453,9 @@ For drafting, the note can be produced two ways:
   Review may already have gone to the drafting model in its redacted form; Review governs what is published to the ticket, not what the model saw. Holding the
   draft until Review is not built yet (below). **The backend never writes frames to
   storage** (INV-7): they are held in memory for the duration of the request and are not persisted, and
-  the backend's tests assert that its storage does not grow. The model is the one the deployment's
+  the backend's tests assert that its storage does not grow. What it writes about a draft is one row for the
+  daily spending limit: the time, the company, the PC (by id, ST-189), the session's id, the model's name
+  and what the draft cost. The model is the one the deployment's
   `Summarization:Provider` names, and no other: Anthropic's Claude (`api.anthropic.com`, under the
   operator's Anthropic account) when it is `claude`, Google's Gemini Flash when it is `gemini-flash`, the
   default. What either receives is the screenshots after redaction, the masked text read from them and the
