@@ -133,7 +133,11 @@ public sealed class Device
     [MaxLength(200)]
     public required string Name { get; set; }
 
-    /// <summary>SHA-256 of the refresh token, hex. Comparing hashes means a database leak is not a key ring.</summary>
+    /// <summary>
+    /// SHA-256 of a refresh token, hex. Comparing hashes means a database leak is not a key ring. Since
+    /// ST-181 the device's tokens are rows of <see cref="DeviceToken"/> and this holds the hash of the
+    /// newest one issued, for a build from before that table.
+    /// </summary>
     [MaxLength(64)]
     public required string TokenHash { get; set; }
 
@@ -144,7 +148,7 @@ public sealed class Device
     /// <summary>Set when a technician leaves or a machine is lost. Checked on every request.</summary>
     public DateTimeOffset? RevokedAt { get; set; }
 
-    /// <summary>Why the device was revoked, as a short code. Null for one revoked before ST-180.</summary>
+    /// <summary>Why the device was revoked, as a short code (<c>DeviceRevocation</c>). Null for one revoked before ST-181.</summary>
     [MaxLength(32)]
     public string? RevokedReason { get; set; }
 
@@ -161,8 +165,9 @@ public sealed class Device
 /// set, <see cref="RetiredAt"/> null; a unique index allows no second), may have tokens issued and not yet
 /// presented, and keeps the ones it has replaced for a while. The token itself is never here, only its hash.
 ///
-/// Nothing reads this table yet: sign-in still goes by <see cref="Device.TokenHash"/>. A device activated
-/// since the migration has no row here, which says that its <see cref="Device.TokenHash"/> is its one token.
+/// The exchange reads and writes these rows (ST-181, <c>DeviceTokenExchange</c>). A device with no row here
+/// was activated by a build that wrote only <see cref="Device.TokenHash"/>, which is then its one token;
+/// its first exchange gives it a row.
 /// </summary>
 public sealed class DeviceToken
 {

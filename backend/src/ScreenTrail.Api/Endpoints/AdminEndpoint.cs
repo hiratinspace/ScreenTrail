@@ -165,7 +165,7 @@ public static class AdminEndpoint
                 .ConfigureAwait(false);
             _ = await db.Devices
                 .Where(d => d.UserId == id && d.TenantId == owner.TenantId && d.RevokedAt == null)
-                .ExecuteUpdateAsync(set => set.SetProperty(d => d.RevokedAt, now), ct)
+                .ExecuteUpdateAsync(set => set.SetProperty(d => d.RevokedAt, now).SetProperty(d => d.RevokedReason, DeviceRevocation.TechnicianOff), ct)
                 .ConfigureAwait(false);
             _ = await db.Invites
                 .Where(i => i.TenantId == owner.TenantId && i.Email == user.Email && i.AcceptedAt == null)
@@ -197,7 +197,7 @@ public static class AdminEndpoint
             var now = time.GetUtcNow();
             var revoked = await db.Devices
                 .Where(d => d.Id == id && d.TenantId == owner.TenantId && d.RevokedAt == null)
-                .ExecuteUpdateAsync(set => set.SetProperty(d => d.RevokedAt, now), ct)
+                .ExecuteUpdateAsync(set => set.SetProperty(d => d.RevokedAt, now).SetProperty(d => d.RevokedReason, DeviceRevocation.Owner), ct)
                 .ConfigureAwait(false);
             if (revoked > 0)
             {
