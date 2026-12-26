@@ -2867,6 +2867,22 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** Nothing.
 - **Status:** Built (2026-12-25), draft pull request #495, not merged. Has not run on a deployed server.
 
+### **ST-181 · A PC gets a new sign-in token each time it signs in, and is signed out after long silence**
+- **Why:** Each sign-in hands a PC its next sign-in token, so the token a PC holds is always a recent one, and a PC nobody uses any more is signed out. The rule that shapes it: the token a PC presented stays good until it has presented the next, so a lost answer, a week offline or a ScreenTrail version that does not store the new token never signs an honest PC out.
+- **Acceptance criteria:**
+  - AC1 WHEN a PC signs in with its current token, THEN the answer carries its next token (`refreshToken`) and the one it presented still works. WHEN it presents the next token, THEN that one is its current token and the earlier ones are replaced. There is no time limit on the token it holds.
+  - AC2 `Devices:TokenRotation` is `off`, `report` (the default) or `revoke`. A token the PC had already replaced: under `revoke` the device is revoked with the reason `token_reused`; under `report` it signs in and the device's row records when; under `off` it signs in, nothing is recorded and no new token is issued. A token replaced less than two minutes ago is answered 409 `token_replaced` and changes nothing.
+  - AC3 `Devices:IdleSignOutDays` (0, or 7 to 365; 60 by default): a device that has not signed in for that long is revoked at its next sign-in with the reason `idle`. 0 never does. A PC in local-only mode that is in use is not idle. A PC of a suspended tenant is told of the suspension, gets no new token and counts as seen.
+  - AC4 Both settings are checked when the API starts; a value it cannot read stops the start. The mode can be changed in any direction at any time, and a PC that only ever presents the token it has stored is never signed out and never marked by the change.
+  - AC5 Two sign-ins of one PC at the same moment take turns (the device's row is locked first in one transaction). A sign-in against a revocation, against an offboarding and at the idle limit is decided on what was committed before it; offboarding leaves no row.
+  - AC6 Activation writes the device's first token row. Every revocation records its reason (`owner`, `technician_off`, `token_reused`, `idle`). One device may sign in 12 times in ten minutes; then 429 with `Retry-After`.
+  - AC7 The device's row still names its newest token, so the release before this one signs PCs in on the same database, and a device that release activates gets its first token row at its first sign-in here.
+  - AC8 The device's row records the ScreenTrail version the PC stated at sign-in and at activation, as three parsed numbers; anything else is recorded as nothing, never as text (INV-10). No token and no hash is logged.
+  - AC9 `docs/dev/deploy.md` says what the two settings do, when to move from `report` to `revoke`, and how to go back a release. `docs/security/data-flow.md` says what the backend keeps about a PC, the version included.
+- **Blocked By:** ST-180.
+- **Laptop:** Nothing. No client change: the Windows client already stores the token an answer carries (ST-179).
+- **Status:** Building.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
