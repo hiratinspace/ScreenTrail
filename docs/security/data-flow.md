@@ -16,7 +16,8 @@ ScreenTrail watches a remote-support session on the **technician's** machine and
 note. To write the draft, the redacted screenshots, the masked text read from them and the masked transcript
 are sent to the drafting model when the session ends, about 30 seconds after it and before the technician
 opens Review (in local-only mode none of it is sent and the draft is written on the device). In those 30
-seconds the technician can discard the session with one press, and then nothing of it is sent. The technician then
+seconds the technician can discard the session with one press, and then nothing of it is sent. A company can
+have each session wait instead until its technician has reviewed it and sent it (ST-193). The technician then
 reviews the note and the screenshots, and nothing reaches the ticket until they press Publish: it never
 publishes on its own. Review governs what is published, not what the drafting model saw.
 
@@ -453,9 +454,21 @@ For drafting, the note can be produced two ways:
   the PC, 0 to 120; the company's policy can set the shortest, and the longer of the two applies, ST-190).
   Discard, on the recording pill and in the tray, takes the request out of the queue during that time and
   deletes the session, so no request is made; Send now ends the wait. It
-  carries up to 25 of the session's screenshots. So a screenshot the technician excludes or blurs in
-  Review may already have gone to the drafting model in its redacted form; Review governs what is published to the ticket, not what the model saw. Holding the
-  draft until Review is not built yet (below). **The backend never writes frames to
+  carries up to 25 of the session's screenshots. So unless the company asks for a review first, a screenshot
+  the technician excludes or blurs in Review may already have gone to the drafting model in its redacted form.
+  Review then says so: once a session was sent for drafting, every screenshot in it counts as sent, except
+  those ScreenTrail withheld and those left out before, and leaving one out, deleting it or blurring it later
+  changes the ticket and not what was sent.
+
+  **After a review, when the company asks for one** (ST-193). With "Review before drafting" on in the policy,
+  a finished session stays on the PC until its technician has opened it in Review and pressed Send for
+  drafting. The service holds it, not the window: the queue passes it over at every turn, and the sender asks
+  the policy again before it reads the session and as the last thing before the request. No timer, restart,
+  reconnect or retry sends it. It covers sessions already waiting when the policy arrives, and turned off, those
+  that wait go after the usual wait. A stored policy that cannot be read, or a PC activated again whose company
+  has not answered yet, holds sessions until it does. A PC follows it from the version it came with on.
+
+  **The backend never writes frames to
   storage** (INV-7): they are held in memory for the duration of the request and are not persisted, and
   the backend's tests assert that its storage does not grow. What it writes about a draft is one row for the
   daily spending limit: the time, the company, the PC (by id, ST-189), the session's id, the model's name
@@ -598,7 +611,8 @@ where a publish landed, and every deletion,
 including a screenshot blurred in Review. A change to a privacy or capture-scope setting saved in
 Settings, and each tenant policy that takes effect, is recorded too, by the setting's name and never its
 value. A frame turned away before it was captured, because redaction had fallen behind, is counted as
-lost and not as captured, so the lost count can be larger than the captured one. "Delete everything"
+lost and not as captured, so the lost count can be larger than the captured one. A session sent for drafting
+has a row of its own, with the number of screenshots and whether the backend answered (ST-193). "Delete everything"
 removes the log along with the rest of the store. Review and the receipt show each session's share of it
 in one line, "Sent from this PC", which opens to the hosts, the bytes and the counts.
 
@@ -697,11 +711,10 @@ This document describes what is enforced today. These are named here rather than
 - **The on-device model is not built** (ST-065). A local-only session is drafted on the device from
   its transcript and screenshots instead (a plainer note, marked local), so nothing leaves and
   nothing is lost.
-- **Drafting does not wait for Review.** A session's redacted screenshots, text and transcript go to the
-  drafting model when it ends, before the technician opens Review. A tenant setting to hold the draft
-  until the technician has reviewed the screenshots, and a note in Review on a screenshot excluded or
-  blurred after it was sent for drafting, are planned and not built. Local-only mode is the way to keep
-  a session's screenshots on the device today.
+- **Drafting does not wait for Review unless the company says so.** Without "Review before drafting" (ST-193)
+  a session's redacted screenshots, text and transcript go to the drafting model shortly after it ends, before
+  the technician opens Review. The setting is off to begin with. Local-only mode keeps a session's screenshots
+  on the device altogether.
 - **Binaries are not signed** (ST-112). The peer check falls back to the same-directory rule on
   development builds, and the spare laptop's Application Control policy has blocked fresh service
   builds more than once.

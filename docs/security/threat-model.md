@@ -93,6 +93,15 @@ An answer that leaves a rule out keeps what was last said, one of the wrong type
 kept policy that is lost or damaged requires every rule until the next answer. During a session a
 requirement is only ever added; one that was lifted is let go of when the session has ended.
 
+**The policy's review before drafting is held where the request is made** (ST-193). The queue passes a waiting
+session over, and `DraftSender` asks the policy in force again before it reads anything and as the last thing
+before the request, so neither a retry nor the UI's "send now" gets round it. Only `send_for_drafting` from the
+authenticated UI ends the wait, and it is refused when the store includes a screenshot the technician was not
+shown. An answer that leaves the setting out keeps what was last said; a kept policy that is lost or damaged,
+and one from another activation, hold sessions until the next answer, which then settles it: left out of that
+one, the setting is off. It is a rule for the technician's own
+workflow: like the rest of the client it does not hold against that Windows account.
+
 **The `netstat` evidence in ST-012's acceptance criteria** is a source-level guard here (T13, T14). A run
 of the service with no listening ports is worth adding to the laptop's hardware checks once the service
 runs there unattended.
