@@ -2867,6 +2867,20 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** Nothing.
 - **Status:** Built (2026-12-25), draft pull request #495, not merged. Has not run on a deployed server.
 
+### **ST-184 · The capture service starts clean when a runtime setting is in the way**
+- **Why:** The installed service does not run with an environment setting that makes .NET load another program's code. A setting left on a PC by a developer's tool would keep capture from ever starting, with nothing said.
+- **Acceptance criteria:**
+  - AC1 GIVEN the installer's build and one of the settings it refuses, WHEN the service starts, THEN it starts one copy of itself without them and with the runtime's diagnostics off, and ends with exit code 0.
+  - AC2 An ordinary start is one process, as before.
+  - AC3 The copy never starts another. One that still finds such a setting refuses with exit code 4, and the mark it carries lifts no refusal.
+  - AC4 The copy gets the same arguments, runs from the program's own folder, and is the one that takes the single-instance name and registers for restart.
+  - AC5 `--capabilities`, `--transcribe`, the installer's two steps and a development build behave as before, exit codes included.
+  - AC6 When no copy can be started, the service refuses as before.
+  - AC7 (Windows) The installer's smoke test starts the installed service with such a setting and finds one running copy.
+- **Blocked By:** Nothing.
+- **Laptop:** Nothing. AC7 runs on hosted Windows CI.
+- **Status:** Building.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
