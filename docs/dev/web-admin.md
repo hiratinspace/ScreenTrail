@@ -99,6 +99,9 @@ Open `http://localhost:5173`, sign in with an address on the allowlist, name the
    the technician has opened it in Review and pressed **Send for drafting**; no timer, restart or reconnect
    sends it. Sessions already waiting on a PC when the setting reaches it are held too, and unticked, the ones
    that wait go after the usual wait. A session in local-only mode is drafted on the PC and is not affected.
+   One already waiting when local-only is switched on has its draft fail with that reason; the technician can
+   have the note written on the PC, or try again later, and it then waits for a review as before. A very long
+   session can be too large to open in Review. It cannot be sent then, and the technician can discard it.
    A PC needs the version of ScreenTrail that came with this setting to follow it, and one with an earlier
    version sends as before. **Technicians and devices** shows each PC's version; update the ones that are
    behind, or set `Clients__MinimumVersion` on the deployment, and a PC below it sends nothing until it is

@@ -458,7 +458,8 @@ For drafting, the note can be produced two ways:
   the technician excludes or blurs in Review may already have gone to the drafting model in its redacted form.
   Review then says so: once a session was sent for drafting, every screenshot in it counts as sent, except
   those ScreenTrail withheld and those left out before, and leaving one out, deleting it or blurring it later
-  changes the ticket and not what was sent.
+  changes the ticket and not what was sent. Where the record does not say which request was for
+  drafting, Review says that it may have been sent.
 
   **After a review, when the company asks for one** (ST-193). With "Review before drafting" on in the policy,
   a finished session stays on the PC until its technician has opened it in Review and pressed Send for
@@ -467,6 +468,11 @@ For drafting, the note can be produced two ways:
   reconnect or retry sends it. It covers sessions already waiting when the policy arrives, and turned off, those
   that wait go after the usual wait. A stored policy that cannot be read, or a PC activated again whose company
   has not answered yet, holds sessions until it does. A PC follows it from the version it came with on.
+  While nothing can be sent for drafting (local-only mode, or no backend) nothing waits: a waiting session's
+  draft fails with that reason. Its technician can have the note written on the PC or try again, and trying
+  again once sending is possible waits for the review as before.
+  A session too large to open in Review cannot be sent while the setting is on. It can be discarded in All
+  sessions, and retention removes it as it removes any other.
 
   **The backend never writes frames to
   storage** (INV-7): they are held in memory for the duration of the request and are not persisted, and
