@@ -67,6 +67,104 @@ internal static partial class PatternLibrary
         {
             yield return new PatternMatch(MaskKind.Password, index, length, "[REDACTED]");
         }
+
+        // curl, sqlcmd and schtasks (ST-185).
+        foreach (var (name, command, option) in new[] { ("cur", CurlCommand(), CurlUser()), ("sqlcmd", SqlcmdCommand(), SqlcmdPassword()), ("schtasks", SchtasksCommand(), SchtasksPassword()) })
+        {
+            // Most pages name none of them, and this costs those a fraction of what the pattern does.
+            if (!text.Contains(name, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            foreach (var (index, length) in OptionValues(text, command, option, onIncomplete))
+            {
+                yield return new PatternMatch(MaskKind.Password, index, length, "[REDACTED]");
+            }
+        }
+    }
+
+    /// <summary>
+    /// How many characters after a command's name its option is looked for. A curl call with its headers
+    /// and its data, or a scheduled task with the program it runs, is a few lines long.
+    /// </summary>
+    internal const int CommandReach = 600;
+
+    /// <summary>
+    /// The values of an option that means a password after one command and something else after another:
+    /// -P is a port to scp. Each option goes with the last command named before it, within
+    /// <see cref="CommandReach"/>; a command pattern's <c>other</c> group names the commands that have the
+    /// same option for something else. The names are found first, then the options in one walk beside them,
+    /// so the time is linear in the text.
+    /// </summary>
+    private static IEnumerable<(int Index, int Length)> OptionValues(string text, Regex command, Regex option, Action onIncomplete)
+    {
+        List<(int End, bool Other)> commands = [.. Safely(command.Matches(text), onIncomplete).Select(m => (m.Index + m.Length, m.Groups["other"].Success))];
+        if (commands.TrueForAll(c => c.Other))
+        {
+            yield break;
+        }
+
+        var nearest = 0;
+        foreach (Match m in Safely(option.Matches(text, commands[0].End), onIncomplete))
+        {
+            while (nearest + 1 < commands.Count && commands[nearest + 1].End <= m.Index)
+            {
+                nearest++;
+            }
+
+            var (end, other) = commands[nearest];
+            if (!other && m.Index - end <= CommandReach && IsOptionValue(m, text.AsSpan(end, m.Index - end)))
+            {
+                yield return (m.Groups["v"].Index, m.Groups["v"].Length);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Whether what stands after a password option is a password. In quotes, or run together with the
+    /// option, it is whatever it looks like (group <c>loose</c> marks the other form): after a space it must
+    /// look like a secret, as for the commands above, because the next word may be the next line's, or a
+    /// sentence's about the option. A mark alone is not one ("/rp *" asks for it), nor is a documentation
+    /// page's placeholder in angle brackets.
+    /// </summary>
+    /// <param name="before">The text between the command's name and the option.</param>
+    private static bool IsOptionValue(Match option, ReadOnlySpan<char> before)
+    {
+        var value = option.Groups["v"].ValueSpan;
+        if (value.Length < 4 && IsPunctuation(value.ToString()))
+        {
+            return false;
+        }
+
+        if (value[^1] == '>' && (value[0] == '<' || option.Groups["user"].ValueSpan.StartsWith('<')))
+        {
+            return false;
+        }
+
+        // sqlcmd's own -p prints statistics and takes at most a 1. It is read as -P only on a command that
+        // names a login, which is what a password goes with.
+        var small = option.Groups["small"].Success;
+        if (small && (value is "1" || !NamesALogin(before)))
+        {
+            return false;
+        }
+
+        return !(small || option.Groups["loose"].Success) || LooksLikeSecret(value.Trim(",.;:()").ToString());
+    }
+
+    /// <summary>Whether a sqlcmd command's options so far have -U among them, its hyphen read as any dash.</summary>
+    private static bool NamesALogin(ReadOnlySpan<char> options)
+    {
+        for (var i = 2; i < options.Length; i++)
+        {
+            if (options[i] is 'U' or 'u' && options[i - 1] is '-' or (>= '‐' and <= '―') or '−' && char.IsWhiteSpace(options[i - 2]))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>BitLocker recovery keys, MFA setup keys and the secret of an otpauth address.</summary>
@@ -75,6 +173,14 @@ internal static partial class PatternLibrary
         foreach (var (index, length) in Values(RecoveryKey().Matches(text), onIncomplete))
         {
             yield return new PatternMatch(MaskKind.ApiKey, index, length, "[SECRET]");
+        }
+
+        foreach (Match m in Safely(SixCharacterGroups().Matches(text), onIncomplete))
+        {
+            foreach (var (index, length) in RecoveryKeysIn(m))
+            {
+                yield return new PatternMatch(MaskKind.ApiKey, index, length, "[SECRET]");
+            }
         }
 
         foreach (var (index, length) in Values(MfaSetupKey().Matches(text), onIncomplete))
@@ -90,6 +196,54 @@ internal static partial class PatternLibrary
             yield return new PatternMatch(MaskKind.ApiKey, index, length, "[SECRET]");
         }
     }
+
+    /// <summary>The groups in a BitLocker recovery key.</summary>
+    private const int RecoveryKeyGroups = 8;
+
+    /// <summary>
+    /// How many different groups of eight must be ones BitLocker writes (<see cref="IsRecoveryGroup"/>)
+    /// for the eight to be a key where no dash or label says so (ST-185). Not all eight, because the OCR
+    /// engine misreads digits, and one misread digit always fails its group. Simulated: with one digit in
+    /// fifty misread, five keeps 99.2% of keys, six 94.7% and all eight 38.1%. A run of consecutive
+    /// numbers never has five, and of tables of 100 six-digit numbers rising by random steps, 0.9% have eight
+    /// in a row that do; those eight are masked and the rest of the table stays. Different ones, so a number
+    /// repeated down a column does not count eight times.
+    /// </summary>
+    internal const int RecoveryKeyGroupsNeeded = 5;
+
+    /// <summary>
+    /// Every eight neighbouring groups of a run that are a recovery key. All of them, merged where they
+    /// overlap, as for cards (<see cref="CardsIn"/>): a six-digit number beside the key may be taken with it,
+    /// and no part of the key is left.
+    /// </summary>
+    private static IEnumerable<(int Index, int Length)> RecoveryKeysIn(Match run)
+    {
+        var groups = run.Groups["g"].Captures;
+        var genuine = new int[groups.Count];
+        for (var i = 0; i < genuine.Length; i++)
+        {
+            genuine[i] = IsRecoveryGroup(groups[i].ValueSpan, out var value) ? value : -1;
+        }
+
+        for (var first = 0; first + RecoveryKeyGroups <= genuine.Length; first++)
+        {
+            var different = 0;
+            for (var i = first; i < first + RecoveryKeyGroups; i++)
+            {
+                different += genuine[i] >= 0 && !genuine.AsSpan(first, i - first).Contains(genuine[i]) ? 1 : 0;
+            }
+
+            if (different >= RecoveryKeyGroupsNeeded)
+            {
+                var last = groups[first + RecoveryKeyGroups - 1];
+                yield return (groups[first].Index, last.Index + last.Length - groups[first].Index);
+            }
+        }
+    }
+
+    /// <summary>Whether a group is one BitLocker writes: 16 bits of the key times 11, so a multiple of 11 below 720,896.</summary>
+    internal static bool IsRecoveryGroup(ReadOnlySpan<char> group, out int value) =>
+        int.TryParse(group, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out value) && value % 11 == 0 && value < 65_536 * 11;
 
     /// <summary>The ITIN: a social security number's shape in the range that rule leaves out on purpose.</summary>
     private static IEnumerable<PatternMatch> Itins(string text, Action onIncomplete)
@@ -206,6 +360,80 @@ internal static partial class PatternLibrary
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase,
         BuiltInTimeoutMs)]
     private static partial Regex SecureStringValue();
+
+    // The three commands of ST-185, and the commands that have the same option for something else. Those
+    // are taken only as a command is typed, in small letters with a space either side and not as another
+    // option's value ("-S docker"), so an argument that is a command's name does not hide a password.
+    // The l of curl is read as 1, I or |.
+    [GeneratedRegex(
+        @"(?<![\w-])(?i:cur[l1|i](?:\.exe)?)(?!\w)|(?<!\S)(?<!-\w\s)(?<other>docker|podman)(?=\s)",
+        RegexOptions.CultureInvariant,
+        BuiltInTimeoutMs)]
+    private static partial Regex CurlCommand();
+
+    [GeneratedRegex(
+        @"(?<![\w-])(?i:sqlcmd(?:\.exe)?)(?!\w)|(?<!\S)(?<!-\w\s)(?<other>ssh|scp|sftp|pscp|psftp|plink|docker|podman|rsync|grep|nmap|mkdir|(?:Get|Set|New|Remove|Import|Export|Copy|Move|Test|Start|Stop|Invoke|Select|Where|Out|Write|Install|ConvertTo|ConvertFrom)-[A-Z][A-Za-z]{1,40})(?=\s)",
+        RegexOptions.CultureInvariant,
+        BuiltInTimeoutMs)]
+    private static partial Regex SqlcmdCommand();
+
+    [GeneratedRegex(@"(?<![\w-])schtasks(?:\.exe)?(?!\w)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, BuiltInTimeoutMs)]
+    private static partial Regex SchtasksCommand();
+
+    // "-u name:value", "-uname:value", "-sku name:value", "--user name:value", with quotes round both or
+    // round the value: the part after the first colon. A hyphen may be read as any dash and the u as a
+    // capital. After a space at the colon ("admin: value") the value must look like a secret and be no
+    // address, since "-u admin:" is written for an empty password. "+%H:%M" is what date takes after -u.
+    [GeneratedRegex(
+        """
+        (?<!\S)(?:[-‐-―−][aBfgGiIjkLlnNOpqRsSvZ\#0-6]{0,8}[uU]\s{0,4}|[-‐-―−]{1,2}(?i:user)(?:\s{1,4}|=))(?!\+%|https?://)
+        (?:
+            ["“”](?<user>[^"“”:\r\n]{0,128}):(?<v>[^"“”\r\n]{1,256})["“”]
+          | ['‘’](?<user>[^'‘’:\r\n]{0,128}):(?<v>[^'‘’\r\n]{1,256})['‘’]
+          | (?<user>[^\s:]{0,128}):(?:["“”](?<v>[^"“”\r\n]{1,256})["“”]|['‘’](?<v>[^'‘’\r\n]{1,256})['‘’])
+          | (?<user>[^\s:]{0,128})\s?:(?!https?://)(?<v>\S{1,256})
+          | (?<user>[^\s:]{1,128})(?<loose>:\s{1,2})(?!\S{0,16}://)(?<v>[\p{L}\p{N}]\S{5,127})
+        )
+        """,
+        RegexOptions.CultureInvariant | RegexOptions.IgnorePatternWhitespace,
+        BuiltInTimeoutMs)]
+    private static partial Regex CurlUser();
+
+    // "-P value", "-Pvalue", with or without quotes. A P read as a small one is group "small".
+    [GeneratedRegex(
+        """
+        (?<!\S)[-‐-―−](?:P|(?<small>p))
+        (?:
+            \s{0,4}(?:["“”](?<v>[^"“”\r\n]{1,128})["“”]|['‘’](?<v>[^'‘’\r\n]{1,128})['‘’])
+          | (?<v>\S{1,128})
+          | (?<loose>\s{1,4})(?![-‐-―−])(?<v>\S{1,128})
+        )
+        """,
+        RegexOptions.CultureInvariant | RegexOptions.IgnorePatternWhitespace,
+        BuiltInTimeoutMs)]
+    private static partial Regex SqlcmdPassword();
+
+    // "/rp value", with or without quotes; "/rp *" asks for it.
+    [GeneratedRegex(
+        """
+        (?<!\S)/\s?rp
+        (?:
+            \s{1,4}(?:["“”](?<v>[^"“”\r\n]{1,128})["“”]|['‘’](?<v>[^'‘’\r\n]{1,128})['‘’])
+          | (?<loose>\s{1,4})(?!/)(?<v>\S{1,128})
+        )
+        """,
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.IgnorePatternWhitespace,
+        BuiltInTimeoutMs)]
+    private static partial Regex SchtasksPassword();
+
+    // Eight or more groups of six digits with spaces, dashes or both between them (ST-185), which
+    // RecoveryKeysIn looks for a recovery key in. A few letters are taken for the digits the engine reads
+    // them for; such a group counts as misread.
+    [GeneratedRegex(
+        @"(?<!\w)(?<g>[0-9OIlSB]{6})(?:(?:\s{0,2}[-‐-―−]\s{0,2}|\s{1,3})(?<g>[0-9OIlSB]{6})){7,}(?!\w)",
+        RegexOptions.CultureInvariant,
+        BuiltInTimeoutMs)]
+    private static partial Regex SixCharacterGroups();
 
     // A BitLocker recovery key: eight groups of six digits, or after "recovery key" two or more of them
     // however they are separated, as one is read out.
