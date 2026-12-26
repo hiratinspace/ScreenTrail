@@ -2916,7 +2916,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC10 (Windows) With email addresses required in the web admin, an installed copy shows the switch on and read-only after the next sync, and an address on screen and one said aloud are masked in Review. The five switches by keyboard and with Narrator, in both themes.
 - **Blocked By:** ST-187 and ST-190 (all three change the policy and the pipe contract).
 - **Laptop:** AC10
-- **Status:** Building.
+- **Status:** Built (2026-12-25), draft pull request #507, not merged. Merge after ST-190. AC10 needs Windows.
 
 ---
 
