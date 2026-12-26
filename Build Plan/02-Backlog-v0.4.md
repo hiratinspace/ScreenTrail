@@ -2852,6 +2852,21 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** Yes (the virtual test machine)
 - **Status:** Built (2026-12-24), draft pull request #489, not merged. No product fault was found. Idle wake-ups: on the virtual machine one piece of thread pool work that does nothing costs the pool's workers 30 to 57 counted switches, so there the pool is held by the work it finished (ceiling 12 pieces a second, measured 3.4 to 4.0) and every other thread by the same ceiling of 40; any machine that is not virtual keeps the whole-process ceiling. Console: Windows named the console as the window in front without raising a foreground event when the test brought it forward with its input attached, so the test now makes sure the event was raised and fails by name when it was not. Accessibility: the scanner read a scrolled-away row's missing clickable point as the desktop's corner; exactly that reading is passed over and counted. Microphone: the sign-out case holds everything else and is reported as skipped by name, listed by the skip gate outside the budget, whose numbers are unchanged. A test holds that list to this one entry. The processor budgets on the virtual machine move with how busy the Mac under it is.
 
+### **ST-180 · Every row in the database belongs to a company that exists, and room for the next company settings**
+- **Why:** Which company a row belongs to was the program's to get right. The database now holds the same line. The tables and columns that the next tickets need come in the same change, so that stored data is migrated once.
+- **Acceptance criteria:**
+  - AC1 GIVEN a row that names a company that is not there, or a device with a technician of another company, WHEN it is written, THEN the database refuses it. Deleting a company's row removes everything of the company.
+  - AC2 GIVEN a database with rows in it, WHEN the migration runs, THEN every stored value is as it was, except one unused column that is emptied. Rows that would be refused today are kept and do not stop it.
+  - AC3 Each active device has its token in `device_tokens` as its current one, and the database allows one current token per device.
+  - AC4 WHEN the migration fails or waits 5 seconds for a lock, THEN the database is as it was before that migration. An activation under way finishes first. A second run changes nothing.
+  - AC5 The build before this one works on the new schema: its inserts, its device sign-in and its offboarding.
+  - AC6 Offboarding deletes and counts the new tables too.
+  - AC7 `deploy/checks/pre-migration.sql` says what a database holds before the migration, and only reads. `docs/dev/deploy.md` says how to run it and what to look for.
+  - AC8 No behaviour changes: the policy a PC is sent, the policy an owner saves and the web admin are the same, and the new columns hold their defaults (INV-11).
+- **Blocked By:** Nothing.
+- **Laptop:** Nothing.
+- **Status:** Building.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
