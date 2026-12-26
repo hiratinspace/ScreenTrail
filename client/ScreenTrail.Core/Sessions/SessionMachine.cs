@@ -84,6 +84,7 @@ public sealed class SessionMachine : IAsyncDisposable
     private int _pendingRedactions;
     private HeldDraft? _held;
     private IReadOnlyList<string> _waitingForReview = [];
+    private IReadOnlyList<string> _draftsOwed = [];
     private int _draftsReady;
 
     /// <summary>Sessions whose publish may have reached the ticket and was never confirmed (contract v10), for the tray.</summary>
@@ -183,6 +184,7 @@ public sealed class SessionMachine : IAsyncDisposable
                     HeldMs = held,
                     DraftsWait = _draftsWait,
                     WaitingForReview = _waitingForReview.Count > 0 ? _waitingForReview : null,
+                    DraftsOwed = _draftsOwed.Count > 0 ? _draftsOwed : null,
                 };
             }
         }
@@ -1112,7 +1114,8 @@ public sealed class SessionMachine : IAsyncDisposable
                 return null;
             }
 
-            if (State is not (SessionState.Idle or SessionState.DraftReady or SessionState.DraftFailed))
+            // One that waits for its review can wait for days, and is nothing under way (ST-193).
+            if (State is not (SessionState.Idle or SessionState.DraftReady or SessionState.DraftFailed) && !RestsOnAReview)
             {
                 return RetryAfterThisSession;
             }
@@ -1153,6 +1156,18 @@ public sealed class SessionMachine : IAsyncDisposable
         finally
         {
             _transitions.Release();
+        }
+    }
+
+    /// <summary>Whether the session the machine rests on only waits for its technician's review (ST-193).</summary>
+    private bool RestsOnAReview
+    {
+        get
+        {
+            lock (_stateLock)
+            {
+                return _state == SessionState.DraftPending && _session is { } session && _waitingForReview.Contains(session.Id, StringComparer.Ordinal);
+            }
         }
     }
 
@@ -1808,10 +1823,17 @@ public sealed class SessionMachine : IAsyncDisposable
 
             // And the sessions waiting for a review (ST-193). The list is kept when it did not move.
             IReadOnlyList<string> waiting = _store is IHeldDrafts queue ? await queue.ListWaitingForReviewAsync(ct).ConfigureAwait(false) : [];
+
+            // And those whose note is on its way, so a window open on one learns that it came, or failed,
+            // whatever the machine is doing meanwhile.
+            var pending = await _store.ListSessionsInStatesAsync([SessionStateNames.DraftPending], ct).ConfigureAwait(false);
+            IReadOnlyList<string> owed = [.. pending.Except(waiting, StringComparer.Ordinal).Order(StringComparer.Ordinal)];
             lock (_stateLock)
             {
                 var others = !waiting.SequenceEqual(_waitingForReview, StringComparer.Ordinal);
-                var moved = _draftsReady != ready.Count || _publishesUnconfirmed != unconfirmed || _held != held || others;
+                var notes = !owed.SequenceEqual(_draftsOwed, StringComparer.Ordinal);
+                var moved = _draftsReady != ready.Count || _publishesUnconfirmed != unconfirmed || _held != held || others || notes;
+                _draftsOwed = notes ? owed : _draftsOwed;
                 _held = held;
                 _waitingForReview = others ? waiting : _waitingForReview;
                 _draftsReady = ready.Count;

@@ -79,7 +79,8 @@ public static class DraftReview
 /// <param name="Required">Asked at every turn of the queue: whether a draft goes only once it was reviewed.</param>
 /// <param name="Wait">How long a draft waits before it is sent when no review is asked for any more.</param>
 /// <param name="Changed">Told when a draft began or stopped waiting for a review.</param>
-public sealed record ReviewRule(Func<bool> Required, Func<TimeSpan> Wait, Func<CancellationToken, Task>? Changed = null);
+/// <param name="Blocked">Why no draft can be sent from this PC at all (local-only, no backend), or null when one can. Asked at every turn.</param>
+public sealed record ReviewRule(Func<bool> Required, Func<TimeSpan> Wait, Func<CancellationToken, Task>? Changed = null, Func<string?>? Blocked = null);
 
 /// <param name="DueAt">When the hold ends and the draft may be sent.</param>
 public sealed record HeldDraft(string SessionId, DateTimeOffset DueAt);
@@ -212,6 +213,13 @@ public interface IOutboxStore
     /// </summary>
     /// <returns>How many drafts it changed.</returns>
     Task<int> ApplyReviewAsync(bool required, DateTimeOffset due, DateTimeOffset now, CancellationToken ct = default);
+
+    /// <summary>
+    /// Fails every draft that still waits for a review, with <paramref name="reason"/>, as one statement:
+    /// one the technician has just sent is not among them. It was never due, so no request was made (ST-193).
+    /// </summary>
+    /// <returns>The drafts it failed, as stored.</returns>
+    Task<IReadOnlyList<OutboxItem>> FailWaitingForReviewAsync(string reason, CancellationToken ct = default);
 
     /// <summary>Whether the technician ever reviewed this session and sent it (ST-193).</summary>
     Task<bool> WasReviewedAsync(string sessionId, CancellationToken ct = default);

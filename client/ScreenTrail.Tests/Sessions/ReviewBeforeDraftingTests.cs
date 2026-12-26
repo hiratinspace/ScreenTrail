@@ -6,6 +6,7 @@ using ScreenTrail.Core.Outbox;
 using ScreenTrail.Core.Privacy;
 using ScreenTrail.Core.Review;
 using ScreenTrail.Core.Sessions;
+using ScreenTrail.Core.Shell;
 using ScreenTrail.Core.Store;
 using ScreenTrail.Shared.Ipc;
 using ScreenTrail.Shared.Schema;
@@ -30,6 +31,7 @@ public sealed class ReviewBeforeDraftingTests : IAsyncDisposable
     private readonly List<DateTimeOffset> _wakes = [];
     private readonly HttpClient _http;
     private Func<bool> _required = () => true;
+    private Func<string?> _blocked = () => null;
     private readonly TimeSpan _wait = TimeSpan.FromSeconds(30);
     private string? _token = "token";
     private int _frames;
@@ -436,6 +438,211 @@ public sealed class ReviewBeforeDraftingTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task AnotherSessionsFailedDraftIsTriedAgainWhileOneWaits()
+    {
+        await StartAsync();
+        var failed = await FailedAsync();
+        var waiting = await FinishedAsync();
+        _time.Advance(TimeSpan.FromDays(2));
+        await DrainAsync();
+        Assert.Equal((CaptureStates.DraftPending, waiting), (_harness.Machine.Snapshot.State, _harness.Machine.Snapshot.SessionId));
+
+        var again = await _commands.HandleAsync(new RetryDraftCommand { RequestId = 1, SessionId = failed }, Ct);
+
+        // It never had a review, so it waits for one too, and the state rests on it.
+        Assert.Null(again!.Error);
+        Assert.Equal(failed, _harness.Machine.Snapshot.SessionId);
+        Assert.Equal([failed, waiting], _harness.Machine.Snapshot.WaitingForReview!);
+        await DrainAsync();
+        Assert.Equal(0, _backend.Requests);
+
+        // Sent, it is being drafted, and that is a reason to wait.
+        Assert.True((await SendAsync(failed)).Ok);
+        Assert.True(await SetFailedAsync(waiting));
+        Assert.Equal(SessionMachine.RetryAfterThisSession, await _harness.Machine.DraftFailedAgainAsync(waiting, here: false, Ct));
+    }
+
+    [Fact]
+    public async Task WhileOneWaitsEveryOtherWayOnIsOpen()
+    {
+        // It can wait for days, so nothing may take it for a session under way.
+        await StartAsync();
+        var waiting = await FinishedAsync();
+        var machine = _harness.Machine;
+
+        Assert.Null(HandStart.Before(held: false, machine.State));
+        Assert.True(Core.Update.UpdateService.SessionOver(machine.Snapshot.State));
+        Assert.False(Core.Speech.MicrophoneMeter.HeldBy(machine.State));
+        Assert.False(Core.Settings.PolicyApplier.SessionRunning(machine.State));
+        using (var install = await machine.HoldStartsAsync(Ct))
+        {
+            Assert.NotNull(install);
+        }
+
+        var next = await FinishedAsync();
+        Assert.Equal([next, waiting], machine.Snapshot.WaitingForReview!);
+        Assert.True(await machine.DiscardAsync(Ct));
+        Assert.Equal([waiting], machine.Snapshot.WaitingForReview!);
+        Assert.Equal(0, _backend.Requests);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK, false)]
+    [InlineData(HttpStatusCode.OK, true)]
+    [InlineData(HttpStatusCode.BadRequest, false)]
+    [InlineData(HttpStatusCode.BadRequest, true)]
+    public async Task TheOpenPaneIsReadAgainWhenItsNoteArrivesOrFailsWhileAnotherIsRecorded(HttpStatusCode answer, bool away)
+    {
+        await StartAsync();
+        var id = await FinishedAsync(frames: 1);
+        Assert.True(await _harness.Machine.StartAsync(Rdp, ct: Ct));
+        var (state, panes, steps) = (new ShellState(), new ShellPanes(), new List<PaneStep>());
+        state.Changed += snapshot => steps.Add(panes.Next(snapshot));
+        state.Connected(_harness.Machine.Snapshot);
+        state.OpenSession(id);
+        Assert.True((await SendAsync(id, "f1")).Ok);
+        state.Observe(_harness.Machine.Snapshot);
+        Assert.Equal(new PaneStep(PaneAction.LoadReview, id), steps[^1]);
+        if (away)
+        {
+            state.Navigate(ShellView.History);
+        }
+
+        steps.Clear();
+        _backend.Answers = answer;
+        await DrainAsync();
+        state.Observe(_harness.Machine.Snapshot);
+        if (away)
+        {
+            state.OpenSession(id);
+        }
+
+        Assert.Equal(1, _backend.Requests);
+        Assert.Equal(CaptureStates.Recording, _harness.Machine.Snapshot.State);
+        Assert.Equal(new PaneStep(PaneAction.LoadReview, id), steps[^1]);
+
+        // Once: what follows changes nothing about it.
+        state.Observe(_harness.Machine.Snapshot);
+        Assert.Equal(PaneAction.None, steps[^1].Action);
+    }
+
+    [Fact]
+    public async Task ARequestFromBeforeTheRowThatRecordsItIsNotSaidToBeUnsent()
+    {
+        await StartAsync();
+        var id = await FinishedAsync();
+        var session = (await _harness.Store.LoadSessionAsync(id, Ct))!;
+        Assert.Null(SentLine.WentForDrafting(await SentAsync(id), session, onItsWay: false));
+
+        // What an earlier version wrote for a draft request: the host and the bytes, nothing else.
+        await _harness.Store.RecordAsync(AuditTypes.SendUnanswered, id, 2048, "api.example", Ct);
+        Assert.Equal(DraftingSent.Unanswered, SentLine.WentForDrafting(await SentAsync(id), session, onItsWay: false));
+        await _harness.Store.RecordAsync(AuditTypes.BundleSent, id, 2048, "api.example", Ct);
+        Assert.Equal(DraftingSent.Sent, SentLine.WentForDrafting(await SentAsync(id), session, onItsWay: false));
+    }
+
+    [Fact]
+    public async Task UnderLocalOnlyNothingWaitsForASendThatCannotHappen()
+    {
+        await StartAsync();
+        var first = await FinishedAsync();
+        var second = await FinishedAsync();
+
+        _blocked = () => LocalOnly;
+        await DrainAsync();
+
+        Assert.Null(_harness.Machine.Snapshot.WaitingForReview);
+        Assert.Equal((CaptureStates.DraftFailed, LocalOnly), (_harness.Machine.Snapshot.State, _harness.Machine.Snapshot.DraftFailureReason));
+        foreach (var id in new[] { first, second })
+        {
+            Assert.Equal(CaptureStates.DraftFailed, (await _harness.Store.GetSessionSummaryAsync(id, Ct))!.State);
+            Assert.Equal(LocalOnly, await _harness.Store.DraftFailureReasonAsync(id, Ct));
+        }
+
+        // The two ways on of any failed draft: here, or once sending is possible again, after a review.
+        Assert.True((await _commands.HandleAsync(new DraftHereCommand { RequestId = 1, SessionId = first }, Ct))!.Ok);
+        _blocked = () => null;
+        await DrainAsync();
+        _time.Advance(TimeSpan.FromDays(2));
+        await DrainAsync();
+        Assert.Equal(0, _backend.Requests);
+        Assert.True((await _commands.HandleAsync(new RetryDraftCommand { RequestId = 2, SessionId = second }, Ct))!.Ok);
+        _time.Advance(TimeSpan.FromDays(2));
+        await DrainAsync();
+        Assert.True(_harness.Machine.Snapshot.WaitsForReview(second));
+        Assert.Equal(0, _backend.Requests);
+    }
+
+    [Fact]
+    public async Task LocalOnlyOffOnAndOffAgainWithinOneTurnSendsNothingUnreviewed()
+    {
+        await StartAsync();
+        var id = await FinishedAsync();
+
+        // Asked in the middle of each turn it answers differently, whichever way round.
+        foreach (var first in new[] { false, true })
+        {
+            var on = first;
+            _blocked = () => (on = !on) ? LocalOnly : null;
+            for (var turn = 0; turn < 6; turn++)
+            {
+                _time.Advance(TimeSpan.FromHours(1));
+                _ = await _outbox.DrainAsync(Ct);
+            }
+
+            Assert.Equal(0, _backend.Requests);
+        }
+
+        // On and off again between two turns: the queue never saw it, and the session still waits.
+        _blocked = () => null;
+        var other = await FinishedAsync();
+        _blocked = () => LocalOnly;
+        _blocked = () => null;
+        _time.Advance(TimeSpan.FromDays(1));
+        await DrainAsync();
+        Assert.True(_harness.Machine.Snapshot.WaitsForReview(other));
+        Assert.False(_harness.Machine.Snapshot.WaitsForReview(id));
+        Assert.Equal(0, _backend.Requests);
+    }
+
+    [Fact]
+    public async Task ASentSessionAndOneWithNoReviewAskedForAreLeftToTheSender()
+    {
+        await StartAsync();
+        var id = await FinishedAsync();
+        Assert.True((await SendAsync(id)).Ok);
+        _blocked = () => LocalOnly;
+
+        // The guard on the client refuses it in the service; here the request shows whose it was.
+        await DrainAsync();
+
+        Assert.Equal(1, _backend.Requests);
+    }
+
+    [Fact]
+    public async Task ASessionTooLargeToOpenSaysWhatCanBeDone()
+    {
+        await StartAsync();
+        var id = await FinishedAsync();
+        for (var i = 0; i < 40; i++)
+        {
+            await _harness.Store.AppendTranscriptAsync(id, new TranscriptSegment { Id = $"t{i}", TsMs = i * 1000, EndMs = (i * 1000) + 500, Speaker = Speaker.Tech, Text = new string('a', 30_000) }, Ct);
+        }
+
+        var review = new ReviewCommands(_harness.Store, new NoMasker());
+        var get = new GetSessionCommand { RequestId = 1, SessionId = id };
+        Assert.Null(await review.ReplyToAsync(get, Ct));
+        Assert.Equal(
+            "This session is too large to open here, so it cannot be reviewed and sent for drafting. You can discard it in All sessions. Until then it stays on this PC for as long as sessions are kept.",
+            (await review.HandleAsync(get, Ct))!.Error);
+
+        // What the words offer works, and what they do not offer is refused.
+        Assert.False((await _commands.HandleAsync(new DraftHereCommand { RequestId = 2, SessionId = id }, Ct))!.Ok);
+        Assert.True((await _harness.Machine.DiscardSessionsAsync([id], Ct)).Done);
+        Assert.Null(_harness.Machine.Snapshot.WaitingForReview);
+    }
+
+    [Fact]
     public void TheServiceAsksThePolicyWhereItQueuesWhereItSendsAndAtSendNow()
     {
         // INV-11. The service does not run on this machine, and with one of these gone the setting would be
@@ -443,11 +650,28 @@ public sealed class ReviewBeforeDraftingTests : IAsyncDisposable
         var host = File.ReadAllText(ClientSources.Of("ScreenTrail.Service").Single(f => Path.GetFileName(f) == "CaptureHost.cs"));
 
         Assert.Contains("outbox.Review = new Core.Outbox.ReviewRule(\n            () => policySync.ReviewRequired,", host.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+        Assert.Contains("() => backend is null ? BundlingDrafter.NoProviderReason\n                : egressPolicy.Decide(EgressPurpose.Summarisation, backend) is { Allowed: false } refused ? refused.Reason", host.ReplaceLineEndings("\n"), StringComparison.Ordinal);
         Assert.Equal(2, host.Split("reviewRequired: () => policySync.ReviewRequired)").Length - 1);
         Assert.Contains("policySync.Changed += _ => pulse.WakeNow();", host, StringComparison.Ordinal);
         Assert.Contains("device: () => device.DeviceId);", host, StringComparison.Ordinal);
         Assert.Contains("DrainOutboxAsync(outbox, pulse, backend is null ? Task.CompletedTask : policyFetched.Task,", host, StringComparison.Ordinal);
     }
+
+    private const string LocalOnly = "Local-only mode is on, so nothing is sent for drafting.";
+
+    private async Task<string> FailedAsync()
+    {
+        _drafter.Outcome = DraftOutcome.Failure("no");
+        var drafting = _drafter.Drafting;
+        _drafter.Drafting = null;
+        var id = await FinishedAsync();
+        Assert.Equal(CaptureStates.DraftFailed, _harness.Machine.Snapshot.State);
+        (_drafter.Outcome, _drafter.Drafting) = (DraftOutcome.Pending("queued"), drafting);
+        return id;
+    }
+
+    private Task<bool> SetFailedAsync(string id) =>
+        _harness.Store.SetSessionStateIfAsync(id, CaptureStates.DraftPending, CaptureStates.DraftFailed, "no", Ct);
 
     private async Task DrainAsync()
     {
@@ -469,7 +693,7 @@ public sealed class ReviewBeforeDraftingTests : IAsyncDisposable
     {
         Held = _wakes.Add,
         Settled = DraftSettling.Listener(machine),
-        Review = new ReviewRule(() => _required(), () => _wait, machine.ReviewChangedAsync),
+        Review = new ReviewRule(() => _required(), () => _wait, machine.ReviewChangedAsync, () => _blocked()),
     };
 
     private async Task StartAsync()

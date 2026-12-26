@@ -62,6 +62,7 @@ public sealed class ShellPanes
     private bool _reviewFailed;
     private int _reviewReads;
     private (string? DraftsWait, bool ReviewFirst) _reviewWait;
+    private bool _reviewOwed;
     private ServiceConnection? _connection;
 
     /// <summary>What All sessions was last read for: the session and whether it was being recorded or had ended.</summary>
@@ -106,9 +107,14 @@ public sealed class ShellPanes
         var readAgain = false;
         if (snapshot.View == ShellView.Review)
         {
-            readAgain = snapshot.ReviewReads != _reviewReads || (!_reviewHadDraft && Waits(snapshot) != _reviewWait);
+            //
+            // Or its note came, or failed, while capture was about another session (ST-193): it is no longer
+            // among those owed one. Seen when Review is shown again, too, if it happened meanwhile.
+            var owed = snapshot.Capture?.DraftsOwed?.Contains(snapshot.Reviewing, StringComparer.Ordinal) == true;
+            readAgain = snapshot.ReviewReads != _reviewReads || (!_reviewHadDraft && (Waits(snapshot) != _reviewWait || (_reviewOwed && !owed)));
             _reviewReads = snapshot.ReviewReads;
             _reviewWait = Waits(snapshot);
+            _reviewOwed = owed;
         }
 
         switch (snapshot.View)

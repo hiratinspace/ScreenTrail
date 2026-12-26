@@ -107,6 +107,31 @@ public sealed class ReviewFirstWordsTests
     }
 
     [Fact]
+    public void APolicyThatHoldsTheSessionCaptureRestsOnLeavesTheOneThatIsOpen()
+    {
+        var state = new ShellState();
+        state.Connected(new CaptureStateSnapshot { State = CaptureStates.DraftPending, SessionId = "s1" });
+        state.OpenSession("s0");
+
+        // The setting is turned on: the draft that was on its way now waits.
+        state.Observe(Waiting("s1"));
+        Assert.Equal("s0", state.Snapshot.Reviewing);
+
+        // And off, on, with its note there: said again, it is no news either.
+        var ready = new CaptureStateSnapshot { State = CaptureStates.DraftReady, SessionId = "s1" };
+        state.Observe(ready);
+        Assert.Equal("s1", state.Snapshot.Reviewing);
+        state.OpenSession("s0");
+        state.Observe(ready with { WaitingForReview = ["s2"] });
+        Assert.Equal("s0", state.Snapshot.Reviewing);
+
+        // One that has just finished is still turned to.
+        state.Observe(new CaptureStateSnapshot { State = CaptureStates.Finalizing, SessionId = "s3" });
+        state.Observe(Waiting("s3"));
+        Assert.Equal("s3", state.Snapshot.Reviewing);
+    }
+
+    [Fact]
     public void ReviewIsReadAgainWhenTheSessionIsSentOrStartsToWaitAndNotOtherwise()
     {
         var panes = new ShellPanes();
@@ -173,8 +198,38 @@ public sealed class ReviewFirstWordsTests
         Assert.Null(SentLine.WentForDrafting(none, Session() with { LocalOnly = true }, onItsWay: true));
 
         Assert.Null(SentLine.AlreadySent(null));
-        Assert.StartsWith("This session was already sent for drafting", SentLine.AlreadySent(DraftingSent.Sent), StringComparison.Ordinal);
-        Assert.StartsWith("This session may already have been sent for drafting", SentLine.AlreadySent(DraftingSent.Unanswered), StringComparison.Ordinal);
+
+        // With no word on whether it was a draft or a publish: a note written here, or a log that cannot be read.
+        var bytes = none with { Hosts = new Dictionary<string, long> { ["host.example"] = 2048 } };
+        var here = Session() with { Draft = Note(DraftSource.Local) };
+        Assert.Equal(SentLine.Unclear, SentLine.WentForDrafting(bytes, here, onItsWay: false));
+        Assert.Equal(SentLine.Unclear, SentLine.WentForDrafting(none with { Unanswered = 1 }, here, onItsWay: false));
+        Assert.Equal(SentLine.Unclear, SentLine.WentForDrafting(null, Session(), onItsWay: false));
+        Assert.Null(SentLine.WentForDrafting(bytes, here with { LocalOnly = true }, onItsWay: false));
+        Assert.Equal(
+            "Something from this session may already have left this PC. If this screenshot was in it then, it counts as sent. Your change is for this PC and the ticket.",
+            SentLine.AlreadySent(SentLine.Unclear));
+
+        // Whether this screenshot was in it is not known: it may have been left out then and put back since.
+        Assert.Equal(
+            "This session was already sent for drafting. If this screenshot was in it then, it counts as sent. Your change is for this PC and the ticket.",
+            SentLine.AlreadySent(DraftingSent.Sent));
+        Assert.Equal(
+            "This session may already have been sent for drafting. If this screenshot was in it then, it counts as sent. Your change is for this PC and the ticket.",
+            SentLine.AlreadySent(DraftingSent.Unanswered));
+    }
+
+    [Fact]
+    public void ADraftIsOnlySaidToBeOutWhenNothingKeepsItHere()
+    {
+        var capture = new CaptureStateSnapshot { State = CaptureStates.DraftPending, SessionId = "s1" };
+
+        Assert.True(SentLine.MayBeOut(capture, "s1"));
+        Assert.True(SentLine.MayBeOut(null, "s1"));
+        Assert.False(SentLine.MayBeOut(capture with { DraftsWait = DraftsWaitReasons.NotActivated }, "s1"));
+        Assert.False(SentLine.MayBeOut(capture with { HeldSessionId = "s1", HeldMs = 1000 }, "s1"));
+        Assert.False(SentLine.MayBeOut(Waiting("s1"), "s1"));
+        Assert.True(SentLine.MayBeOut(Waiting("s2"), "s1"));
     }
 
     private static CaptureStateSnapshot Waiting(string id) => new() { State = CaptureStates.DraftPending, SessionId = id, WaitingForReview = [id] };

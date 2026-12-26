@@ -142,13 +142,22 @@ public sealed class ShellState
     /// notification says "Draft ready" and opens the window, and it has to open on that draft.
     /// </summary>
     /// <remarks>
-    /// A session that has just finished and waits for its review (ST-193) is the one to review too, once:
-    /// it can wait for days, and must not take the place of another session opened meanwhile.
+    /// Once each: a state said again, with a count that moved, takes the place of nothing opened meanwhile.
+    ///
+    /// A session that has just finished and waits for its review (ST-193) is the one to review too. One that
+    /// capture was resting on already is not news when it starts to wait, because a policy arrived: the
+    /// session the technician has open stays.
     /// </remarks>
     private void NoticeDraft(CaptureStateSnapshot state, CaptureStateSnapshot? before)
     {
-        var newlyWaiting = ReviewFirstWords.Rests(state) && !(ReviewFirstWords.Rests(before) && before!.SessionId == state.SessionId);
-        if (state.SessionId is { } id && (newlyWaiting || state.State is CaptureStates.DraftReady or CaptureStates.DraftFailed))
+        if (state.SessionId is not { } id)
+        {
+            return;
+        }
+
+        var restedOnIt = before?.SessionId == id && before.State is CaptureStates.DraftPending or CaptureStates.DraftReady or CaptureStates.DraftFailed;
+        var arrived = state.State is CaptureStates.DraftReady or CaptureStates.DraftFailed && !(restedOnIt && before!.State == state.State);
+        if (arrived || (ReviewFirstWords.Rests(state) && !restedOnIt))
         {
             _reviewing = id;
         }

@@ -138,6 +138,17 @@ public sealed class Outbox(
         if (Review is { } review)
         {
             await ApplyReviewAsync(review, ct).ConfigureAwait(false);
+
+            // Nothing waits for a send that cannot happen (local-only, no backend): it fails with the reason,
+            // as any queued draft does then, and is not touched by sending becoming possible again. Trying it
+            // again queues it anew, and then it waits for its review as at first (ST-193).
+            if (review.Blocked?.Invoke() is { } reason)
+            {
+                foreach (var failed in await store.FailWaitingForReviewAsync(reason, ct).ConfigureAwait(false))
+                {
+                    await TellSettledAsync(failed, ct).ConfigureAwait(false);
+                }
+            }
         }
 
         // Resolution first. An uncertain item blocks nothing, but leaving it while newer work goes past
@@ -341,24 +352,34 @@ public sealed class Outbox(
         // meanwhile. It is settled for nobody: telling the machine wrote a failure over a discarded row.
         var present = await store.UpdateAsync(stored, ct).ConfigureAwait(false);
 
-        if (present && state is OutboxState.Done or OutboxState.Failed && Settled is { } settled)
+        if (present && state is OutboxState.Done or OutboxState.Failed)
         {
-            try
-            {
-                await settled(stored, ct).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-#pragma warning disable CA1031 // The item is settled and stored; whoever was listening must not stop the queue.
-            catch (Exception)
-#pragma warning restore CA1031
-            {
-            }
+            await TellSettledAsync(stored, ct).ConfigureAwait(false);
         }
 
         return true;
+    }
+
+    private async Task TellSettledAsync(OutboxItem item, CancellationToken ct)
+    {
+        if (Settled is not { } settled)
+        {
+            return;
+        }
+
+        try
+        {
+            await settled(item, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+#pragma warning disable CA1031 // The item is settled and stored; whoever was listening must not stop the queue.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+        }
     }
 
     private async Task<bool> ResolveAsync(OutboxItem item, CancellationToken ct)

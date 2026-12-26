@@ -98,31 +98,66 @@ public static class SentLine
     }
 
     /// <summary>
-    /// Whether this session went for drafting (ST-193): <see cref="DraftingSent"/>, or null when nothing says
-    /// it did. A cloud note proves it for a session from before the row that records it; a draft on its way
-    /// that nothing holds may be out right now.
+    /// <see cref="WentForDrafting"/>'s answer when something of the session left, or may have, and nothing says
+    /// whether it was a request to draft it or a publish. Never on the wire.
     /// </summary>
-    /// <param name="onItsWay">A draft is owed and is neither held nor waiting for a review.</param>
+    public const string Unclear = "unclear";
+
+    /// <summary>
+    /// Whether this session went for drafting (ST-193): <see cref="DraftingSent"/>, <see cref="Unclear"/>, or
+    /// null when nothing says it did.
+    ///
+    /// A session from before the row that records it has only its hosts and bytes, which a publish and a count
+    /// of the session write too. Both need a note, so while there is none they are a request to draft it. A
+    /// cloud note proves one. With a note written here they may be either.
+    /// </summary>
+    /// <param name="sent">Null when the audit log could not be read, which rules nothing out.</param>
+    /// <param name="onItsWay">A draft of it may be out right now (<see cref="MayBeOut"/>).</param>
     public static string? WentForDrafting(SentReported? sent, Session session, bool onItsWay)
     {
         ArgumentNullException.ThrowIfNull(session);
-        return sent?.Drafting
-            ?? (session.LocalOnly ? null
-                : session.Draft is { Source: DraftSource.Cloud } ? DraftingSent.Sent
-                : session.Draft is null && onItsWay ? DraftingSent.Unanswered
-                : null);
+        if (sent?.Drafting is { } recorded)
+        {
+            return recorded;
+        }
+
+        if (session.LocalOnly)
+        {
+            return null;
+        }
+
+        return session.Draft switch
+        {
+            { Source: DraftSource.Cloud } => DraftingSent.Sent,
+            null when sent?.Hosts.Count > 0 => DraftingSent.Sent,
+            null when sent?.Unanswered > 0 || onItsWay => DraftingSent.Unanswered,
+            _ => sent is null || sent.Hosts.Count > 0 || sent.Unanswered > 0 ? Unclear : null,
+        };
     }
+
+    /// <summary>
+    /// Whether a request for the session's draft may be out now: it is owed one, and nothing keeps it here (its
+    /// review, its hold, or a PC that cannot send for drafting). With the service away nothing is known, so it may.
+    /// </summary>
+    /// <param name="known">What capture is doing now, or null when nobody answers.</param>
+    public static bool MayBeOut(CaptureStateSnapshot? known, string sessionId) =>
+        known is null || (!known.WaitsForReview(sessionId) && known.HeldSessionId != sessionId && known.DraftsWait is null);
 
     /// <summary>
     /// Said when a screenshot is left out, deleted or blurred after that: the change is for this PC and the
     /// ticket, and takes nothing back. Null when the session has not gone.
+    ///
+    /// Whether this one screenshot went is not known: it may have been left out then and put back since.
     /// </summary>
     public static string? AlreadySent(string? drafting) => drafting switch
     {
         null => null,
-        DraftingSent.Sent => "This session was already sent for drafting, so this screenshot counts as sent. Your change is for this PC and the ticket.",
-        _ => "This session may already have been sent for drafting, so this screenshot counts as sent. Your change is for this PC and the ticket.",
+        DraftingSent.Sent => $"This session was already sent for drafting. {IfItWasInIt}",
+        Unclear => $"Something from this session may already have left this PC. {IfItWasInIt}",
+        _ => $"This session may already have been sent for drafting. {IfItWasInIt}",
     };
+
+    private const string IfItWasInIt = "If this screenshot was in it then, it counts as sent. Your change is for this PC and the ticket.";
 
     private static string Headline(SentReported sent, Session session, bool published)
     {

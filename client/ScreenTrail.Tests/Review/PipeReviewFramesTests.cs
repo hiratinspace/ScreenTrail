@@ -111,6 +111,20 @@ public sealed class PipeReviewFramesTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task ASessionTooLargeToOpenComesBackWithWhatCanBeDoneAndAMissingOneWithNothing()
+    {
+        var frames = await FramesAsync();
+        await SeedAsync("big", frames: 1, ocrChars: 1, segments: 600, segmentChars: 2_000);
+
+        var (loaded, why) = await frames.OpenAsync("big");
+
+        Assert.Null(loaded);
+        Assert.Equal("This session is too large to open here. You can discard it in All sessions. Until then it stays on this PC for as long as sessions are kept.", why!.Words);
+        Assert.Equal((null, null), await frames.OpenAsync("nope"));
+        Assert.Equal("s1", (await frames.OpenAsync("s1")).Loaded!.Session.SessionId);
+    }
+
+    [Fact]
     public async Task EditsGoThroughThePipeAndLand()
     {
         var frames = await FramesAsync();

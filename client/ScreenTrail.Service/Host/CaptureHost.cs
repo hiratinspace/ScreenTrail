@@ -359,7 +359,11 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
         outbox.Review = new Core.Outbox.ReviewRule(
             () => policySync.ReviewRequired,
             () => PolicyApplication.SendHold(policySync.Current, settingsStore.Load()),
-            machine.ReviewChangedAsync);
+            machine.ReviewChangedAsync,
+            // Nothing waits where nothing can be sent: the guard's own decision, as the drafter asks it.
+            () => backend is null ? BundlingDrafter.NoProviderReason
+                : egressPolicy.Decide(EgressPurpose.Summarisation, backend) is { Allowed: false } refused ? refused.Reason
+                : null);
         policySync.Changed += _ => pulse.WakeNow();
 
         // A session that ended with nothing in it was discarded rather than drafted (EmptySession). Its

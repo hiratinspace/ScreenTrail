@@ -1284,6 +1284,15 @@ public sealed record CaptureStateSnapshot
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? WaitingForReview { get; init; }
 
+    /// <summary>
+    /// The sessions whose note is on its way: queued to be drafted, and not waiting for a review (ST-193,
+    /// contract v28). One that leaves the list has its note, or failed, whatever <see cref="State"/> is about.
+    /// Absent when there is none.
+    /// </summary>
+    [JsonPropertyName("drafts_owed")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? DraftsOwed { get; init; }
+
     /// <summary>Whether that session waits for its technician's review.</summary>
     public bool WaitsForReview(string? sessionId) => sessionId is not null && WaitingForReview?.Contains(sessionId, StringComparer.Ordinal) == true;
 

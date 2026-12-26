@@ -1581,6 +1581,30 @@ public sealed class SqliteSessionStore : ISessionStore, IAuditLog, IOutboxStore,
             ("@due", Iso(due)),
             ("@now", Iso(now)));
 
+    public Task<IReadOnlyList<OutboxItem>> FailWaitingForReviewAsync(string reason, CancellationToken ct = default) =>
+        QueryAsync<IReadOnlyList<OutboxItem>>(
+            $"""
+            UPDATE outbox SET state = @failed, last_error = @reason WHERE {WaitingForReviewFilter}
+            RETURNING id, session_id, kind, idempotency_key, payload, state, attempts, created_at, due_at,
+                      last_attempt_at, last_error, remote_id
+            """,
+            async reader =>
+            {
+                var failed = new List<OutboxItem>();
+                while (await reader.ReadAsync(ct).ConfigureAwait(false))
+                {
+                    if (ReadOutbox(reader).Item is { } item)
+                    {
+                        failed.Add(item);
+                    }
+                }
+
+                return failed;
+            },
+            ct,
+            ("@failed", Wire(OutboxState.Failed)),
+            ("@reason", reason));
+
     public Task<bool> WasReviewedAsync(string sessionId, CancellationToken ct = default) =>
         QueryAsync(
             "SELECT 1 FROM outbox WHERE session_id = @id AND kind = 'Draft' AND payload = @done LIMIT 1",

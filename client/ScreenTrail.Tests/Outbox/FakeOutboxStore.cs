@@ -81,6 +81,20 @@ internal sealed class FakeOutboxStore : IOutboxStore
         return Task.FromResult(changed);
     }
 
+    public Task<IReadOnlyList<OutboxItem>> FailWaitingForReviewAsync(string reason, CancellationToken ct = default)
+    {
+        var failed = new List<OutboxItem>();
+        for (var i = 0; i < Items.Count; i++)
+        {
+            if (Items[i] is { Kind: OutboxKind.Draft, State: OutboxState.Pending, Payload: DraftReview.Waiting } item)
+            {
+                failed.Add(Items[i] = item with { State = OutboxState.Failed, LastError = reason });
+            }
+        }
+
+        return Task.FromResult<IReadOnlyList<OutboxItem>>(failed);
+    }
+
     public Task<bool> WasReviewedAsync(string sessionId, CancellationToken ct = default) =>
         Task.FromResult(Items.Exists(i => i.SessionId == sessionId && i.Kind == OutboxKind.Draft && i.Payload == DraftReview.Done));
 
