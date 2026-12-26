@@ -422,7 +422,10 @@ later repair (review finding C-01); the setup program does this for you by cachi
 
   The service reads it when it starts, at the next sign-in. Without it nothing is sent, sessions are
   drafted on the device, and the device card in Settings and the diagnostics panel say that an
-  administrator sets the address.
+  administrator sets the address. The service holds the value to the same rule as the install (`https://`
+  with a host name, no user name, password or query; a port and a path are taken), whoever wrote it
+  (ST-198). One that breaks the rule is not used, and those two places say that an address is set but
+  cannot be used, without showing it.
 
 - **Upgrading from a build that used `SCREENTRAIL_BACKEND`:** builds before the 2026-11-15 security review
   also read the address from that environment variable. An installed copy no longer does, so a machine

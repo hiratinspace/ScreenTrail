@@ -17,8 +17,9 @@ public enum AddressOrigin
 /// <param name="Origin">Where it came from.</param>
 /// <param name="EnvironmentIgnored">An installed build found the environment variables set and did not use them.</param>
 /// <param name="AdministratorNote">
-/// What the technician is told when an installed build has no machine-wide address: only an administrator
-/// can set it, so the device card, an activation and diagnostics say so rather than a bare "no backend".
+/// What the technician is told when an installed build has no machine-wide address, or any build has one that
+/// cannot be used: only an administrator can set it, so the device card, an activation and diagnostics say so
+/// rather than a bare "no backend".
 /// Null otherwise.
 /// </param>
 public sealed record DeploymentAddress(Uri? Backend, AddressOrigin Origin, bool EnvironmentIgnored, string? AdministratorNote = null);
@@ -75,6 +76,13 @@ public static class DeploymentAddresses
     /// </summary>
     public const string DevelopmentOverridesValue = "AllowDevelopmentOverrides";
 
+    /// <summary>
+    /// The machine-wide address is there and is not one the installer would take (ST-198). Never the value:
+    /// a wrong one may hold a user name or a password.
+    /// </summary>
+    public const string UnusableMachineAddress =
+        "A backend address is set on this computer but cannot be used, so sessions are drafted here and nothing can be published. Ask your ScreenTrail admin to set it again: an https:// address with a host name, and no user name, password or query.";
+
     /// <summary>Added when the same build also found SCREENTRAIL_BACKEND set, which it does not read.</summary>
     public const string EnvironmentNotRead = " An installed copy does not read SCREENTRAIL_BACKEND.";
 
@@ -85,13 +93,14 @@ public static class DeploymentAddresses
     public static DeploymentAddress Resolve(bool installed, string? machine, Func<string, string?> environment, bool developmentOverridesAllowed = false)
     {
         ArgumentNullException.ThrowIfNull(environment);
-        var fromMachine = Parse(machine);
+        var fromMachine = ParseMachine(machine);
+        var unset = string.IsNullOrWhiteSpace(machine) ? NoMachineAddress : UnusableMachineAddress;
         if (!ReadsEnvironment(installed, machine, developmentOverridesAllowed))
         {
             var set = !string.IsNullOrEmpty(environment(BackendVariable)) || !string.IsNullOrEmpty(environment(DeviceTokenVariable));
             if (fromMachine is null)
             {
-                var note = string.IsNullOrEmpty(environment(BackendVariable)) ? NoMachineAddress : NoMachineAddress + EnvironmentNotRead;
+                var note = string.IsNullOrEmpty(environment(BackendVariable)) ? unset : unset + EnvironmentNotRead;
                 return new DeploymentAddress(null, AddressOrigin.None, set, note);
             }
 
@@ -103,7 +112,9 @@ public static class DeploymentAddresses
             return new DeploymentAddress(fromEnvironment, AddressOrigin.Environment, false);
         }
 
-        return new DeploymentAddress(fromMachine, fromMachine is null ? AddressOrigin.None : AddressOrigin.Machine, false);
+        return fromMachine is null
+            ? new DeploymentAddress(null, AddressOrigin.None, false, string.IsNullOrWhiteSpace(machine) ? null : UnusableMachineAddress)
+            : new DeploymentAddress(fromMachine, AddressOrigin.Machine, false);
     }
 
     /// <summary>
@@ -198,6 +209,22 @@ public static class DeploymentAddresses
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(programFiles, InstallFolderName))) + Path.DirectorySeparatorChar;
         return full.StartsWith(root, StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>
+    /// The machine-wide value, held to the rule the installer holds <c>BACKENDURL</c> to (RefuseBackendUrl in
+    /// <c>installer/Package.wxs</c>), because an MSP's own tool can write it too (ST-198): it starts with
+    /// https:// and a host name, and has no @ and no ?. A port and a path are taken, as the installer takes
+    /// them. The development variable is not held to it.
+    /// </summary>
+    private static Uri? ParseMachine(string? value) =>
+        value?.Trim() is { } text
+        && text.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+        && !text.StartsWith("https:///", StringComparison.OrdinalIgnoreCase)
+        && !text.Contains('@', StringComparison.Ordinal)
+        && !text.Contains('?', StringComparison.Ordinal)
+        && Parse(text) is { Host.Length: > 0 } url
+            ? url
+            : null;
 
     private static Uri? Parse(string? value) =>
         Uri.TryCreate(value?.Trim(), UriKind.Absolute, out var url) ? url : null;
