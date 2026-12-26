@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using ScreenTrail.Api.Auth;
 using ScreenTrail.Api.Data;
 using ScreenTrail.Api.Endpoints;
 using ScreenTrail.Api.Tenancy;
@@ -162,6 +163,30 @@ public sealed class AdminEndpointsTests(AdminApiFixture api) : IClassFixture<Adm
         Assert.Equal(HttpStatusCode.NoContent, again.StatusCode);
         Assert.Equal(0, list!.Seats.Used);
         Assert.NotNull(Assert.Single(Assert.Single(list.Technicians).Devices).RevokedAt);
+
+        // The row says who revoked it (ST-181).
+        Assert.Equal(DeviceRevocation.Owner, await api.UseAsync(db => db.Devices.Where(d => d.Id == deviceId).Select(d => d.RevokedReason).SingleAsync()));
+    }
+
+    [Fact]
+    public async Task ADeviceAlreadyRevokedKeepsItsReasonAndItsDate()
+    {
+        // Signed out for idleness last month; the owner then revokes it, and switches its technician off.
+        var owner = await api.SeedOwnerAsync();
+        var (userId, deviceId, _) = await api.SeedDeviceAsync(owner.TenantId);
+        var lastMonth = DateTimeOffset.UtcNow.AddDays(-30);
+        _ = await api.UseAsync(db => db.Devices.Where(d => d.Id == deviceId)
+            .ExecuteUpdateAsync(set => set.SetProperty(d => d.RevokedAt, lastMonth).SetProperty(d => d.RevokedReason, DeviceRevocation.Idle)));
+        using var client = api.Owner(owner);
+
+        using var revoked = await client.PostAsync(new Uri($"/v1/admin/devices/{deviceId}/revoke", UriKind.Relative), null, TestContext.Current.CancellationToken);
+        using var disabled = await client.PostAsync(new Uri($"/v1/admin/technicians/{userId}/disable", UriKind.Relative), null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.NoContent, revoked.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, disabled.StatusCode);
+        var row = await api.UseAsync(db => db.Devices.AsNoTracking().SingleAsync(d => d.Id == deviceId));
+        Assert.Equal(DeviceRevocation.Idle, row.RevokedReason);
+        Assert.Equal(lastMonth.ToUnixTimeMilliseconds(), row.RevokedAt!.Value.ToUnixTimeMilliseconds());
     }
 
     [Fact]
@@ -267,6 +292,7 @@ public sealed class AdminEndpointsTests(AdminApiFixture api) : IClassFixture<Adm
         var gone = Assert.Single(after!.Technicians);
         Assert.NotNull(gone.DisabledAt);
         Assert.NotNull(Assert.Single(gone.Devices).RevokedAt);
+        Assert.Equal(DeviceRevocation.TechnicianOff, await api.UseAsync(db => db.Devices.Where(d => d.Id == bound.DeviceId).Select(d => d.RevokedReason).SingleAsync()));
         Assert.Equal(0, after.Seats.Used);
         Assert.Equal(new[] { someoneElse.Id, first.Id }.Order(), after.Invites.Select(i => i.Id).Order());
         Assert.Contains(after.Invites, i => i.Id == someoneElse.Id && i.Status == "pending");
