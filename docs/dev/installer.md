@@ -644,12 +644,12 @@ installed service is about 150 ms (smoke test).
 
 **For a technician who is signed in at that moment:** their whole ScreenTrail data folder,
 `%LOCALAPPDATA%\ScreenTrail`: the recorded sessions and drafts, the store's key, the device's sign-in
-token, the speech models, settings and crash reports. The key and the token go first. It runs with that
+token and the name and id of its company, the speech models, settings and crash reports. The key and the token go first. It runs with that
 technician's own rights.
 
 **For a technician who is not signed in** (an RMM uninstall at night, a colleague's account on a shared
-machine): the store's key, the device's sign-in token and its temporary file, and the pipe token are
-removed, and nothing else. **The recorded sessions and drafts stay on disk but can no longer be read**:
+machine): the store's key, the device's sign-in token with its backup and temporary file, the pipe token
+and the note of which company the PC belongs to (`device.company`) are removed, and nothing else. **The recorded sessions and drafts stay on disk but can no longer be read**:
 they are encrypted, and the key is gone. Also left in their folder: files with no session content
 (settings, the cached tenant policy, the UI's preferences, the speech models, stack-only crash reports),
 and the folder itself. They, or an administrator, delete `%LOCALAPPDATA%\ScreenTrail` in that profile to
