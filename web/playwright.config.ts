@@ -20,6 +20,8 @@ export default defineConfig({
   use: {
     ...devices['Desktop Chrome'],
     viewport: { width: 1366, height: 768 },
+    // The page turns its colour changes off when asked to, so nothing is read half way through one.
+    contextOptions: { reducedMotion: 'reduce' },
     // Kept only when a test fails: the pages show this run's made-up tenant and nothing else.
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',

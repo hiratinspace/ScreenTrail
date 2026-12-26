@@ -2977,6 +2977,21 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** Nothing.
 - **Status:** Built (2026-12-25), merged (#504). No database migration.
 
+### **ST-200 · Limits hold whichever model answers, and test waits end**
+- **Why:** A model's answer is held in memory only up to a limit, and a draft has a deadline. Both belong to every provider. The waits in the tests and in the deployment check have limits too, and each should end when it says.
+- **Acceptance criteria:**
+  - AC1 An answer from Claude that is larger than 8 MB is stopped near that size, whether or not it states its length. An answer the transport unpacks counts as unpacked.
+  - AC2 Such an answer is an unreadable draft: charged at the estimate, asked for once, not queued, and none of its text is in the error.
+  - AC3 An error answer keeps its status and its retry time, whatever its size.
+  - AC4 The draft's timeout, and a caller who gives up, end the reading of the answer.
+  - AC5 Gemini's answers are held to the same size, and one over it is treated as in AC2.
+  - AC6 A pipe test step that blocks its thread is reported as unfinished in time.
+  - AC7 `deploy/smoke.sh` ends its timed wait on a machine without `timeout`, with the same exit codes. Where `timeout` exists, it is used as before.
+  - AC8 The browser tests ask for reduced motion.
+- **Blocked By:** Nothing.
+- **Laptop:** The Windows pipe tests use the changed step helper; the hosted Windows run covers them.
+- **Status:** Built (2026-12-26), draft pull request #518, not merged. 
+
 ### **ST-189 · A PC's share of the drafting budget holds across a restart**
 - **Why:** One PC may spend at most its share of the company's daily drafting budget, and that share holds for the whole day.
 - **Acceptance criteria:**

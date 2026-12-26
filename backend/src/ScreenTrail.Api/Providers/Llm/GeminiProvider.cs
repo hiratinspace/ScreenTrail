@@ -80,6 +80,13 @@ public sealed class GeminiProvider(HttpClient http, SummarizationOptions options
         {
             response = await http.SendAsync(request, ct).ConfigureAwait(false);
         }
+        catch (HttpRequestException ex) when (ex.HttpRequestError == HttpRequestError.ConfigurationLimitExceeded)
+        {
+            // Answered with far more than a note, and stopped at the client's limit. The model ran, so it is
+            // charged; and it is not queued, because the same session would most likely be answered, and
+            // billed, the same way again (ST-200).
+            return ProviderResult.Failure<LlmDraft>(Unreadable(cost: null));
+        }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
         {
             // Retryable either way. Whether it cost anything is decided by whether the request left, and

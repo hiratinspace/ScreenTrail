@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -706,6 +707,122 @@ public sealed class ClaudeProviderTests
         Assert.Equal(1, handler.Calls);
     }
 
+    // --- When the answer is larger than an answer can be ----------------------------------------------------
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnAnswerOverTheLimitIsStoppedNearItWhetherOrNotItSaysItsLength(bool saysItsLength)
+    {
+        await using var answer = new LongAnswer(64 * Megabyte);
+        var handler = new RecordingHandler(answer.Reply(HttpStatusCode.OK, saysItsLength));
+
+        var result = await Limited(handler).DraftAsync(Bundle(), null, TestContext.Current.CancellationToken);
+
+        AssertStoppedAndCharged(result);
+        Assert.InRange(answer.Given, 0, FixedHostHttp.MaxResponseBytes + Megabyte);
+        Assert.True(answer.Closed, "the rest of the answer was left open");
+
+        // Asking again would be a second bill for the same answer.
+        Assert.Equal(1, handler.Calls);
+    }
+
+    [Fact]
+    public async Task ACompressedAnswerCountsAsWhatItUnpacksTo()
+    {
+        // A readable note and 64 MB of spaces: well under the limit on the wire, over it once a transport
+        // that unpacks has unpacked it.
+        using var ordinary = Answer();
+        using var packed = new MemoryStream();
+        await using (var gzip = new GZipStream(packed, CompressionLevel.Optimal, leaveOpen: true))
+        {
+            await ordinary.Content.CopyToAsync(gzip, TestContext.Current.CancellationToken);
+            var spaces = Encoding.UTF8.GetBytes(new string(' ', (int)Megabyte));
+            for (var i = 0; i < 64; i++)
+            {
+                await gzip.WriteAsync(spaces, TestContext.Current.CancellationToken);
+            }
+        }
+
+        Assert.InRange(packed.Length, 1, Megabyte);
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var server = AnswerOnceAsync(listener, packed.ToArray(), TestContext.Current.CancellationToken);
+        using var http = new HttpClient(new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All })
+        {
+            BaseAddress = new Uri($"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/"),
+            Timeout = SocketOptions.Timeout,
+        };
+        FixedHostHttp.Limit(http);
+
+        var result = await OverSockets(http).DraftAsync(Bundle(), null, TestContext.Current.CancellationToken);
+
+        AssertStoppedAndCharged(result);
+        await server;
+    }
+
+    [Fact]
+    public async Task AnAnswerJustUnderTheLimitIsReadAsAnyOther()
+    {
+        using var ordinary = Answer();
+        var note = await ordinary.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        var padded = note + new string(' ', (int)FixedHostHttp.MaxResponseBytes - Encoding.UTF8.GetByteCount(note));
+
+        var result = await Limited(new RecordingHandler(Envelope(padded))).DraftAsync(Bundle(), null, TestContext.Current.CancellationToken);
+
+        Assert.True(result.Ok, result.Error?.ToString());
+        Assert.Equal(Draft(), result.Value!.Json);
+    }
+
+    [Fact]
+    public async Task AnErrorWithAnAnswerOverTheLimitIsStillThatErrorAndKeepsItsRetryTime()
+    {
+        await using var answer = new LongAnswer(64 * Megabyte);
+        var reply = answer.Reply(HttpStatusCode.TooManyRequests, saysItsLength: false);
+        reply.Headers.Add("retry-after", "26");
+
+        var result = await Limited(new RecordingHandler(reply)).DraftAsync(Bundle(), null, TestContext.Current.CancellationToken);
+
+        Assert.False(result.Ok);
+        Assert.Equal(ProviderErrorKind.Unavailable, result.Error!.Kind);
+        Assert.Equal(TimeSpan.FromSeconds(26), result.Error.RetryAfter);
+        Assert.False(result.Error.MayHaveBeenBilled);
+        Assert.InRange(answer.Given, 0, FixedHostHttp.MaxResponseBytes + Megabyte);
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task TheTimeoutCoversReadingTheAnswer()
+    {
+        // The headers arrive and the body stops part of the way.
+        await using var answer = new LongAnswer(Megabyte, stallsAt: 1024);
+        var handler = new RecordingHandler(answer.Reply(HttpStatusCode.OK, saysItsLength: false));
+
+        var result = await Limited(handler, options => options.Timeout = TimeSpan.FromMilliseconds(200))
+            .DraftAsync(Bundle(), null, TestContext.Current.CancellationToken);
+
+        Assert.False(result.Ok);
+        Assert.Equal(ProviderErrorKind.Unavailable, result.Error!.Kind);
+        Assert.Contains("in time", result.Error.What, StringComparison.Ordinal);
+        Assert.True(result.Error.MayHaveBeenBilled);
+        Assert.Equal(1, handler.Calls);
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task ACallerWhoGivesUpWhileTheAnswerIsReadIsNotKeptWaiting()
+    {
+        await using var answer = new LongAnswer(Megabyte, stallsAt: 1024);
+        var handler = new RecordingHandler(answer.Reply(HttpStatusCode.OK, saysItsLength: false));
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        deadline.CancelAfter(TimeSpan.FromMilliseconds(200));
+
+        var result = await Limited(handler, options => options.Timeout = Timeout.InfiniteTimeSpan)
+            .DraftAsync(Bundle(), null, deadline.Token);
+
+        Assert.False(result.Ok);
+        Assert.Equal(ProviderErrorKind.Unavailable, result.Error!.Kind);
+        Assert.True(result.Error.MayHaveBeenBilled);
+    }
+
     // --- When nobody answers ------------------------------------------------------------------------------
 
     [Fact]
@@ -843,6 +960,44 @@ public sealed class ClaudeProviderTests
     /// <summary>A key in the shape Anthropic issues, built here so no key-shaped literal is in the repository.</summary>
     internal static string Key() => string.Concat("sk-", "ant-", "api03-", Guid.NewGuid().ToString("N"), Guid.NewGuid().ToString("N"));
 
+    private const long Megabyte = 1024 * 1024;
+
+    /// <summary>The provider over a client with the answer limit Program.cs gives it.</summary>
+    private static ClaudeProvider Limited(HttpMessageHandler handler, Action<SummarizationOptions>? configure = null) =>
+        Provider(handler, configure, FixedHostHttp.Limit);
+
+    private static void AssertStoppedAndCharged(ProviderResult<LlmDraft> result)
+    {
+        Assert.False(result.Ok);
+        Assert.Equal(ProviderErrorKind.Invalid, result.Error!.Kind);
+        Assert.True(result.Error.MayHaveBeenBilled);
+        Assert.Null(result.Error.CostUsd);
+        Assert.DoesNotContain(LongAnswer.Text, result.Error.ToString(), StringComparison.Ordinal);
+    }
+
+    /// <summary>Takes one request and answers it with a gzip body, or as much of it as the client wants.</summary>
+    private static async Task AnswerOnceAsync(TcpListener listener, byte[] packed, CancellationToken ct)
+    {
+        try
+        {
+            using var client = await listener.AcceptTcpClientAsync(ct);
+            var stream = client.GetStream();
+            _ = await stream.ReadAsync(new byte[64 * 1024], ct);
+            await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Encoding: gzip\r\nContent-Length: {packed.Length}\r\nConnection: close\r\n\r\n"), ct);
+            await stream.WriteAsync(packed, ct);
+
+            // Until the client hangs up, so that closing first cannot reset an answer still being read.
+            var rest = new byte[64 * 1024];
+            while (await stream.ReadAsync(rest, ct) > 0)
+            {
+            }
+        }
+        catch (IOException)
+        {
+            // The client hung up.
+        }
+    }
+
     private static readonly SummarizationOptions SocketOptions =
         new() { Provider = SummarizationOptions.Claude, ApiKey = "test-key", Timeout = TimeSpan.FromSeconds(30) };
 
@@ -888,7 +1043,7 @@ public sealed class ClaudeProviderTests
         return result.Value!.CostUsd;
     }
 
-    internal static ClaudeProvider Provider(HttpMessageHandler handler, Action<SummarizationOptions>? configure = null)
+    internal static ClaudeProvider Provider(HttpMessageHandler handler, Action<SummarizationOptions>? configure = null, Action<HttpClient>? limit = null)
     {
         var options = new SummarizationOptions { Provider = SummarizationOptions.Claude, ApiKey = "test-key" };
         configure?.Invoke(options);
@@ -898,6 +1053,7 @@ public sealed class ClaudeProviderTests
             BaseAddress = new Uri("https://api.anthropic.com/"),
             Timeout = options.Timeout,
         };
+        limit?.Invoke(http);
         return new ClaudeProvider(http, options, "the note prompt");
     }
 
