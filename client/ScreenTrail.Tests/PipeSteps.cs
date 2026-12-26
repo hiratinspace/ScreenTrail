@@ -9,7 +9,7 @@ namespace ScreenTrail.Tests;
 /// The Windows suite runs its tests one at a time, so a connect, read or write that never ends holds up
 /// every test after it until the job is cancelled, and those tests never run. Each step is handed a token
 /// that is cancelled at its limit and is waited for a little longer than that. A step that does not stop
-/// when cancelled is left behind rather than waited for. <see cref="Within(TimeSpan, string, Func{CancellationToken, Task})"/>
+/// when cancelled, or that blocks its thread, is left behind rather than waited for. <see cref="Within(TimeSpan, string, Func{CancellationToken, Task})"/>
 /// fails the test with the step's name when the limit is reached; <see cref="TryWithin(TimeSpan, Func{CancellationToken, Task})"/>
 /// says whether the step finished, for a step whose result the test can go on without. Anything else the
 /// step throws is passed on as it is, so a test that tells a refused connect by its exception still can.
@@ -53,7 +53,9 @@ internal static class PipeSteps
         var test = TestContext.Current.CancellationToken;
         using var limited = CancellationTokenSource.CreateLinkedTokenSource(test);
         limited.CancelAfter(limit);
-        var running = step(limited.Token);
+
+        // On a thread of its own, so that a step that blocks before it returns a task is timed as well.
+        var running = Task.Run(() => step(limited.Token), CancellationToken.None);
 
         if (await Task.WhenAny(running, Task.Delay(limit + Grace, test)) != running)
         {

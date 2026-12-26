@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace ScreenTrail.Tests.Ipc;
 
 /// <summary>
@@ -34,6 +36,26 @@ public sealed class PipeStepsTests
         Assert.False(finished);
         Assert.True(given.IsCancellationRequested);
         Assert.False(TestContext.Current.CancellationToken.IsCancellationRequested);
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task AStepThatBlocksItsThreadIsStillReportedInTime()
+    {
+        // A call that never gives its thread back, as a synchronous read or connect may, and does not
+        // look at its token either.
+        using var release = new ManualResetEventSlim();
+        var watch = Stopwatch.StartNew();
+
+        var finished = await PipeSteps.TryWithin(Short, _ =>
+        {
+            release.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            return Task.CompletedTask;
+        });
+
+        var waited = watch.Elapsed;
+        release.Set();
+        Assert.False(finished);
+        Assert.InRange(waited, Short, Short + PipeSteps.Grace + TimeSpan.FromSeconds(4));
     }
 
     [Fact]
