@@ -134,6 +134,7 @@ builder.Services.AddAnonymousRateLimit(rateLimits);
 // ST-162. The oldest Windows client this deployment serves; empty serves them all.
 var clients = builder.Configuration.GetSection(ClientOptions.Section).Get<ClientOptions>() ?? new ClientOptions();
 clients.Validate();
+builder.Services.AddSingleton(clients);
 
 // ST-181. What the exchange does with a device's refresh tokens, and how long without one signs a
 // device out. Checked here, so a mistyped mode stops the start and is not read as another mode.
