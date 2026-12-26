@@ -32,12 +32,19 @@ namespace ScreenTrail.Api.Providers.Llm;
 ///
 /// <b>The SDK does not retry.</b> Its default is two retries on a 429 or a 5xx, which here would be three
 /// possibly billed calls inside one deadline, behind the back of the outbox that owns retrying (ST-064).
+///
+/// <b>The answer is read here, not by the SDK.</b> The SDK takes the headers and reads the rest itself, so
+/// neither the HTTP client's answer limit nor its deadline reaches the body. <see cref="TrackAsync"/>
+/// reads it under both before the SDK sees it (ST-200).
 /// </summary>
 public sealed class ClaudeProvider : ILlmProvider, IDisposable
 {
     private readonly SummarizationOptions _options;
     private readonly string _prompt;
     private readonly AnthropicClient _client;
+
+    /// <summary>The most of one answer held in memory, as the named client was given it (<see cref="FixedHostHttp.Limit"/>).</summary>
+    private readonly long _limit;
 
     /// <summary>
     /// The request the SDK is sending right now, for this call only, so the handler below can say
@@ -58,6 +65,7 @@ public sealed class ClaudeProvider : ILlmProvider, IDisposable
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _prompt = prompt ?? throw new ArgumentNullException(nameof(prompt));
 
+        _limit = http.MaxResponseContentBufferSize;
         _client = new AnthropicClient
         {
             HttpClient = http,
@@ -108,6 +116,13 @@ public sealed class ClaudeProvider : ILlmProvider, IDisposable
         try
         {
             message = await _client.Beta.Messages.Create(Request(bundle, repair), ct).ConfigureAwait(false);
+        }
+
+        // The model answered with far more than a note. It ran, so it is charged; and it is not queued,
+        // because the same session would most likely be answered, and billed, the same way again.
+        catch (Exception) when (departure.TooLong)
+        {
+            return ProviderResult.Failure<LlmDraft>(Unreadable(cost: null));
         }
 
         // Most specific first (shared/error-codes.md). Not one of these quotes Anthropic's message: it
@@ -201,7 +216,44 @@ public sealed class ClaudeProvider : ILlmProvider, IDisposable
             departure.RetryAfter = retry.Delta ?? (retry.Date is { } at ? at - DateTimeOffset.UtcNow : null);
         }
 
-        return response;
+        try
+        {
+            await HoldAsync(response, departure, ct).ConfigureAwait(false);
+            return response;
+        }
+        catch
+        {
+            // Nobody after this will see the response, so what is left of the answer is let go of here.
+            response.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Reads the whole answer into memory, as far as the limit. The bytes counted are the ones the
+    /// transport hands over, so an answer it unpacks counts as unpacked, and one that states a length over
+    /// the limit is not read at all.
+    ///
+    /// An error answer over the limit is still that error: its status and its retry time say all this
+    /// provider passes on, so only its body is dropped.
+    /// </summary>
+    private async Task HoldAsync(HttpResponseMessage response, Departure? departure, CancellationToken ct)
+    {
+        try
+        {
+            await response.Content.LoadIntoBufferAsync(_limit, ct).ConfigureAwait(false);
+        }
+        catch (HttpRequestException ex) when (ex.HttpRequestError == HttpRequestError.ConfigurationLimitExceeded)
+        {
+            if (response.IsSuccessStatusCode)
+            {
+                departure?.Exceed();
+                throw;
+            }
+
+            response.Content.Dispose();
+            response.Content = new ByteArrayContent([]);
+        }
     }
 
     /// <summary>The API version this provider is written and tested against, which SDK 13.3.0 sends.</summary>
@@ -679,7 +731,7 @@ public sealed class ClaudeProvider : ILlmProvider, IDisposable
         CostUsd = cost,
     };
 
-    /// <summary>Whether any of this call's request has been handed to the transport.</summary>
+    /// <summary>What became of this call: whether any of its request left, and what its answer said besides the note.</summary>
     private sealed class Departure
     {
         private volatile bool _left;
@@ -687,6 +739,11 @@ public sealed class ClaudeProvider : ILlmProvider, IDisposable
         public bool Left => _left;
 
         public void Leave() => _left = true;
+
+        /// <summary>Whether the model's answer went over the limit and was stopped there.</summary>
+        public bool TooLong { get; private set; }
+
+        public void Exceed() => TooLong = true;
 
         /// <summary>The <c>retry-after</c> the answer carried, if it did.</summary>
         public TimeSpan? RetryAfter { get; set; }

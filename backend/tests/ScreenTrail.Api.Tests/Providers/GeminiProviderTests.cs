@@ -618,6 +618,22 @@ public sealed class GeminiProviderTests
         Assert.True(result.Error.MayHaveBeenBilled);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnAnswerOverTheLimitIsStoppedNearItAndMayHaveBeenBilled(bool saysItsLength)
+    {
+        await using var answer = new LongAnswer(64 * 1024 * 1024);
+        using var handler = new RecordingHandler(answer.Reply(HttpStatusCode.OK, saysItsLength));
+
+        var result = await Provider(handler, limit: FixedHostHttp.Limit).DraftAsync(Bundle(), null, TestContext.Current.CancellationToken);
+
+        Assert.False(result.Ok);
+        Assert.True(result.Error!.MayHaveBeenBilled);
+        Assert.DoesNotContain(LongAnswer.Text, result.Error.ToString(), StringComparison.Ordinal);
+        Assert.InRange(answer.Given, 0, FixedHostHttp.MaxResponseBytes + (1024 * 1024));
+    }
+
     [Fact]
     public async Task ACallerThatHadAlreadyGivenUpSendsNothingAndOwesNothing()
     {
@@ -764,7 +780,7 @@ public sealed class GeminiProviderTests
         }
     }
 
-    private static GeminiProvider Provider(HttpMessageHandler handler, Action<SummarizationOptions>? configure = null)
+    private static GeminiProvider Provider(HttpMessageHandler handler, Action<SummarizationOptions>? configure = null, Action<HttpClient>? limit = null)
     {
         var options = new SummarizationOptions { ApiKey = "test-key" };
         configure?.Invoke(options);
@@ -774,6 +790,7 @@ public sealed class GeminiProviderTests
             BaseAddress = new Uri("https://generativelanguage.googleapis.com/"),
             Timeout = options.Timeout,
         };
+        limit?.Invoke(http);
         return new GeminiProvider(http, options, "the note prompt");
     }
 
