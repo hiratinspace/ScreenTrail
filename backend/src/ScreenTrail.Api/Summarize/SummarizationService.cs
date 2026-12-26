@@ -38,6 +38,12 @@ public interface ICostLedger
     Task<decimal> SpentTodayAsync(Guid tenantId, CancellationToken ct = default);
 
     /// <summary>
+    /// What one device has spent since <paramref name="since"/>, reservations included (ST-189). A row that
+    /// names no device is in the tenant's total and in no device's.
+    /// </summary>
+    Task<decimal> SpentByDeviceAsync(Guid tenantId, Guid deviceId, DateTimeOffset since, CancellationToken ct = default);
+
+    /// <summary>
     /// Claims <paramref name="estimateUsd"/> of today's budget before a call is made, or returns null
     /// when the tenant cannot afford it.
     ///
@@ -45,7 +51,8 @@ public interface ICostLedger
     /// between passed a check nobody had yet moved. A reservation is a row, which is how the next
     /// request to look can see it.
     /// </summary>
-    Task<Guid?> ReserveAsync(Guid tenantId, string sessionId, string provider, decimal estimateUsd, CancellationToken ct = default);
+    /// <param name="deviceId">The device that asked, kept on the row. Null when the caller names none.</param>
+    Task<Guid?> ReserveAsync(Guid tenantId, Guid? deviceId, string sessionId, string provider, decimal estimateUsd, CancellationToken ct = default);
 
     /// <summary>Replaces a reservation with what the call actually cost. Zero releases it.</summary>
     Task SettleAsync(Guid reservationId, decimal costUsd, CancellationToken ct = default);
@@ -109,8 +116,8 @@ public sealed record SummarizeResult(
 /// bad day, and a third is a bill for two notes nobody can use.
 ///
 /// <b>Nothing is stored.</b> INV-7 says the backend never persists a capture; the bundle lives for the
-/// length of one call, and what is written afterwards is a cost row with a tenant, a session id, a
-/// provider name and a number.
+/// length of one call, and what is written afterwards is a cost row with a tenant, a device, a session
+/// id, a provider name and a number.
 /// </summary>
 /// <param name="time">
 /// The clock the deadline runs on. The system clock when none is given, as in production; a test hands
@@ -163,9 +170,15 @@ public sealed class SummarizationService(
         // A tenant past its budget is told so and drafts on the device (Spec §6's "Cloud drafting paused
         // for today").
         //
-        // The device's share first, in memory, so a device past it claims nothing on the tenant's row.
+        // The device's share first, so a device past it claims nothing on the tenant's row. It is kept in
+        // memory, and read from the ledger the first time a device drafts in a day (ST-189).
         var claim = device is not null && shares is not null
-            ? shares.TryClaim(tenantId, device.DeviceId, DeviceDraftShares.ShareOf(options.DailyCostCapUsd, device.ActiveDevices), options.MaxSessionCostUsd)
+            ? await shares.TryClaimAsync(
+                tenantId,
+                device.DeviceId,
+                DeviceDraftShares.ShareOf(options.DailyCostCapUsd, device.ActiveDevices),
+                options.MaxSessionCostUsd,
+                since => ledger.SpentByDeviceAsync(tenantId, device.DeviceId, since, ct)).ConfigureAwait(false)
             : null;
         if (device is not null && shares is not null && claim is null)
         {
@@ -178,7 +191,7 @@ public sealed class SummarizationService(
         try
         {
             reservation = await ledger
-                .ReserveAsync(tenantId, bundle.SessionId, primary.Name, options.MaxSessionCostUsd, ct)
+                .ReserveAsync(tenantId, device?.DeviceId, bundle.SessionId, primary.Name, options.MaxSessionCostUsd, ct)
                 .ConfigureAwait(false);
         }
         catch
