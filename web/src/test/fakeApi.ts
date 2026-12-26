@@ -21,6 +21,11 @@ export const defaults: Policy = {
   timeIncrementMinutes: 15,
   timeMinimumMinutes: 15,
   sendHoldSeconds: 30,
+  redactSsnRequired: true,
+  redactCardsRequired: true,
+  redactApiKeysRequired: true,
+  redactPasswordsRequired: true,
+  redactEmailsRequired: false,
 };
 
 const recently = new Date(Date.now() - 5 * 60_000).toISOString();

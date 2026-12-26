@@ -158,6 +158,55 @@ export function PolicyPage({ api }: Props) {
       </fieldset>
 
       <fieldset className="card">
+        <legend className="section-title">Masking</legend>
+        <p className="hint">
+          A rule ticked here is on for every technician, and they cannot switch it off. Unticking a rule turns nothing
+          off: it leaves the choice to each technician, who can always mask more.
+        </p>
+        <Check
+          id="mask-emails"
+          label="Always mask email addresses"
+          hint="Unticked, email addresses are masked only for technicians who switch that on. Ticked, contacts' addresses are missing from screenshots, transcripts and drafts too."
+          checked={draft.redactEmailsRequired}
+          onChange={(v) => set('redactEmailsRequired', v)}
+        />
+        <div role="group" aria-label="On in every installed copy" aria-describedby="mask-installed-hint">
+          <p id="mask-installed-hint" className="hint">
+            Installed copies of ScreenTrail always mask these four, whatever is ticked here. The ticks matter only for
+            development copies.
+          </p>
+          <Check
+            id="mask-ssn"
+            label="Always mask social security numbers"
+            checked={draft.redactSsnRequired}
+            onChange={(v) => set('redactSsnRequired', v)}
+          />
+          <Check
+            id="mask-cards"
+            label="Always mask card numbers"
+            checked={draft.redactCardsRequired}
+            onChange={(v) => set('redactCardsRequired', v)}
+          />
+          <Check
+            id="mask-api-keys"
+            label="Always mask API keys, tokens and private keys"
+            checked={draft.redactApiKeysRequired}
+            onChange={(v) => set('redactApiKeysRequired', v)}
+          />
+          <Check
+            id="mask-passwords"
+            label="Always mask passwords, when said or typed after a cue"
+            checked={draft.redactPasswordsRequired}
+            onChange={(v) => set('redactPasswordsRequired', v)}
+          />
+        </div>
+        <p className="hint">
+          If a PC gets a change while it records a session, more masking starts right away, and less masking waits until
+          that session has ended. Screenshots and transcripts already saved are not changed.
+        </p>
+      </fieldset>
+
+      <fieldset className="card">
         <legend className="section-title">Capture scope</legend>
         <div className="radio">
           <input
@@ -298,7 +347,7 @@ export function PolicyPage({ api }: Props) {
       </fieldset>
 
       <p className="hint">
-        Exclusion defaults, redaction patterns and telemetry are not policy fields yet. They are set on each PC for now.
+        Exclusion defaults, custom masking patterns and telemetry are not policy fields yet. They are set on each PC for now.
       </p>
 
       {error && <ErrorBanner message={error} />}
@@ -327,6 +376,11 @@ function changeFrom(policy: Policy): PolicyChange {
     timeIncrementMinutes: policy.timeIncrementMinutes,
     timeMinimumMinutes: policy.timeMinimumMinutes,
     sendHoldSeconds: policy.sendHoldSeconds,
+    redactSsnRequired: policy.redactSsnRequired,
+    redactCardsRequired: policy.redactCardsRequired,
+    redactApiKeysRequired: policy.redactApiKeysRequired,
+    redactPasswordsRequired: policy.redactPasswordsRequired,
+    redactEmailsRequired: policy.redactEmailsRequired,
     confirmAllWindows: false,
   };
 }

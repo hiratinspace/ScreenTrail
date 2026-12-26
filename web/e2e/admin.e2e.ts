@@ -189,6 +189,12 @@ test('an owner signs up, invites a technician, sees the device, revokes it, sets
 
     // ST-190: the shortest wait before a session is sent for drafting.
     await page.getByLabel('Shortest wait before a session is sent for drafting (seconds)').fill('60');
+
+    // ST-192: the masking rules every PC keeps on.
+    await expect(page.getByLabel('Always mask card numbers')).toBeChecked();
+    await expect(page.getByLabel('Always mask email addresses')).not.toBeChecked();
+    await page.getByLabel('Always mask email addresses').check();
+    await expectAccessible(page, 'policy, masking');
     const saved = page.waitForResponse((r) => r.url().endsWith('/v1/admin/policy') && r.request().method() === 'PUT');
     await page.getByRole('button', { name: 'Save policy' }).click();
     expect((await saved).status()).toBe(200);
@@ -212,6 +218,14 @@ test('an owner signs up, invites a technician, sees the device, revokes it, sets
     expect(unconfirmed.status()).toBe(400);
     expect(((await unconfirmed.json()) as { error: string }).error).toBe('all_windows_unconfirmed');
 
+    // Nor does a page opened before the masking rules reset them: it is told to reload.
+    const older = await page.request.put(`${world.configured}/v1/admin/policy`, {
+      headers: { [csrfHeader]: csrf },
+      data: { ...current, version: undefined, redactEmailsRequired: undefined, confirmAllWindows: false },
+    });
+    expect(older.status()).toBe(400);
+    expect(((await older.json()) as { error: string }).error).toBe('incomplete_policy');
+
     await confirmation.check();
     const allWindows = page.waitForResponse((r) => r.url().endsWith('/v1/admin/policy') && r.request().method() === 'PUT');
     await page.getByRole('button', { name: 'Save policy' }).click();
@@ -219,7 +233,7 @@ test('an owner signs up, invites a technician, sees the device, revokes it, sets
     await expect(page.getByRole('status').filter({ hasText: /Policy saved as version/ })).toBeVisible();
 
     const policy = (await (await page.request.get(`${world.configured}/v1/admin/policy`)).json()) as Record<string, unknown>;
-    expect(policy).toMatchObject({ retentionDays: 14, localOnlyLocked: true, captureAllWindows: true, timeIncrementMinutes: 6, timeMinimumMinutes: 12, sendHoldSeconds: 60 });
+    expect(policy).toMatchObject({ retentionDays: 14, localOnlyLocked: true, captureAllWindows: true, timeIncrementMinutes: 6, timeMinimumMinutes: 12, sendHoldSeconds: 60, redactCardsRequired: true, redactEmailsRequired: true });
   });
 
   await test.step('integrations: the owner connects ConnectWise, and no credential is anywhere on the page or in what it read', async () => {

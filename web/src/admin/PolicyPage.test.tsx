@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { defaults, fakeApi } from '../test/fakeApi';
 import { PolicyPage } from './PolicyPage';
@@ -28,6 +28,11 @@ describe('PolicyPage', () => {
       timeIncrementMinutes: 15,
       timeMinimumMinutes: 15,
       sendHoldSeconds: 30,
+      redactSsnRequired: true,
+      redactCardsRequired: true,
+      redactApiKeysRequired: true,
+      redactPasswordsRequired: true,
+      redactEmailsRequired: false,
     });
     expect(await screen.findByText(/Policy saved as version p20261031120000000/)).toBeDefined();
   });
@@ -167,6 +172,47 @@ describe('PolicyPage', () => {
     expect(wait.getAttribute('aria-invalid')).toBe('true');
     expect(screen.getByText('Enter a whole number of seconds from 0 to 120.').id).toBe(wait.getAttribute('aria-describedby'));
     expect(api.setPolicy).not.toHaveBeenCalled();
+  });
+
+  const masking = [
+    ['Always mask social security numbers', 'redactSsnRequired'],
+    ['Always mask card numbers', 'redactCardsRequired'],
+    ['Always mask API keys, tokens and private keys', 'redactApiKeysRequired'],
+    ['Always mask passwords, when said or typed after a cue', 'redactPasswordsRequired'],
+    ['Always mask email addresses', 'redactEmailsRequired'],
+  ] as const;
+
+  it.each(masking)('"%s" shows and saves its own rule only', async (label, key) => {
+    const none = { redactSsnRequired: false, redactCardsRequired: false, redactApiKeysRequired: false, redactPasswordsRequired: false, redactEmailsRequired: false };
+    const api = fakeApi({ policy: async () => ({ ...defaults, ...none, version: 'p1', [key]: true }) });
+    render(<PolicyPage api={api} />);
+
+    const rule = await screen.findByLabelText(label);
+    for (const [other] of masking) {
+      expect(screen.getByLabelText(other)).toHaveProperty('checked', other === label);
+    }
+    fireEvent.change(screen.getByLabelText('Keep raw session data for (days)'), { target: { value: '3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save policy' }));
+    await waitFor(() => expect(api.setPolicy).toHaveBeenCalledOnce());
+    expect(api.setPolicy.mock.calls[0]![0]).toMatchObject({ ...none, retentionDays: 3, [key]: true });
+
+    await screen.findByText(/Policy saved as version/);
+    fireEvent.click(rule);
+    fireEvent.click(screen.getByRole('button', { name: 'Save policy' }));
+    await waitFor(() => expect(api.setPolicy).toHaveBeenCalledTimes(2));
+    expect(api.setPolicy.mock.calls[1]![0]).toMatchObject({ ...none });
+    expect(rule).toHaveProperty('checked', false);
+  });
+
+  it('says which masking rules installed copies keep on whatever is ticked', async () => {
+    render(<PolicyPage api={fakeApi()} />);
+
+    const four = await screen.findByRole('group', { name: 'On in every installed copy' });
+    expect(within(four).getAllByRole('checkbox').map((box) => box.id)).toEqual(['mask-ssn', 'mask-cards', 'mask-api-keys', 'mask-passwords']);
+    expect(document.getElementById(four.getAttribute('aria-describedby')!)!.textContent).toBe(
+      'Installed copies of ScreenTrail always mask these four, whatever is ticked here. The ticks matter only for development copies.',
+    );
+    expect(screen.getByText(/Unticking a rule turns nothing off/)).toBeDefined();
   });
 
   it("shows the backend's refusal in its words", async () => {

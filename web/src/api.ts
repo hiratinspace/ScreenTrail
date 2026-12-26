@@ -92,6 +92,12 @@ export interface Policy {
   timeMinimumMinutes: number;
   /** The shortest wait before a session is sent for drafting, in seconds: 0 for none, up to 120. */
   sendHoldSeconds: number;
+  /** The masking rules every PC keeps on. False turns nothing off: installed copies keep the first four on by themselves. */
+  redactSsnRequired: boolean;
+  redactCardsRequired: boolean;
+  redactApiKeysRequired: boolean;
+  redactPasswordsRequired: boolean;
+  redactEmailsRequired: boolean;
 }
 
 export type PolicyChange = Omit<Policy, 'version'> & { confirmAllWindows: boolean };
