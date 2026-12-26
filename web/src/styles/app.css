@@ -130,9 +130,11 @@ a {
 .topbar {
   grid-column: 1 / -1;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-2) var(--space-5);
+  overflow-wrap: anywhere;
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border-subtle);
 }
@@ -600,7 +602,9 @@ details.note {
   }
 
   .shell {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    /* The bar, the sections, then the page, which takes what is left. */
+    grid-template-rows: auto auto 1fr;
   }
 
   .sidenav ul {
