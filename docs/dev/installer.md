@@ -59,7 +59,10 @@ an MSI install, every source Windows Installer keeps for a repair must be in `C:
 below (by product, then the setup entry) leaves nothing (C-05). It installs the setup program with `BACKENDURL` and
 checks the machine-wide `BackendUrl` value holds it, gives `msiexec` the address before the setup
 program's upgrade and checks the upgrade, given none, kept it, and checks that no installer log shows the
-address but for Windows Installer's record of the registry write (see "The backend address" below). It
+address but for Windows Installer's record of the registry write (see "The backend address" below). That
+upgrade runs with `/passive /norestart`, its window shown, as the update installer starts it, and has five
+minutes to end by itself. Two more upgrades are given another address, one with `msiexec` and one with the
+setup program, and each must leave the new one on the machine (ST-199). It
 gives an installed package's repair another address (`msiexec /fm`, `msiexec /i` with `REINSTALL=ALL`, and
 a standard user's `/fm`) and checks the address on the machine is unchanged and each repair was either
 refused by the package's check or never handed `BACKENDURL` to Windows Installer's service, which it reads
