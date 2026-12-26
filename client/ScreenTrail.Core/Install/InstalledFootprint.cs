@@ -82,10 +82,10 @@ public static class InstalledFootprint
 
     /// <summary>
     /// What is removed from a data folder whose owner is not signed in: Delete everything's own secrets
-    /// (LocalDataEraser), the store's key first, then the device's refresh token and the file a save
-    /// writes before it, then the pipe token. Without the key, the store that stays cannot be read.
+    /// (LocalDataEraser), the store's key first, then the device's refresh token, the one
+    /// kept before it and the file a save writes, then the pipe token. Without the key, the store that stays cannot be read.
     /// </summary>
-    public static IReadOnlyList<string> Secrets { get; } = ["store.key", "device.cred", "device.cred.tmp", "ipc.token"];
+    public static IReadOnlyList<string> Secrets { get; } = ["store.key", "device.cred", "device.cred.bak", "device.cred.tmp", "ipc.token"];
 
     private static readonly SearchValues<char> NotInAPath = SearchValues.Create("\"<>|*?:%");
 

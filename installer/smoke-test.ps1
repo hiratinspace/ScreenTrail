@@ -848,7 +848,7 @@ Check 'a profile exists for a second technician who has never signed in' ($hr -e
 $otherData = Join-Path $otherProfile 'AppData\Local\ScreenTrail'
 $outside = Join-Path $env:SystemDrive 'ScreenTrailSmokeOutside'
 New-Item -ItemType Directory -Force -Path $otherData, $outside | Out-Null
-foreach ($name in @('store.key', 'device.cred', 'store.db')) {
+foreach ($name in @('store.key', 'device.cred', 'device.cred.bak', 'store.db')) {
     Set-Content -Path (Join-Path $otherData $name) -Value 'smoke'
 }
 Set-Content -Path (Join-Path $outside 'target.txt') -Value 'must survive the uninstall'
@@ -899,6 +899,7 @@ if (Test-Path $dataDir) {
 
 Check "the signed-out technician's store key is gone" (-not (Test-Path (Join-Path $otherData 'store.key')))
 Check "the signed-out technician's device credential is gone" (-not (Test-Path (Join-Path $otherData 'device.cred')))
+Check "and so is the one kept before it" (-not (Test-Path (Join-Path $otherData 'device.cred.bak')))
 Check "the signed-out technician's store stays, unreadable without the key" (Test-Path (Join-Path $otherData 'store.db'))
 $link = Get-Item -LiteralPath (Join-Path $otherData 'device.cred.tmp') -Force -ErrorAction SilentlyContinue
 Check 'the planted link is left as it was' ($null -ne $link -and ($link.Attributes -band [IO.FileAttributes]::ReparsePoint))
