@@ -66,6 +66,29 @@ public partial class App : Application, IDisposable
         var harness = Array.IndexOf(args, "--gallery") >= 0 || Array.IndexOf(args, "--note") >= 0 || directory is not null;
 #endif
 
+        // ST-112, INV-6: the same check the service makes. An elevated UI (Run as administrator, or a
+        // restart by Restart Manager from another program's elevated installer) opens links in an elevated
+        // browser and is not the technician's; another user's is not either. Refused and recorded in the
+        // Application log before it reads a setting, registers for restart or touches the pipe. A person who
+        // started it is told in one box (ST-183), and closing the box ends the process: nothing else has
+        // been started by then. The screenshot harnesses are not the application: CI starts them, where nobody
+        // could close a box.
+        if (!harness)
+        {
+            var unfit = Core.Lifecycle.StartGuard.Decide(Platform.Lifecycle.StartFactsReader.Read());
+            if (unfit != Core.Lifecycle.StartRefusal.None)
+            {
+                _ = Platform.Lifecycle.RefusalEventLog.Write(unfit, ui: true);
+                if (Core.Lifecycle.UiStart.RefusalToSay(unfit, e.Args) is { } said)
+                {
+                    _ = MessageBox.Show(said, "ScreenTrail", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+
+                Shutdown(0);
+                return;
+            }
+        }
+
         // Dark for the screenshot harnesses below, which set each theme they draw. The application takes
         // the technician's Settings, Appearance choice (ST-070), Windows' app mode until they choose, read
         // before any window opens so nothing is drawn dark and repainted; it no longer loads the dark
@@ -145,18 +168,6 @@ public partial class App : Application, IDisposable
             // of the day begins by focusing a remote-support tool, not by opening us, and the pill and the tray
             // icon are the whole interface until there is a draft to review. A start from Start opens it.
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
-
-            // ST-112, INV-6: the same check the service makes. An elevated UI (Run as administrator, or a
-            // restart by Restart Manager from another program's elevated installer) opens links in an elevated
-            // browser and is not the technician's; another user's is not either. Refused quietly, recorded in
-            // the Application log, before it registers for restart or touches the pipe.
-            var unfit = Core.Lifecycle.StartGuard.Decide(Platform.Lifecycle.StartFactsReader.Read());
-            if (unfit != Core.Lifecycle.StartRefusal.None)
-            {
-                _ = Platform.Lifecycle.RefusalEventLog.Write(unfit, ui: true);
-                Shutdown(0);
-                return;
-            }
 
             // Review findings D-02 and D-03: one copy per user and session. A second start asks the running one
             // for its window when it was asked for one (from Start, say), and exits; two copies made two tray
