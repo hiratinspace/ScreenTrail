@@ -37,7 +37,46 @@ curl_image="curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907
 compose() { docker compose -p "$project" -f "$here/compose.yaml" --env-file "$scratch/compose.env" "$@"; }
 fail() { echo "::error::deploy smoke: $*" >&2; exit 1; }
 pass() { echo "ok      $*"; }
-with_timeout() { if command -v timeout >/dev/null 2>&1; then timeout "$@"; else shift; "$@"; fi; }
+
+# with_timeout SECONDS COMMAND...: `timeout`, or the same thing in Python where there is none (some Macs).
+# The exit status is timeout's: the command's own, 128 plus the signal that ended it, 124 when the limit
+# did, 126 or 127 when it could not be started. The command gets a session of its own, so whatever it
+# started is stopped with it, and is killed if it is still there ten seconds after being asked to stop.
+with_timeout() {
+    if command -v timeout >/dev/null 2>&1; then timeout "$@"; else python3 -I -c "$timeout_py" "$@"; fi
+}
+timeout_py='
+import os, signal, subprocess, sys
+
+def send(number):
+    try:
+        os.killpg(child.pid, number)
+    except (ProcessLookupError, PermissionError):
+        pass  # Nothing is left in the group, or only what has already ended.
+
+def stop(number, status):
+    send(number)
+    try:
+        child.wait(10)
+    except subprocess.TimeoutExpired:
+        status = 128 + signal.SIGKILL
+    send(signal.SIGKILL)
+    child.wait()
+    sys.exit(status)
+
+try:
+    child = subprocess.Popen(sys.argv[2:], start_new_session=True)
+except OSError as error:
+    print(f"with_timeout: {error}", file=sys.stderr)
+    sys.exit(127 if isinstance(error, FileNotFoundError) else 126)
+for caught in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+    signal.signal(caught, lambda number, frame: stop(number, 128 + number))
+try:
+    status = child.wait(float(sys.argv[1]))
+except subprocess.TimeoutExpired:
+    stop(signal.SIGTERM, 124)
+sys.exit(status if status >= 0 else 128 - status)
+'
 
 cleanup() {
     local status=$?
