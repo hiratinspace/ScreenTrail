@@ -2899,7 +2899,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC11 (Windows) With 60 set in the web admin, a session that ends counts down from 60 on the pill, and Settings, Privacy offers 60, 90 and 120. The picker by keyboard and with Narrator, in both themes.
 - **Blocked By:** ST-187 (both change the policy and the pipe contract), ST-173 (the wait itself).
 - **Laptop:** AC11
-- **Status:** Building.
+- **Status:** Built (2026-12-25), draft pull request #502, not merged. Merge after ST-187. AC11 needs Windows.
 
 ---
 
