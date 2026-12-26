@@ -100,9 +100,9 @@ numbers and ITINs, API keys and tokens, private key blocks, BitLocker recovery k
 setup key and `otpauth://` secret, password fields, passwords beside a password label (in English and in
 the other languages the sign-in check knows), every cell of a table's Password column, a password in a
 web address, a Wi-Fi key as Windows lists it, the password on a `net use`, `net user`, `psexec -p`,
-`cmdkey`, `-Password`, `--password`, `ConvertTo-SecureString`, `curl -u`, `sqlcmd -P` or `schtasks /rp`
-command line (after `net use`, `net user` and `psexec -p`, and unquoted after `sqlcmd -P` and
-`schtasks /rp`, only when it looks like a password), and any patterns the technician adds in
+`cmdkey`, `-Password`, `--password`, `ConvertTo-SecureString`, `curl -u` (or `--proxy-user`),
+`sqlcmd -P` (or `-z`) or `schtasks /rp` (or `/p`) command line (after `net use`, `net user` and `psexec
+-p`, and unquoted on a `sqlcmd` or `schtasks` line, only when it looks like a password), and any patterns the technician adds in
 Settings (the tenant's policy does not carry patterns yet). In an installed copy the four built-in
 switches (cards, social security numbers, API keys, passwords) cannot be switched off; until the
 tenant's policy can set which rules are required, that is the rule for every installed device. Built and

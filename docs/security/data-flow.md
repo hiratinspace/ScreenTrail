@@ -134,12 +134,12 @@ are written for the United States. What they mask:
   lists it ("Key Content") or as said ("the wifi key is ..."); every cell of a table's Password column,
   where the header stands as a column of its own with another column beside it; and on a command line
   the password of `net use`, `net user`, `psexec -p`, `cmdkey /pass:`, `-Password`, `--password`,
-  `ConvertTo-SecureString`, `curl -u user:password` (and `--user`), `sqlcmd -P` and `schtasks /rp`. After
-  `net use`, `net user` and `psexec -p`, and after a space and without quotes after `sqlcmd -P` and
-  `schtasks /rp`, the value is masked only when it looks like a password (a digit, a capital inside it, a
-  symbol, or twelve characters or more), so a plain word given there is not. `runas` takes no
-  password on its command line; the password it asks for is masked like any other beside its label, if the
-  window shows it.
+  `ConvertTo-SecureString`, `curl -u user:password` (and `--user`, `-U` and `--proxy-user`), `sqlcmd -P`,
+  `-z` and `-Z`, and `schtasks /rp` and `/p`. After `net use`, `net user` and `psexec -p`, and after a
+  space and without quotes on a `sqlcmd` or `schtasks` line, the value is masked only when it looks like a
+  password (a digit, a capital inside it, a symbol, or twelve characters or more), so a plain word given
+  there is not. `runas` takes no password on its command line; the password it asks for is masked like any
+  other beside its label, if the window shows it.
 
 Built and not switched on: Medicare, passport, driver's licence, bank routing (with its checksum) and
 bank account numbers, each masked only beside its label. They wait for a measurement of how much
