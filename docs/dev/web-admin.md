@@ -87,6 +87,8 @@ Open `http://localhost:5173`, sign in with an address on the allowlist, name the
    (or on **Refresh**) the device appears under Technicians and devices, and the seat count goes up.
 3. **Policy**: change retention or lock local-only and **Save policy**. Devices pick it up within the
    hour (ST-047's sync).
+4. **Integrations → Publishes** lists what technicians published, newest first (ST-188). With the demo PSA
+   on, nothing is recorded, so the list stays empty.
 
 The sign-in page asks the backend for a one-time nonce (`POST /v1/admin/session/nonce`) before it draws
 Google's button, so the backend must be up for the button to appear; without it the page says it could

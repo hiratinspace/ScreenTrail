@@ -212,7 +212,8 @@ rules or cannot be read is applied at its strictest (local-only on, every rule o
 
 **3.5 ⚠ Does the backend store screenshots?**
 No. There is no table that could hold a frame, a transcript or a note; a bundle is held in memory for one
-request and let go, and the backend's tests count every row in every table before and after a draft.
+request and let go, and the backend's tests count every row in every table before and after a draft and a
+publish. What it writes about a publish is a record with no text in it (5.6).
 *(INV-7. The backend is built and runs locally; it is not yet deployed: ST-007.)*
 
 **3.6 What is the hosted model provider?**
@@ -232,7 +233,7 @@ ids and timings. Nothing unredacted is ever in the bundle to send (INV-1). With 
 its safety checks decline may be run again on a second Anthropic model (Claude Opus 5 or Opus 4.8, chosen by Anthropic) inside the same
 call, and after such a fallback Anthropic keeps a content-hash routing record, not the content, for about
 an hour so the conversation stays on that model (not kept for zero-data-retention organizations). The pictures are sent inline
-rather than uploaded, so none is left in the provider's file storage, and the backend keeps nothing
+rather than uploaded, so none is left in the provider's file storage, and the backend keeps none of it
 (INV-7). A per-tenant daily spending cap is checked before the call. OpenAI could be added behind the same
 interface. *(ST-063; Claude added 2026-10-28.)*
 
@@ -330,6 +331,16 @@ written) and how many rows are missing from the end, so a reader can compare the
 The service writes the JSON export to a file in the same pass that verifies the chain, and the
 technician chooses where to keep it, anywhere outside ScreenTrail's own folder. A copy the UI did not collect is removed by the next export, and by "Delete
 everything".
+
+**5.6 Is there a record of publishes outside the PC?**
+Yes, on the backend, for the company's owner. One row for each publish or retry that is sent on: the
+technician and the PC, the time, the session's id, the ticket's id, the note type, which of the note, the
+time entry and the article were sent, the time entry's minutes, and how many landed and failed. No note
+text, ticket summary, customer name or screenshot; there is no column for them. The owner sees it in the web
+admin (Integrations, Publishes); a technician's sign-in cannot read it, and an owner sees only their own
+company's. Rows are kept for 400 days, then no longer shown and deleted by a daily task. Offboarding the
+company deletes them at once. Backups made earlier hold a copy until they expire. If the row cannot be
+written, the publish still stands and the server's log says a record is missing. *(INV-7, INV-10; ST-188.)*
 
 ---
 
