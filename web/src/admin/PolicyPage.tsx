@@ -170,7 +170,7 @@ export function PolicyPage({ api }: Props) {
           checked={draft.redactEmailsRequired}
           onChange={(v) => set('redactEmailsRequired', v)}
         />
-        <div role="group" aria-label="On in every installed copy" aria-describedby="mask-installed-hint">
+        <div className="checks" role="group" aria-label="On in every installed copy" aria-describedby="mask-installed-hint">
           <p id="mask-installed-hint" className="hint">
             Installed copies of ScreenTrail always mask these four, whatever is ticked here. The ticks matter only for
             development copies.
