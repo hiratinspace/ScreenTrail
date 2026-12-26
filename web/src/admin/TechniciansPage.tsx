@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { AdminApi, CreatedInvite, Technicians } from '../api';
+import { DeviceSignIn, DeviceVersion } from './DeviceSignIn';
 import { ErrorBanner } from './ErrorBanner';
 import { absoluteTime, messageOf } from './format';
 import { Time } from './Time';
@@ -46,6 +47,8 @@ export function TechniciansPage({ api }: Props) {
               </strong>{' '}
               seats in use
             </>
+          ) : error ? (
+            'Seats not known'
           ) : (
             'Loading seats'
           )}
@@ -70,14 +73,24 @@ export function TechniciansPage({ api }: Props) {
         <h2 id="devices-title" className="section-title">
           Technicians and devices
         </h2>
-        {data && <DeviceTable data={data} api={api} onChanged={load} onStatus={setStatus} onError={setError} />}
+        {data ? (
+          <div className="table-scroll">
+            <DeviceTable data={data} api={api} onChanged={load} onStatus={setStatus} onError={setError} />
+          </div>
+        ) : (
+          <p className="empty">{error ? 'The list could not be read. Choose Refresh to try again.' : 'Loading devices'}</p>
+        )}
       </section>
 
       <section className="card" aria-labelledby="invites-title">
         <h2 id="invites-title" className="section-title">
           Invites
         </h2>
-        {data && <InviteTable data={data} api={api} onChanged={load} onStatus={setStatus} onError={setError} />}
+        {data && (
+          <div className="table-scroll">
+            <InviteTable data={data} api={api} onChanged={load} onStatus={setStatus} onError={setError} />
+          </div>
+        )}
       </section>
     </>
   );
@@ -336,7 +349,10 @@ function DeviceTable({ data, api, ...list }: { data: Technicians; api: AdminApi 
                   <th scope="row">
                     <Person name={tech.displayName} email={tech.email} off={!!tech.disabledAt} />
                   </th>
-                  <td>{device.name}</td>
+                  <td>
+                    {device.name}
+                    <DeviceVersion device={device} />
+                  </td>
                   <td>
                     <Time at={device.activatedAt} />
                   </td>
@@ -353,6 +369,7 @@ function DeviceTable({ data, api, ...list }: { data: Technicians; api: AdminApi 
                         Active
                       </span>
                     )}
+                    <DeviceSignIn device={device} />
                   </td>
                   <td className="row-actions">
                     {!device.revokedAt &&

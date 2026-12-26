@@ -459,6 +459,36 @@ input[aria-invalid='true'] {
   flex-direction: column;
 }
 
+/* On a narrow window a wide table scrolls inside its card, so the page itself does not. */
+.table-scroll {
+  overflow-x: auto;
+  /* So the hidden text inside it scrolls with it. */
+  position: relative;
+}
+
+.pane:has(.table-scroll) {
+  min-width: 0;
+}
+
+/* A quiet line under a table cell's value; as <details>, one that opens to say more. */
+.note {
+  display: block;
+  max-width: 36ch;
+  color: var(--text-secondary);
+}
+
+details.note {
+  margin-top: var(--space-1);
+}
+
+.note > summary {
+  cursor: pointer;
+}
+
+.note > p {
+  margin: var(--space-1) 0 0;
+}
+
 /* State: a coloured glyph beside words in text.primary (Spec §2.1). */
 .state {
   display: inline-flex;
@@ -563,6 +593,10 @@ input[aria-invalid='true'] {
 }
 
 @media (max-width: 760px) {
+  .note {
+    min-width: 26ch;
+  }
+
   .shell {
     grid-template-columns: 1fr;
   }

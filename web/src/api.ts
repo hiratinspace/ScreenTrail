@@ -42,6 +42,15 @@ export interface Device {
   activatedAt: string;
   lastSeenAt: string | null;
   revokedAt: string | null;
+  // ST-191. Optional: a backend from before it leaves these out, and the page then says nothing about them.
+  /** Why it was revoked, as the backend's code. The page puts it in words and never shows it. */
+  revokedReason?: string | null;
+  /** When a sign-in the PC had already replaced was last used. */
+  tokenReuseSeenAt?: string | null;
+  /** The ScreenTrail version it last signed in with; null when it stated none. */
+  clientVersion?: string | null;
+  /** The backend's minimum version is above the version last seen. */
+  needsUpdate?: boolean;
 }
 
 export interface Technician {
