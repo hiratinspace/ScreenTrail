@@ -139,7 +139,8 @@ refuses to start with anything else, a memorable phrase of the right length incl
 names the setting, never the key. The key is used as the bytes of its text, exactly as configured.
 
 A device's refresh token and an invite code are random values kept as hashes, not signed, so they do not
-change with this key. What it signs lives for a short time: an access token for `Jwt:AccessTokenLifetime`
+change with this key. A refresh token is replaced by the next one each time the device signs in (ST-181),
+whatever this key is. What it signs lives for a short time: an access token for `Jwt:AccessTokenLifetime`
 (one hour by default; the service refuses less than 15 minutes or more than 24 hours), an admin session
 for `Admin:SessionLifetime` (at most 24 hours), a sign-in nonce for `Admin:SignInNonceLifetime`.
 
