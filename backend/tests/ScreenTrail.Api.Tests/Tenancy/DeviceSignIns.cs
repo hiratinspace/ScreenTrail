@@ -53,7 +53,8 @@ internal sealed class SignInHost : IDisposable
     private readonly WebApplicationFactory<Program> _host;
 
     /// <param name="unlimited">Lifts the count of exchanges per device, for a test that sends many at one moment.</param>
-    public SignInHost(ApiFixture api, string mode = "report", int idleDays = 60, HeldClock? clock = null, bool unlimited = false, params IInterceptor[] interceptors)
+    /// <param name="realTime">Leaves the machine's clock in place, for a test whose requests run at once and must be told apart by when they committed.</param>
+    public SignInHost(ApiFixture api, string mode = "report", int idleDays = 60, HeldClock? clock = null, bool unlimited = false, bool realTime = false, params IInterceptor[] interceptors)
     {
         _api = api;
         Clock = clock ?? new HeldClock();
@@ -63,7 +64,11 @@ internal sealed class SignInHost : IDisposable
             _ = builder.UseSetting("Devices:IdleSignOutDays", idleDays.ToString(System.Globalization.CultureInfo.InvariantCulture));
             _ = builder.ConfigureServices(services =>
             {
-                Clock.Install(services);
+                if (!realTime)
+                {
+                    Clock.Install(services);
+                }
+
                 _ = services.RemoveAll<ILoggerProvider>();
                 _ = services.AddSingleton<ILoggerProvider>(new ScrubbingLoggerProvider(Log, LogLevel.Information));
                 if (unlimited)
@@ -203,5 +208,75 @@ internal sealed class Pc(string token)
         {
             Stored = next;
         }
+    }
+}
+
+/// <summary>
+/// Runs a rival right after the first statement that matches has executed, inside whatever transaction it
+/// ran in, and waits for the rival up to <paramref name="waitFor"/>: the interleaving a race needs, made to
+/// happen every time. <see cref="RivalFinished"/> says whether the rival was done within that wait, which
+/// is false when it was held by a lock this side had taken.
+/// </summary>
+internal sealed class AfterStatement(Func<string, bool> matches, Func<Task> rival, TimeSpan waitFor) : DbCommandInterceptor
+{
+    private int _fired;
+
+    public bool Fired => Volatile.Read(ref _fired) == 1;
+
+    public bool? RivalFinished { get; private set; }
+
+    public Task? Rival { get; private set; }
+
+    public override async ValueTask<int> NonQueryExecutedAsync(System.Data.Common.DbCommand command, CommandExecutedEventData eventData, int result, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        await RunRivalAsync(command.CommandText).ConfigureAwait(false);
+        return await base.NonQueryExecutedAsync(command, eventData, result, cancellationToken).ConfigureAwait(false);
+    }
+
+    public override async ValueTask<System.Data.Common.DbDataReader> ReaderExecutedAsync(System.Data.Common.DbCommand command, CommandExecutedEventData eventData, System.Data.Common.DbDataReader result, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        await RunRivalAsync(command.CommandText).ConfigureAwait(false);
+        return await base.ReaderExecutedAsync(command, eventData, result, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task RunRivalAsync(string sql)
+    {
+        if (!matches(sql) || Interlocked.Exchange(ref _fired, 1) == 1)
+        {
+            return;
+        }
+
+        Rival = rival();
+        var first = await Task.WhenAny(Rival, Task.Delay(waitFor)).ConfigureAwait(false);
+        RivalFinished = first == Rival;
+    }
+}
+
+/// <summary>Every command a context sends, with the transaction it ran in, in order.</summary>
+internal sealed class StatementRecorder : DbCommandInterceptor
+{
+    public System.Collections.Concurrent.ConcurrentQueue<(string Sql, System.Data.Common.DbTransaction? Transaction)> Commands { get; } = new();
+
+    public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(System.Data.Common.DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        Commands.Enqueue((command.CommandText.TrimStart(), command.Transaction));
+        return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+    }
+
+    public override ValueTask<InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(System.Data.Common.DbCommand command, CommandEventData eventData, InterceptionResult<System.Data.Common.DbDataReader> result, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        Commands.Enqueue((command.CommandText.TrimStart(), command.Transaction));
+        return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+    }
+
+    public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(System.Data.Common.DbCommand command, CommandEventData eventData, InterceptionResult<object> result, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        Commands.Enqueue((command.CommandText.TrimStart(), command.Transaction));
+        return base.ScalarExecutingAsync(command, eventData, result, cancellationToken);
     }
 }
