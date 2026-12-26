@@ -10,9 +10,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using ScreenTrail.Api.Data;
 using ScreenTrail.Api.Endpoints;
+using ScreenTrail.Api.Logging;
 using ScreenTrail.Api.Providers.ConnectWise;
 using ScreenTrail.Api.Publish;
 using ScreenTrail.Api.Summarize;
@@ -131,6 +133,71 @@ public sealed class PublishRecordTests(ApiFixture api) : IClassFixture<ApiFixtur
     }
 
     [Theory]
+    [InlineData("s-0001\0")]
+    [InlineData("s-0001\n")]
+    [InlineData("s 0001")]
+    [InlineData("s-0001\u00e9")]
+    public async Task ASessionIdThatIsNotOneIsRefusedBeforeAnythingIsSent(string sessionId)
+    {
+        // Every value the record holds is checked first, so a publish that is sent can be recorded.
+        var cw = new ScriptedConnectWise();
+        using var host = Host(cw);
+        var (who, client) = await ConnectedAsync(host);
+        using var disposed = client;
+
+        using var response = await client.PostAsJsonAsync(Publish, Bundle() with { SessionId = sessionId }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("That session id is not an identifier.", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        Assert.Empty(cw.Requests);
+        Assert.Empty(await RowsAsync(who.TenantId));
+    }
+
+    [Fact]
+    public async Task ASessionIdAsTheClientMakesThemIsPublishedAndRecorded()
+    {
+        // SessionMachine: a new Guid in its "D" form, which every stored session has.
+        using var host = Host(new ScriptedConnectWise());
+        var (who, client) = await ConnectedAsync(host);
+        using var disposed = client;
+        var id = Guid.NewGuid().ToString("D");
+
+        using var response = await client.PostAsJsonAsync(Publish, Bundle() with { SessionId = id }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(id, Assert.Single(await RowsAsync(who.TenantId)).SessionId);
+    }
+
+    [Fact]
+    public void TheLongestOfEachValueThatPassesTheChecksFitsItsColumn()
+    {
+        // Postgres refuses a longer value and SQLite does not, so the widths are compared here.
+        var longest = Bundle() with
+        {
+            SessionId = new string('s', 64),
+            TicketId = new string('9', PublishLimits.MaxTicketIdLength),
+            NoteType = "discussion",
+            Minutes = PublishLimits.MaxMinutes,
+            Destinations = [.. Destinations.Known],
+        };
+        Assert.Null(PublishLimits.Check(longest));
+        int Width(string property) => typeof(PublishEvent).GetProperty(property)!.GetCustomAttributes(typeof(System.ComponentModel.DataAnnotations.MaxLengthAttribute), false)
+            .Cast<System.ComponentModel.DataAnnotations.MaxLengthAttribute>().Single().Length;
+
+        Assert.True(longest.SessionId.Length <= Width(nameof(PublishEvent.SessionId)));
+        Assert.True(longest.TicketId.Length <= Width(nameof(PublishEvent.TicketId)));
+        Assert.True(longest.NoteType.Length <= Width(nameof(PublishEvent.NoteType)));
+        Assert.True(string.Join(',', longest.Destinations).Length <= Width(nameof(PublishEvent.Destinations)));
+        Assert.NotNull(PublishLimits.Check(longest with { SessionId = longest.SessionId + "s" }));
+        Assert.NotNull(PublishLimits.Check(longest with { TicketId = longest.TicketId + "9" }));
+        Assert.NotNull(PublishLimits.Check(longest with { NoteType = "discussion " }));
+        Assert.NotNull(PublishLimits.Check(longest with { Minutes = PublishLimits.MaxMinutes + 1 }));
+        Assert.NotNull(PublishLimits.Check(longest with { Minutes = -1 }));
+        Assert.NotNull(PublishLimits.Check(longest with { Destinations = ["ticket_note", "ticket_note,x"] }));
+        Assert.NotNull(PublishLimits.Check(longest with { Destinations = ["ticket_note", null!] }));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task ARecordThatCannotBeWrittenChangesNothingAboutThePublish(bool hangs)
@@ -139,8 +206,10 @@ public sealed class PublishRecordTests(ApiFixture api) : IClassFixture<ApiFixtur
         // told it landed, and nothing invites them to send it again.
         var cw = new ScriptedConnectWise();
         var broken = new NoRecord(hangs);
+        using var sink = new StringWriter();
         using var host = Host(cw, services =>
         {
+            _ = services.AddLogging(logging => logging.AddProvider(new ScrubbingLoggerProvider(TextWriter.Synchronized(sink), LogLevel.Warning)));
             _ = services.ConfigureDbContext<ScreenTrailContext>(options => options.AddInterceptors(broken));
             _ = services.Configure<PublishOptions>(options => options.RecordLimit = hangs ? TimeSpan.FromMilliseconds(200) : options.RecordLimit);
         });
@@ -156,6 +225,11 @@ public sealed class PublishRecordTests(ApiFixture api) : IClassFixture<ApiFixtur
         Assert.Single(cw.Requests, r => r.RequestUri!.AbsolutePath.EndsWith("/notes", StringComparison.Ordinal));
         Assert.Single(cw.Requests, r => r.RequestUri!.AbsolutePath.EndsWith("/time/entries", StringComparison.Ordinal));
         Assert.Empty(await RowsAsync(who.TenantId));
+
+        // Said once, with whose publish it was, as ids and nothing else.
+        var line = Assert.Single(sink.ToString().Split('\n'), l => l.Contains("was not recorded", StringComparison.Ordinal));
+        Assert.All(new[] { who.TenantId, who.UserId, who.DeviceId }, id => Assert.Contains(id.ToString(), line, StringComparison.Ordinal));
+        Assert.DoesNotContain("48213", line, StringComparison.Ordinal);
     }
 
     [Fact]

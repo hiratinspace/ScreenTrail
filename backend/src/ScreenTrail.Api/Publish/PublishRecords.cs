@@ -44,7 +44,7 @@ public static partial class PublishRecords
     /// <summary>
     /// Writes the row for one publish that has ended. Never throws: the note is on the ticket whatever
     /// happens here, and an error in its place would have the technician send it again. A row that could
-    /// not be written is said in the log, by the exception's type.
+    /// not be written is said in the log, by whose publish it was (ids only) and the exception's type.
     /// </summary>
     /// <param name="scopes">For a database context of the row's own, so nothing the publish left unsaved is saved with it or fails it.</param>
     /// <param name="answer">What became of each destination, or null when the publish ended with no answer (the caller had gone).</param>
@@ -79,7 +79,7 @@ public static partial class PublishRecords
         }
         catch (Exception e)
         {
-            NotRecorded(log, e.GetType().Name);
+            NotRecorded(log, who.TenantId, who.UserId, who.DeviceId, e.GetType().Name);
         }
     }
 
@@ -167,6 +167,6 @@ public static partial class PublishRecords
         return true;
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "A publish was not recorded ({ExceptionType}). The publish itself is unaffected.")]
-    private static partial void NotRecorded(ILogger logger, string exceptionType);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A publish by technician {UserId} of tenant {TenantId} from device {DeviceId} was not recorded ({ExceptionType}). The publish itself is unaffected.")]
+    private static partial void NotRecorded(ILogger logger, Guid tenantId, Guid userId, Guid deviceId, string exceptionType);
 }
