@@ -231,21 +231,15 @@ public sealed class DeviceCredentialFileTests : IDisposable
     [Fact]
     public void ABackupThatWillNotGoIsReportedAndStillNeverUsed()
     {
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "Read-only folders do not refuse a delete there; the Windows suite holds the file open instead.");
         var file = Store();
         file.Save(First);
         file.Save(Second);
         File.Delete(Main);
-        Mode(_directory, UnixFileMode.UserRead | UnixFileMode.UserExecute);
-        try
+        using (Refusing(Backup, _directory, UnixFileMode.UserRead | UnixFileMode.UserExecute))
         {
             Assert.ThrowsAny<Exception>(file.Clear);
             Assert.True(File.Exists(Backup));
             Assert.Null(file.Load());
-        }
-        finally
-        {
-            Mode(_directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
     }
 
@@ -270,15 +264,40 @@ public sealed class DeviceCredentialFileTests : IDisposable
     [Fact]
     public void ABackupThatCannotBeWrittenDoesNotStopTheSave()
     {
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "File modes.");
         var file = Store();
         file.Save(First);
         file.Save(Second);
-        Mode(Backup, UnixFileMode.UserRead);
+        var kept = File.ReadAllBytes(Backup);
 
-        file.Save(Third);
+        using (Refusing(Backup, Backup, UnixFileMode.UserRead))
+        {
+            file.Save(Third);
+        }
 
         Assert.Equal(Third, file.Load());
+        Assert.Equal(kept, File.ReadAllBytes(Backup));
+    }
+
+    /// <summary>
+    /// Has the system refuse to change or delete <paramref name="file"/> until disposed: on Windows another
+    /// program holds it, elsewhere the permissions of <paramref name="guarded"/> say so.
+    /// </summary>
+    private static IDisposable Refusing(string file, string guarded, UnixFileMode mode) =>
+        OperatingSystem.IsWindows() ? File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read) : new ModeFor(guarded, mode);
+
+    private sealed class ModeFor : IDisposable
+    {
+        private readonly string _path;
+        private readonly UnixFileMode _before;
+
+        public ModeFor(string path, UnixFileMode mode)
+        {
+            _path = path;
+            _before = OperatingSystem.IsWindows() ? default : File.GetUnixFileMode(path);
+            Mode(path, mode);
+        }
+
+        public void Dispose() => Mode(_path, _before);
     }
 
     [Fact]
