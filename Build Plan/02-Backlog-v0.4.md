@@ -2877,7 +2877,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC5 `docs/security/key-rotation.md` gives those steps, and no document tells a new deployment to change the setting.
 - **Blocked By:** Nothing.
 - **Laptop:** Nothing.
-- **Status:** Building.
+- **Status:** Built (2026-12-25), draft pull request #499, not merged.
 
 ---
 
