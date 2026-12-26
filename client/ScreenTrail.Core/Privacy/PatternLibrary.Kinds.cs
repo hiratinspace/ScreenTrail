@@ -366,13 +366,13 @@ internal static partial class PatternLibrary
     // option's value ("-S docker"), so an argument that is a command's name does not hide a password.
     // The l of curl is read as 1, I or |.
     [GeneratedRegex(
-        @"(?<![\w-])(?i:cur[l1|i](?:\.exe)?)(?!\w)|(?<!\S)(?<!-\w\s)(?<other>docker|podman)(?=\s)",
+        @"(?<![\w-])(?i:cur[l1|i](?:\.exe)?)(?!\w)|(?<!\S)(?<!-\w\s)(?<other>(?:docker|podman)(?=\s{1,4}(?:run|exec|create|container|compose)\s)|rsync(?=\s{1,4}-))",
         RegexOptions.CultureInvariant,
         BuiltInTimeoutMs)]
     private static partial Regex CurlCommand();
 
     [GeneratedRegex(
-        @"(?<![\w-])(?i:sqlcmd(?:\.exe)?)(?!\w)|(?<!\S)(?<!-\w\s)(?<other>ssh|scp|sftp|pscp|psftp|plink|docker|podman|rsync|grep|nmap|mkdir|(?:Get|Set|New|Remove|Import|Export|Copy|Move|Test|Start|Stop|Invoke|Select|Where|Out|Write|Install|ConvertTo|ConvertFrom)-[A-Z][A-Za-z]{1,40})(?=\s)",
+        @"(?<![\w-])(?i:sqlcmd(?:\.exe)?)(?!\w)|(?<!\S)(?<!-\w\s)(?<other>ssh|scp|sftp|pscp|psftp|plink|(?:docker|podman)(?=\s{1,4}(?:run|exec|create|container|compose)\s)|rsync|grep|nmap|mkdir|(?:Get|Set|New|Remove|Import|Export|Copy|Move|Test|Start|Stop|Invoke|Select|Where|Out|Write|Install|ConvertTo|ConvertFrom)-[A-Z][A-Za-z]{1,40})(?=\s)",
         RegexOptions.CultureInvariant,
         BuiltInTimeoutMs)]
     private static partial Regex SqlcmdCommand();

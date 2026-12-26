@@ -28,6 +28,8 @@ public sealed class CommandLineSecretTests
     [InlineData("curl -u admin:sunshine https://nas01.example", "sunshine")]
     [InlineData("curl -u admin:pa:ss@w0rd https://nas01.example", "pa:ss@w0rd")]
     [InlineData("curl -H \"Content-Type: application/json; charset=utf-8\" -d \"{ a: 1 }\" -u admin:Harbour7Lamp https://nas01.example", "Harbour7Lamp")]
+    [InlineData("curl -d \"restart the docker host\" -u admin:Harbour7Lamp https://nas01.example", "Harbour7Lamp")]
+    [InlineData("docker run --rm curlimages/curl -u admin:Harbour7Lamp https://nas01.example", "Harbour7Lamp")]
     [InlineData("curl -u jo https://a.example; curl -u admin:Harbour7Lamp https://b.example", "Harbour7Lamp")]
 
     // As the engine reads it: smart quotes, a long dash, a capital, wide spaces, a space at the colon.
@@ -127,6 +129,7 @@ public sealed class CommandLineSecretTests
     [InlineData("curl -A \"Agent: 7.2\" -H \"Accept: text/plain\" https://nas01.example")]
     [InlineData("curl https://get.example/install.sh then docker run -u 1000:1000 registry.example/app")]
     [InlineData("curl -o log-$(date -u +%H:%M).txt https://nas01.example")]
+    [InlineData("curl -O https://downloads.example/agent.msi ran, then rsync -avu files:/srv/data /mnt")]
     [InlineData("libcurl sample: -u admin:letmein")]
     [InlineData("docker run -u 1000:1000 registry.example/app")]
 
