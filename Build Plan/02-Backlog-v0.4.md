@@ -3082,7 +3082,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC3 The SVG tool still works with them. The versions are named under `overrides` in `site/package.json` and can go once the tool asks for them itself.
 - **Blocked By:** Nothing.
 - **Laptop:** Nothing.
-- **Status:** Building.
+- **Status:** Built (2026-12-26), draft pull request #514, not merged.
 
 ---
 
