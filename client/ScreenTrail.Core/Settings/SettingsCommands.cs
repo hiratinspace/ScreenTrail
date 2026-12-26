@@ -95,6 +95,7 @@ public sealed class SettingsCommands(
                         EffectiveRetentionDays = applied.Retention.Days,
                         BuiltInRulesLocked = builtInRulesLocked,
                         SendHoldMinimumSeconds = PolicyApplication.SendHoldMinimumSeconds(tenant),
+                        RequiredMasking = PolicyApplication.RequiredMasking(tenant),
                     };
                 }
 
@@ -167,6 +168,10 @@ public sealed class SettingsCommands(
                     try
                     {
                         var before = _store.Load();
+                        if (ClientSettingsRules.RequiredRuleTurnedOff(before, settings, PolicyApplication.RequiredMasking(_policy())) is { } required)
+                        {
+                            return new CommandResult { RequestId = command.RequestId, Ok = false, Error = required };
+                        }
 
                         // A presented token is spent whether or not it was needed: single use.
                         var confirmed = _confirmations.Spend(set.Confirmation, DestructiveAction.ChangeSettings, caller);

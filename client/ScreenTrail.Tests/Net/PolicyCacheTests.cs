@@ -32,7 +32,7 @@ public sealed class PolicyCacheTests : IDisposable
     public void TheCacheThisBuildWritesLoadsBack()
     {
         var path = Path.Combine(_folder, "policy.json");
-        var policy = new TenantPolicy("p20260925140200000", 3, true, true, false, "pilot", true, 6, true, 6, 12, 45);
+        var policy = new TenantPolicy("p20260925140200000", 3, true, true, false, "pilot", true, 6, true, 6, 12, 45, false, true, false, true, true);
         new FilePolicyCache(path).Save(policy);
 
         Assert.Equal(policy, new FilePolicyCache(path).Load());

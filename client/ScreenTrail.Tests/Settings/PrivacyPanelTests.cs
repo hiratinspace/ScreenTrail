@@ -137,6 +137,56 @@ public sealed class PrivacyPanelTests
     }
 
     [Fact]
+    public async Task ARuleTheCompanyRequiresShowsOnAndReadOnlyAndTheTechniciansChoiceIsKept()
+    {
+        // ST-192, INV-11.
+        var own = new ClientSettings { Cards = false, Passwords = true, Emails = false };
+        var gateway = new FakePrivacy { Snapshot = new SettingsSnapshot(own, false, true, "p1", false, 7, RequiredMasking: new RequiredMasking { Cards = true, Emails = true }) };
+        var panel = new PrivacyPanel(gateway);
+        await panel.LoadAsync();
+
+        Assert.True(panel.Cards && panel.Emails);
+        Assert.Equal((true, false, true, true, false), (panel.SsnEditable, panel.CardsEditable, panel.ApiKeysEditable, panel.PasswordsEditable, panel.EmailsEditable));
+        Assert.True(panel.ABuiltInRuleSetByAdmin);
+        Assert.False(panel.HasUnsavedEdits);
+        panel.Cards = false;
+        panel.Emails = false;
+        Assert.True(panel.Cards && panel.Emails);
+
+        panel.Passwords = false;
+        Assert.True(await panel.SaveAsync());
+        Assert.Equal((false, false, false), (gateway.Saved!.Cards, gateway.Saved.Emails, gateway.Saved.Passwords));
+
+        // The company lets go of both: the technician's own choices are back.
+        gateway.Snapshot = new SettingsSnapshot(gateway.Saved, false, true, "p2", false, 7);
+        await panel.LoadAsync();
+        Assert.False(panel.Cards || panel.Emails || panel.ABuiltInRuleSetByAdmin);
+        Assert.True(panel.CardsEditable && panel.EmailsEditable);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InAnInstalledCopyOnlyTheEmailRuleIsTheCompanysToAdd(bool required)
+    {
+        // ST-192. The four are on because the copy keeps them on, which is what their line says; the email
+        // rule is the technician's until the company requires it.
+        var gateway = new FakePrivacy { Snapshot = new SettingsSnapshot(new ClientSettings { Passwords = false }, false, true, "p1", false, 7, BuiltInRulesLocked: true, RequiredMasking: required ? RequiredMasking.All : RequiredMasking.None) };
+        var panel = new PrivacyPanel(gateway);
+        await panel.LoadAsync();
+
+        Assert.False(panel.SsnEditable || panel.CardsEditable || panel.ApiKeysEditable || panel.PasswordsEditable);
+        Assert.False(panel.ABuiltInRuleSetByAdmin);
+        Assert.Equal((required, !required), (panel.Emails, panel.EmailsEditable));
+
+        // The service refuses a save with one of the four off in an installed copy, so they are sent on.
+        panel.Telemetry = true;
+        Assert.True(await panel.SaveAsync());
+        Assert.True(gateway.Saved!.Passwords);
+        Assert.False(gateway.Saved.Emails);
+    }
+
+    [Fact]
     public async Task ReloadingFollowsThePolicyAndLiftingTheLockBringsBackTheTechniciansOwnValues()
     {
         // The Settings pane is kept and reloaded on every visit, so one panel sees the policy change.

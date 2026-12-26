@@ -10,12 +10,14 @@ using ScreenTrail.Core.Detection.Registry;
 using ScreenTrail.Core.Net;
 using ScreenTrail.Core.Outbox;
 using ScreenTrail.Core.Privacy;
+using ScreenTrail.Core.Sessions;
 using ScreenTrail.Core.Settings;
 using ScreenTrail.Core.Speech;
 using ScreenTrail.Core.Store;
 using ScreenTrail.Shared.Ipc;
 using ScreenTrail.Shared.Schema;
 using ScreenTrail.Shared.Settings;
+using ScreenTrail.Tests.Sessions;
 
 namespace ScreenTrail.Tests.Settings;
 
@@ -341,6 +343,160 @@ public sealed class PolicyApplierTests : IAsyncDisposable
         Assert.DoesNotContain("4111 1111 1111 1111", afterSave, StringComparison.Ordinal);
     }
 
+    /// <summary>One of each rule's own, in the order the policy names them (ST-192).</summary>
+    private static readonly string[] Secrets = ["123-45-6789", "4111 1111 1111 1111", "ghp_abcdefghijklmnopqrstuvwxyz0123456789", "Hunter2-Test", "someone@example.com"];
+
+    private static readonly ClientSettings AllOff = new() { Ssn = false, Cards = false, ApiKeys = false, Passwords = false, Emails = false };
+
+    private static readonly TenantPolicy Requires = new("p2", 7, false, false, false, RedactSsnRequired: false, RedactCardsRequired: false, RedactApiKeysRequired: false, RedactPasswordsRequired: false, RedactEmailsRequired: true);
+
+    private static readonly TenantPolicy RequiresNothing = Requires with { Version = "p3", RedactEmailsRequired = false };
+
+    /// <summary>Which of <see cref="Secrets"/> are masked now, in speech and in a frame's text and boxes alike.</summary>
+    private static bool[] Masked(RedactionEngine engine)
+    {
+        string[] said = [$"her social is {Secrets[0]}", $"card {Secrets[1]}", $"copied {Secrets[2]}", $"password: {Secrets[3]}", $"write to {Secrets[4]}"];
+        bool[] speech = [.. said.Select((s, i) => !engine.ScrubText(s).Text.Contains(Secrets[i], StringComparison.Ordinal))];
+        bool[] frames = [.. said.Select((s, i) =>
+        {
+            var x = 0;
+            var frame = engine.RedactFrame([.. s.Split(' ').Select(w => new OcrWord(w, x += 10 + (w.Length * 10), 0, w.Length * 10, 20))]);
+            Assert.Equal(frame.Regions.Count > 0, !frame.Text.Contains(Secrets[i], StringComparison.Ordinal));
+            return frame.Regions.Count > 0;
+        })];
+
+        // In a frame the place after a password cue is masked whatever the switches say, so a frame may show more.
+        Assert.Equal<IEnumerable<bool>>([.. speech[..3], true, speech[4]], frames);
+        return speech;
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public async Task ARuleTheCompanyRequiresMasksWhateverTheTechnicianChose(int rule)
+    {
+        // ST-192, INV-11. Fetch to engine, one rule at a time, so two the wrong way round show.
+        using var rig = new Rig(AllOff);
+        _ = rig.Applier.Apply();
+        Assert.Equal<IEnumerable<bool>>([false, false, false, false, false], Masked(rig.Redaction));
+        bool[] only = [.. Enumerable.Range(0, 5).Select(i => i == rule)];
+
+        rig.Backend.Policy = new TenantPolicy("p2", 7, false, false, false, RedactSsnRequired: only[0], RedactCardsRequired: only[1], RedactApiKeysRequired: only[2], RedactPasswordsRequired: only[3], RedactEmailsRequired: only[4]);
+        Assert.True(await rig.Sync.FetchAsync(TestContext.Current.CancellationToken));
+        Assert.Equal<IEnumerable<bool>>(only, Masked(rig.Redaction));
+
+        // Neither save changes it, and once it is not required the technician's own choice is back.
+        _ = rig.Applier.Apply(AllOff with { RetentionDays = 3 });
+        _ = rig.Applier.Apply(new CaptureSettings());
+        Assert.Equal<IEnumerable<bool>>(only, Masked(rig.Redaction));
+        rig.Backend.Policy = RequiresNothing;
+        Assert.True(await rig.Sync.FetchAsync(TestContext.Current.CancellationToken));
+        Assert.DoesNotContain(true, Masked(rig.Redaction));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task APolicyThatRequiresNothingTurnsNothingOff(bool installed)
+    {
+        // ST-192. An installed copy's four stay on over a settings file that says off, and a technician's
+        // own five stay on.
+        using var rig = new Rig(installed ? AllOff : AllOff with { Ssn = true, Cards = true, ApiKeys = true, Passwords = true, Emails = true }, builtInRulesLocked: installed);
+        _ = rig.Applier.Apply();
+        var before = Masked(rig.Redaction);
+
+        rig.Backend.Policy = RequiresNothing;
+        Assert.True(await rig.Sync.FetchAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal<IEnumerable<bool>>([true, true, true, true, !installed], before);
+        Assert.Equal<IEnumerable<bool>>(before, Masked(rig.Redaction));
+    }
+
+    [Fact]
+    public async Task ARunningSessionIsMaskedMoreFromAPolicyThatArrivesAndNeverLess()
+    {
+        // ST-192. The real machine and store: what is written after each policy, in one session and the next.
+        var ct = TestContext.Current.CancellationToken;
+        MachineHarness? harness = null;
+        using var rig = new Rig(new ClientSettings(), sessionRunning: () => PolicyApplier.SessionRunning(harness!.Machine.State));
+        harness = await MachineHarness.StartAsync(scrubber: rig.Redaction);
+        await using var owned = harness;
+        var machine = harness.Machine;
+        machine.StateChanged += rig.Applier.SessionChanged;
+        _ = rig.Applier.Apply();
+        var line = 0;
+
+        async Task<bool> MasksAsync()
+        {
+            var id = $"t-{++line}";
+            Assert.True(await machine.TryAppendTranscriptAsync(new TranscriptSegment { Id = id, TsMs = machine.NowMs, EndMs = machine.NowMs + 10, Speaker = Speaker.Tech, Text = $"write to {Secrets[4]}" }, ct));
+            var stored = (await harness.Store.LoadSessionAsync(machine.SessionId!, ct))!.Transcript.Single(s => s.Id == id);
+            return !stored.Text.Contains(Secrets[4], StringComparison.Ordinal);
+        }
+
+        async Task ArrivesAsync(TenantPolicy policy)
+        {
+            rig.Backend.Policy = policy;
+            Assert.True(await rig.Sync.FetchAsync(ct));
+        }
+
+        Assert.True(await machine.StartAsync(new RemoteTool { Kind = RemoteToolKind.Rdp }, ct: ct));
+        Assert.False(await MasksAsync());
+
+        await ArrivesAsync(Requires);
+        Assert.True(await MasksAsync());
+
+        // Not required any more, and a save as well: this session goes on as it was, a pause included.
+        await ArrivesAsync(RequiresNothing);
+        _ = rig.Applier.Apply(new ClientSettings { RetentionDays = 3 });
+        Assert.True(await MasksAsync());
+        Assert.True(await machine.PauseAsync(ct));
+        Assert.True(await machine.ResumeAsync(ct));
+        Assert.True(await MasksAsync());
+
+        // The next one follows the policy as it now is, with no new fetch.
+        Assert.True(await machine.StopAsync(ct: ct));
+        Assert.True(await machine.StartAsync(new RemoteTool { Kind = RemoteToolKind.Rdp }, ct: ct));
+        Assert.False(await MasksAsync());
+    }
+
+    [Theory]
+    [InlineData(SessionState.Recording, true)]
+    [InlineData(SessionState.Paused, true)]
+    [InlineData(SessionState.Suppressed, true)]
+    [InlineData(SessionState.Finalizing, true)]
+    [InlineData(SessionState.Idle, false)]
+    [InlineData(SessionState.DraftReady, false)]
+    [InlineData(SessionState.DraftFailed, false)]
+    [InlineData(SessionState.DraftPending, false)]
+    public async Task ARequirementIsKeptUntilTheSessionsLastFrameIsMasked(SessionState state, bool kept)
+    {
+        // ST-192. Frames wait to be read while a session finalizes, so it counts as running.
+        using var rig = new Rig(new ClientSettings(), sessionRunning: () => PolicyApplier.SessionRunning(state));
+        rig.Backend.Policy = Requires;
+        Assert.True(await rig.Sync.FetchAsync(TestContext.Current.CancellationToken));
+
+        rig.Backend.Policy = RequiresNothing;
+        Assert.True(await rig.Sync.FetchAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal(kept, Masked(rig.Redaction)[4]);
+    }
+
+    [Fact]
+    public void TheServiceTellsTheApplierWhenASessionRunsAndWhetherThePcIsActivated()
+    {
+        // The composition root runs only on Windows; without these three a policy would lower a running
+        // session's masking, hold a lifted rule for ever, or read a lost policy file as nothing required.
+        var host = File.ReadAllText(SettingsCommandsTests.Repo.File("client", "ScreenTrail.Service", "Host", "CaptureHost.cs"));
+
+        Assert.Contains("sessionRunning: () => PolicyApplier.SessionRunning(machine.State)", host, StringComparison.Ordinal);
+        Assert.Contains("machine.StateChanged += applier.SessionChanged;", host, StringComparison.Ordinal);
+        Assert.Contains("activated: () => device.Activated", host, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ASettingsDocumentWithNoListsIsAppliedWithEmptyOnes()
     {
@@ -485,7 +641,7 @@ public sealed class PolicyApplierTests : IAsyncDisposable
     /// </summary>
     private sealed class Rig : IDisposable
     {
-        public Rig(ClientSettings? settings = null, CaptureSettings? capture = null, bool builtInRulesLocked = false)
+        public Rig(ClientSettings? settings = null, CaptureSettings? capture = null, bool builtInRulesLocked = false, Func<bool>? sessionRunning = null)
         {
             Egress = new EgressPolicy(EgressSettings.ForBackend(Address, SpeechModels.Hosts));
             Http = new HttpClient(new EgressGuard(Egress, Backend)) { BaseAddress = Address };
@@ -493,7 +649,7 @@ public sealed class PolicyApplierTests : IAsyncDisposable
             var registry = RemoteToolRegistry.Load(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Registry", "remote-tools.json")));
             Scope = new ScopePolicy(registry, new ScopeOptions { Exclusions = ExclusionList.Load(Exclusions) });
             Trigger = new SessionTrigger(Scope);
-            Applier = new PolicyApplier(Sync, settings ?? new ClientSettings(), capture ?? new CaptureSettings(), Egress, Retention, Scope, Trigger, Sampler, Redaction, builtInRulesLocked);
+            Applier = new PolicyApplier(Sync, settings ?? new ClientSettings(), capture ?? new CaptureSettings(), Egress, Retention, Scope, Trigger, Sampler, Redaction, builtInRulesLocked, sessionRunning);
         }
 
         public ScriptedBackend Backend { get; } = new();

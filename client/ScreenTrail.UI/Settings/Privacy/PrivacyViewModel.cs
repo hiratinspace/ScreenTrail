@@ -80,9 +80,29 @@ public sealed partial class PrivacyViewModel : ObservableObject
     [ObservableProperty]
     public partial bool RetentionEditable { get; set; } = true;
 
-    /// <summary>False in an installed build, where the four built-in rules stay on (DEC-06).</summary>
+    /// <summary>False where the rule stays on: in an installed build for the first four (DEC-06), and where the company requires it (ST-192).</summary>
     [ObservableProperty]
-    public partial bool BuiltInRulesEditable { get; set; } = true;
+    public partial bool SsnEditable { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool CardsEditable { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool ApiKeysEditable { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool PasswordsEditable { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool EmailsEditable { get; set; } = true;
+
+    /// <summary>"Set by your ScreenTrail admin" under the four, when the company is why one of them is read-only.</summary>
+    [ObservableProperty]
+    public partial Visibility BuiltInRulesAdminVisibility { get; set; } = Visibility.Collapsed;
+
+    /// <summary>The same under Email addresses.</summary>
+    [ObservableProperty]
+    public partial Visibility EmailsLockVisibility { get; set; } = Visibility.Collapsed;
 
     [ObservableProperty]
     public partial Visibility BuiltInRulesLockVisibility { get; set; } = Visibility.Collapsed;
@@ -343,7 +363,13 @@ public sealed partial class PrivacyViewModel : ObservableObject
         RetentionDays = days;
         RetentionMaximum = maximum;
         RetentionEditable = !_panel.RetentionLocked;
-        BuiltInRulesEditable = !_panel.BuiltInRulesLocked;
+        SsnEditable = _panel.SsnEditable;
+        CardsEditable = _panel.CardsEditable;
+        ApiKeysEditable = _panel.ApiKeysEditable;
+        PasswordsEditable = _panel.PasswordsEditable;
+        EmailsEditable = _panel.EmailsEditable;
+        BuiltInRulesAdminVisibility = _panel.ABuiltInRuleSetByAdmin ? Visibility.Visible : Visibility.Collapsed;
+        EmailsLockVisibility = _panel.EmailsEditable ? Visibility.Collapsed : Visibility.Visible;
         BuiltInRulesLockVisibility = _panel.BuiltInRulesLocked ? Visibility.Visible : Visibility.Collapsed;
         RetentionLabel = PrivacyPanel.RetentionLine(days);
         LockedBecause = _panel.LockedBecause;

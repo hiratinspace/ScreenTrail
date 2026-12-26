@@ -146,13 +146,15 @@
                     <TextBlock Style="{StaticResource Text.TileHeading}" Text="Redaction patterns" />
                     <ContentControl Margin="8,0,0,0" VerticalAlignment="Center" Style="{StaticResource Badge.Changed}" Content="Changed" Visibility="{Binding Changed[RedactionPatterns]}" />
                 </StackPanel>
-                <CheckBox Margin="0,8,0,0" Content="Social security numbers" IsChecked="{Binding Ssn}" IsEnabled="{Binding BuiltInRulesEditable}" />
-                <CheckBox Margin="0,4,0,0" Content="Card numbers" IsChecked="{Binding Cards}" IsEnabled="{Binding BuiltInRulesEditable}" />
-                <CheckBox Margin="0,4,0,0" Content="API keys, tokens and private keys" IsChecked="{Binding ApiKeys}" IsEnabled="{Binding BuiltInRulesEditable}" />
-                <CheckBox Margin="0,4,0,0" Content="Passwords, when said or typed after a cue" IsChecked="{Binding Passwords}" IsEnabled="{Binding BuiltInRulesEditable}" />
-                <!-- DEC-06: in an installed build the four above stay on until the tenant's policy can set a floor. -->
+                <CheckBox Margin="0,8,0,0" Content="Social security numbers" IsChecked="{Binding Ssn}" IsEnabled="{Binding SsnEditable}" />
+                <CheckBox Margin="0,4,0,0" Content="Card numbers" IsChecked="{Binding Cards}" IsEnabled="{Binding CardsEditable}" />
+                <CheckBox Margin="0,4,0,0" Content="API keys, tokens and private keys" IsChecked="{Binding ApiKeys}" IsEnabled="{Binding ApiKeysEditable}" />
+                <CheckBox Margin="0,4,0,0" Content="Passwords, when said or typed after a cue" IsChecked="{Binding Passwords}" IsEnabled="{Binding PasswordsEditable}" />
+                <!-- DEC-06: in an installed build the four above stay on. ST-192: elsewhere, the ones the company requires do. -->
                 <ContentControl Style="{StaticResource Settings.Locked}" Content="{Binding BuiltInRulesLockedLine}" Visibility="{Binding BuiltInRulesLockVisibility}" />
-                <CheckBox Margin="0,4,0,0" Content="Email addresses" IsChecked="{Binding Emails}" />
+                <ContentControl Style="{StaticResource Settings.Locked}" Content="{Binding LockedBecause}" ToolTip="{Binding LockedDetail}" AutomationProperties.HelpText="{Binding LockedDetail}" Visibility="{Binding BuiltInRulesAdminVisibility}" />
+                <CheckBox Margin="0,4,0,0" Content="Email addresses" IsChecked="{Binding Emails}" IsEnabled="{Binding EmailsEditable}" />
+                <ContentControl Style="{StaticResource Settings.Locked}" Content="{Binding LockedBecause}" ToolTip="{Binding LockedDetail}" AutomationProperties.HelpText="{Binding LockedDetail}" Visibility="{Binding EmailsLockVisibility}" />
 
                 <TextBlock Margin="0,16,0,8" Style="{StaticResource Text.Label}" Text="Custom patterns (regular expressions)" />
                 <controls:Repeater x:Name="PatternList" ItemsSource="{Binding CustomPatterns}">

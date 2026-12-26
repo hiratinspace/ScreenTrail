@@ -144,6 +144,38 @@ public sealed class PrivacyViewModelTests(Accessibility.TheApplication app)
         });
     }
 
+    [Fact]
+    public async Task ARequiredRuleIsTickedAndOffLimitsInThePaneWithWhoSetIt()
+    {
+        // ST-192, over the real pane: five switches, each bound to its own rule.
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only.");
+        await app.RunAsync(async () =>
+        {
+            var gateway = new FakePrivacy();
+            var screen = new PrivacyViewModel(new PrivacyPanel(gateway), () => null, () => Task.FromResult(new ConfirmedResult(ConfirmedOutcome.Declined)));
+            var pane = new PrivacyPane { DataContext = screen };
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            string[] labels = ["Social security numbers", "Card numbers", "API keys, tokens and private keys", "Passwords, when said or typed after a cue", "Email addresses"];
+            var own = new ClientSettings { Ssn = false, Cards = false, ApiKeys = false, Passwords = false, Emails = false };
+
+            for (var rule = 0; rule < labels.Length; rule++)
+            {
+                gateway.Snapshot = new SettingsSnapshot(own, false, true, "p1", false, 7, RequiredMasking: new RequiredMasking { Ssn = rule == 0, Cards = rule == 1, ApiKeys = rule == 2, Passwords = rule == 3, Emails = rule == 4 });
+                await screen.LoadAsync();
+                await Dispatcher.Yield(DispatcherPriority.Background);
+                var boxes = labels.Select(l => Boxes(pane).Single(b => l.Equals(b.Content))).ToList();
+
+                Assert.All(boxes, (box, i) => Assert.Equal((i == rule, i != rule), (box.IsChecked == true, box.IsEnabled)));
+                Assert.Equal(rule < 4 ? Visibility.Visible : Visibility.Collapsed, screen.BuiltInRulesAdminVisibility);
+                Assert.Equal(rule == 4 ? Visibility.Visible : Visibility.Collapsed, screen.EmailsLockVisibility);
+                Assert.False(screen.HasUnsavedEdits);
+            }
+        });
+    }
+
+    private static IEnumerable<CheckBox> Boxes(DependencyObject parent) =>
+        LogicalTreeHelper.GetChildren(parent).OfType<DependencyObject>().SelectMany(child => child is CheckBox box ? [box] : Boxes(child));
+
     /// <summary>
     /// Builds the real pane, then gives it the view model, in the order SettingsPane.xaml does. Bindings made
     /// while a pane loads its XAML attach later, when the dispatcher reaches data binding, in the order the

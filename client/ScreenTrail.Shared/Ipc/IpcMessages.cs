@@ -704,7 +704,7 @@ public sealed record SettingsReported : IpcEvent
 
     /// <summary>
     /// An installed build (contract v17, DEC-06): the four built-in rules (social security numbers, cards,
-    /// API keys, passwords) stay on until the tenant's policy can set a floor, and a save that switches one
+    /// API keys, passwords) stay on whatever the tenant's policy says, and a save that switches one
     /// off is refused. <see cref="Settings"/> stays the technician's own, as for the other locks.
     /// </summary>
     [JsonPropertyName("built_in_rules_locked")]
@@ -717,6 +717,13 @@ public sealed record SettingsReported : IpcEvent
     /// </summary>
     [JsonPropertyName("send_hold_minimum_seconds")]
     public int SendHoldMinimumSeconds { get; init; }
+
+    /// <summary>
+    /// The masking rules the company requires (ST-192, contract v27): on whatever <see cref="Settings"/>
+    /// says, which keeps the technician's own choice. A save that switches one from on to off is refused.
+    /// </summary>
+    [JsonPropertyName("required_masking")]
+    public Settings.RequiredMasking RequiredMasking { get; init; } = new();
 }
 
 /// <summary>The whole document, every time. Refused with the first problem as a failed <c>result</c>.</summary>

@@ -45,6 +45,7 @@ public sealed class PipeSettingsGatewaysTests : IAsyncDisposable
                 EffectiveLocalOnly = true,
                 EffectiveRetentionDays = 30,
                 SendHoldMinimumSeconds = 45,
+                RequiredMasking = new RequiredMasking { Ssn = localOnlyLocked, ApiKeys = true, Emails = retentionLocked },
             }
             : null;
         var privacy = new PipePrivacy(await ConnectAsync());
@@ -58,6 +59,7 @@ public sealed class PipeSettingsGatewaysTests : IAsyncDisposable
         Assert.True(snapshot.EffectiveLocalOnly);
         Assert.Equal(30, snapshot.EffectiveRetentionDays);
         Assert.Equal(45, snapshot.SendHoldMinimumSeconds);
+        Assert.Equal(new RequiredMasking { Ssn = localOnlyLocked, ApiKeys = true, Emails = retentionLocked }, snapshot.RequiredMasking);
         Assert.True(snapshot.Settings.Emails);
         Assert.False(snapshot.Settings.LocalOnly);
         Assert.Equal(7, snapshot.Settings.RetentionDays);

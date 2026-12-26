@@ -7,6 +7,7 @@ using ScreenTrail.Core.Detection;
 using ScreenTrail.Core.Detection.Registry;
 using ScreenTrail.Core.Intel;
 using ScreenTrail.Core.Net;
+using ScreenTrail.Shared.Settings;
 
 namespace ScreenTrail.Tests.Net;
 
@@ -55,7 +56,7 @@ public sealed class PolicySyncTests : IDisposable
         Assert.True(await sync.FetchAsync(TestContext.Current.CancellationToken));
 
         Assert.Equal(
-            new TenantPolicy("p20260925140200000", 3, LocalOnly: true, LocalOnlyLocked: true, CaptureAllWindows: true, UpdateChannel: "pilot", UpdateChannelLocked: true, UpdateCheckHours: 6, UpdateChecksUnderLocalOnly: true, TimeIncrementMinutes: 6, TimeMinimumMinutes: 12, SendHoldSeconds: 45),
+            new TenantPolicy("p20260925140200000", 3, LocalOnly: true, LocalOnlyLocked: true, CaptureAllWindows: true, UpdateChannel: "pilot", UpdateChannelLocked: true, UpdateCheckHours: 6, UpdateChecksUnderLocalOnly: true, TimeIncrementMinutes: 6, TimeMinimumMinutes: 12, SendHoldSeconds: 45, RedactSsnRequired: false, RedactCardsRequired: false, RedactApiKeysRequired: false, RedactPasswordsRequired: false, RedactEmailsRequired: true),
             sync.Current);
         using var contract = JsonDocument.Parse(body);
         using var read = JsonDocument.Parse(JsonSerializer.Serialize(sync.Current, WebJson));
@@ -97,6 +98,8 @@ public sealed class PolicySyncTests : IDisposable
     [InlineData("localOnlyLocked", "1")]
     [InlineData("localOnlyLocked", "null")]
     [InlineData("version", "20260925")]
+    [InlineData("redactEmailsRequired", "\"false\"")]
+    [InlineData("redactPasswordsRequired", "0")]
     public async Task APolicyWithAFieldOfTheWrongTypeIsRefusedAndTheLastSyncedOneStands(string field, string value)
     {
         // The contract states the types too. A value of another type is drift as much as a missing field
@@ -184,6 +187,116 @@ public sealed class PolicySyncTests : IDisposable
         Assert.False(await offline.FetchAsync(TestContext.Current.CancellationToken));
 
         Assert.Equal(45, PolicyApplication.SendHoldMinimumSeconds(offline.Current));
+    }
+
+    private static readonly RequiredMasking BuiltIn = new() { Ssn = true, Cards = true, ApiKeys = true, Passwords = true };
+
+    private static readonly string[] MaskingFields = ["redactSsnRequired", "redactCardsRequired", "redactApiKeysRequired", "redactPasswordsRequired", "redactEmailsRequired"];
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ABackendThatNeverSaidWhichRulesAreRequiredRequiresTheFourBuiltInOnes(bool asNull)
+    {
+        // ST-192. From a backend before the fields; and the same after a restart with no network.
+        var cache = new FilePolicyCache(Path.Combine(_dir, "policy.json"));
+        var sync = new PolicySync(Client(new OneReply(Text(Without(asNull)))), () => "token", cache);
+
+        Assert.True(await sync.FetchAsync(TestContext.Current.CancellationToken));
+
+        Assert.True(sync.Current.LocalOnlyLocked);
+        Assert.Equal(BuiltIn, PolicyApplication.RequiredMasking(sync.Current));
+        Assert.Equal(BuiltIn, PolicyApplication.RequiredMasking(cache.Load()!));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnAnswerThatLeavesTheRequiredRulesOutKeepsTheLastOnesAndSoDoesARestart(bool asNull)
+    {
+        // ST-192. A backend put back to an older version must not stop requiring what the company requires.
+        var path = Path.Combine(_dir, "policy.json");
+        new FilePolicyCache(path).Save(new TenantPolicy("p1", 7, false, false, false, RedactSsnRequired: false, RedactEmailsRequired: true));
+        var sync = new PolicySync(Client(new OneReply(Text(Without(asNull)))), () => "token", new FilePolicyCache(path));
+
+        Assert.True(await sync.FetchAsync(TestContext.Current.CancellationToken));
+
+        var kept = new RequiredMasking { Cards = true, ApiKeys = true, Passwords = true, Emails = true };
+        Assert.Equal("p20260925140200000", sync.Current.Version);
+        Assert.Equal(kept, PolicyApplication.RequiredMasking(sync.Current));
+        Assert.Equal(kept, PolicyApplication.RequiredMasking(new PolicySync(Client(new OneReply(new HttpResponseMessage(HttpStatusCode.NotFound))), () => null, new FilePolicyCache(path)).Current));
+    }
+
+    [Fact]
+    public async Task WithNoNetworkTheLastRequiredRulesApply()
+    {
+        var path = Path.Combine(_dir, "policy.json");
+        new FilePolicyCache(path).Save(new TenantPolicy("p1", 7, false, false, false, RedactEmailsRequired: true));
+
+        var offline = new PolicySync(Client(new OneReply(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable))), () => "token", new FilePolicyCache(path));
+        Assert.False(await offline.FetchAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal(RequiredMasking.All, PolicyApplication.RequiredMasking(offline.Current));
+    }
+
+    [Fact]
+    public async Task RequiredRulesFromACompanyThatSavedNoPolicyCountToo()
+    {
+        // ST-192. Unlike the shortest wait: whatever the backend requires is on, so no version can lower it.
+        var body = JsonNode.Parse(Contract("response"))!.AsObject();
+        body["version"] = "default";
+        var sync = new PolicySync(Client(new OneReply(Text(body.ToJsonString()))), () => "token", new FilePolicyCache(Path.Combine(_dir, "policy.json")));
+
+        Assert.True(await sync.FetchAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal(new RequiredMasking { Emails = true }, PolicyApplication.RequiredMasking(sync.Current));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("{ \"version\": \"p1\", \"retentionDays\": 7")]
+    [InlineData("""{ "version": "p1", "retentionDays": 7, "localOnly": false, "localOnlyLocked": false, "captureAllWindows": false, "redactEmailsRequired": "yes" }""")]
+    public async Task APolicyFileThatCannotBeReadRequiresEveryRuleUntilTheNextAnswer(string damaged)
+    {
+        // ST-192. What it required is not known, so everything is, and the backend's next answer says.
+        var path = Path.Combine(_dir, "policy.json");
+        Directory.CreateDirectory(_dir);
+        await File.WriteAllTextAsync(path, damaged, TestContext.Current.CancellationToken);
+        var sync = new PolicySync(Client(new OneReply(Text(Contract("response")))), () => "token", new FilePolicyCache(path));
+
+        Assert.Equal(RequiredMasking.All, PolicyApplication.RequiredMasking(sync.Current));
+        Assert.Equal((7, false), (sync.Current.RetentionDays, sync.Current.LocalOnlyLocked));
+
+        Assert.True(await sync.FetchAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(new RequiredMasking { Emails = true }, PolicyApplication.RequiredMasking(sync.Current));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnActivatedPcWithNoPolicyFileRequiresEveryRuleAndOneNeverActivatedNone(bool activated)
+    {
+        // ST-192. An activated PC has had an answer, so a file that is gone was lost. One never activated has
+        // no company to require anything, and masks as it always did.
+        var sync = new PolicySync(Client(new OneReply(new HttpResponseMessage(HttpStatusCode.NotFound))), () => null, new FilePolicyCache(Path.Combine(_dir, "policy.json")), activated: () => activated);
+
+        Assert.Equal(activated ? RequiredMasking.All : RequiredMasking.None, PolicyApplication.RequiredMasking(sync.Current));
+    }
+
+    /// <summary>The contract's answer without the masking fields, or with each of them null.</summary>
+    private static string Without(bool asNull)
+    {
+        var body = JsonNode.Parse(Contract("response"))!.AsObject();
+        foreach (var field in MaskingFields)
+        {
+            Assert.True(body.Remove(field));
+            if (asNull)
+            {
+                body[field] = null;
+            }
+        }
+
+        return body.ToJsonString();
     }
 
     [Theory]

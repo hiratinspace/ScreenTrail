@@ -15,12 +15,13 @@ namespace ScreenTrail.Core.Settings;
 /// <param name="EffectiveRetentionDays">Retention as it is in force; shown in place of the technician's own when locked.</param>
 /// <param name="BuiltInRulesLocked">An installed build: the four built-in rules stay on (DEC-06), shown on and read-only.</param>
 /// <param name="SendHoldMinimumSeconds">The company's shortest wait before a session is sent (ST-190), 0 for none.</param>
-public sealed record SettingsSnapshot(ClientSettings Settings, bool LocalOnlyLocked, bool RetentionLocked, string PolicyVersion, bool EffectiveLocalOnly, int EffectiveRetentionDays, bool BuiltInRulesLocked = false, int SendHoldMinimumSeconds = 0)
+/// <param name="RequiredMasking">The masking rules the company requires (ST-192), shown on and read-only; none when left out.</param>
+public sealed record SettingsSnapshot(ClientSettings Settings, bool LocalOnlyLocked, bool RetentionLocked, string PolicyVersion, bool EffectiveLocalOnly, int EffectiveRetentionDays, bool BuiltInRulesLocked = false, int SendHoldMinimumSeconds = 0, RequiredMasking? RequiredMasking = null)
 {
     public static SettingsSnapshot From(SettingsReported reported)
     {
         ArgumentNullException.ThrowIfNull(reported);
-        return new(reported.Settings, reported.LocalOnlyLocked, reported.RetentionLocked, reported.PolicyVersion, reported.EffectiveLocalOnly, reported.EffectiveRetentionDays, reported.BuiltInRulesLocked, reported.SendHoldMinimumSeconds);
+        return new(reported.Settings, reported.LocalOnlyLocked, reported.RetentionLocked, reported.PolicyVersion, reported.EffectiveLocalOnly, reported.EffectiveRetentionDays, reported.BuiltInRulesLocked, reported.SendHoldMinimumSeconds, reported.RequiredMasking);
     }
 }
 
@@ -188,6 +189,28 @@ public sealed class PrivacyPanel(IPrivacyGateway gateway)
     /// </summary>
     public bool BuiltInRulesLocked { get; private set; }
 
+    /// <summary>
+    /// The rules the company requires (ST-192). Each shows on and a write that would turn it off is ignored;
+    /// a save sends the technician's own choice back unchanged, for when the company lets go of the rule.
+    /// </summary>
+    public RequiredMasking Required { get; private set; } = RequiredMasking.None;
+
+    public bool SsnEditable => !(BuiltInRulesLocked || Required.Ssn);
+
+    public bool CardsEditable => !(BuiltInRulesLocked || Required.Cards);
+
+    public bool ApiKeysEditable => !(BuiltInRulesLocked || Required.ApiKeys);
+
+    public bool PasswordsEditable => !(BuiltInRulesLocked || Required.Passwords);
+
+    public bool EmailsEditable => !Required.Emails;
+
+    /// <summary>
+    /// Whether one of the four is read-only because the company requires it. Not in an installed build,
+    /// where <see cref="BuiltInRulesLockedLine"/> already says why all four are.
+    /// </summary>
+    public bool ABuiltInRuleSetByAdmin => !BuiltInRulesLocked && (Required.Ssn || Required.Cards || Required.ApiKeys || Required.Passwords);
+
     /// <summary>Under the four switches when <see cref="BuiltInRulesLocked"/>.</summary>
     public static string BuiltInRulesLockedLine => ClientSettingsRules.BuiltInRulesLockedLine;
 
@@ -207,28 +230,32 @@ public sealed class PrivacyPanel(IPrivacyGateway gateway)
     public bool Ssn
     {
         get;
-        set => field = value || BuiltInRulesLocked;
+        set => field = value || BuiltInRulesLocked || Required.Ssn;
     } = true;
 
     public bool Cards
     {
         get;
-        set => field = value || BuiltInRulesLocked;
+        set => field = value || BuiltInRulesLocked || Required.Cards;
     } = true;
 
     public bool ApiKeys
     {
         get;
-        set => field = value || BuiltInRulesLocked;
+        set => field = value || BuiltInRulesLocked || Required.ApiKeys;
     } = true;
 
     public bool Passwords
     {
         get;
-        set => field = value || BuiltInRulesLocked;
+        set => field = value || BuiltInRulesLocked || Required.Passwords;
     } = true;
 
-    public bool Emails { get; set; }
+    public bool Emails
+    {
+        get;
+        set => field = value || Required.Emails;
+    }
 
     public IReadOnlyList<string> CustomPatterns => _patterns;
 
@@ -300,11 +327,11 @@ public sealed class PrivacyPanel(IPrivacyGateway gateway)
         LocalOnly = LocalOnlyLocked ? _loaded.LocalOnly : LocalOnly,
         RetentionDays = RetentionLocked ? _loaded.RetentionDays : RetentionDays,
         Telemetry = Telemetry,
-        Ssn = Ssn,
-        Cards = Cards,
-        ApiKeys = ApiKeys,
-        Passwords = Passwords,
-        Emails = Emails,
+        Ssn = !BuiltInRulesLocked && Required.Ssn ? _loaded.Ssn : Ssn,
+        Cards = !BuiltInRulesLocked && Required.Cards ? _loaded.Cards : Cards,
+        ApiKeys = !BuiltInRulesLocked && Required.ApiKeys ? _loaded.ApiKeys : ApiKeys,
+        Passwords = !BuiltInRulesLocked && Required.Passwords ? _loaded.Passwords : Passwords,
+        Emails = Required.Emails ? _loaded.Emails : Emails,
         CustomPatterns = [.. _patterns],
         ExcludedProcesses = [.. _processes],
 
@@ -352,6 +379,7 @@ public sealed class PrivacyPanel(IPrivacyGateway gateway)
         SendHoldMinimumSeconds = snapshot.SendHoldMinimumSeconds;
         SendHoldSeconds = _loaded.SendHoldSeconds;
         BuiltInRulesLocked = snapshot.BuiltInRulesLocked;
+        Required = snapshot.RequiredMasking ?? RequiredMasking.None;
         PolicyVersion = snapshot.PolicyVersion;
         Telemetry = _loaded.Telemetry;
         Ssn = _loaded.Ssn;

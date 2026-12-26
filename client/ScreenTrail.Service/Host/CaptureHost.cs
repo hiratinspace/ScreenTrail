@@ -289,7 +289,7 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
         // row it could not write by the fault's type alone (ST-045, INV-10).
         var sender = new DraftSender(draftHttp, store, () => device.CurrentToken, styleHints: style.Hints, logger: logger);
         var psa = SigningInPsaGateway.For(new PsaGateway(draftHttp, () => device.CurrentToken, audit: store, logger: logger), device);
-        var policySync = new PolicySync(draftHttp, () => device.CurrentToken, new FilePolicyCache(Path.Combine(paths.DataDirectory, "policy.json")), TimeProvider.System, audit: store);
+        var policySync = new PolicySync(draftHttp, () => device.CurrentToken, new FilePolicyCache(Path.Combine(paths.DataDirectory, "policy.json")), TimeProvider.System, audit: store, activated: () => device.Activated);
         _policySync = policySync;
 
         // ST-098: metrics ride the same queue, so an offline afternoon queues them rather than losing
@@ -651,7 +651,7 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
             LogSettingsRefused(logger, settingsRead.Refused, captureRefused);
         }
 
-        var applier = new PolicyApplier(policySync, settingsRead.Settings, captureSettings, egressPolicy, retentionOptions, policy, trigger, sampler, redactionEngine, builtInRulesLocked: installed);
+        var applier = new PolicyApplier(policySync, settingsRead.Settings, captureSettings, egressPolicy, retentionOptions, policy, trigger, sampler, redactionEngine, builtInRulesLocked: installed, sessionRunning: () => PolicyApplier.SessionRunning(machine.State));
         applier.Applied += applied => LogPolicy(logger, applied.Version, (int)applied.Retention.TotalDays, applied.LocalOnly, applied.Enforced, applied.CaptureAllWindows);
         applySettings = settings => applier.Apply(settings);
         appliedPolicy = () => applier.ForNewSession();
@@ -661,6 +661,9 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
             return Task.CompletedTask;
         };
         _ = applier.Apply();
+
+        // ST-192: a masking rule the company lets go of during a session is let go of once it has ended.
+        machine.StateChanged += applier.SessionChanged;
         technicianLocalOnly = () => applier.TechnicianLocalOnly;
 
         // A-03 (c): a change made to either file while the service was not running is in the audit log

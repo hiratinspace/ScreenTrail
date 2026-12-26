@@ -126,8 +126,11 @@ namespace ScreenTrail.Shared.Ipc;
 ///
 /// Version 26 (ST-190): the settings reply gains <c>send_hold_minimum_seconds</c>, the company's shortest
 /// wait before a session is sent for drafting. A new member on an event, so the version moves.
+///
+/// Version 27 (ST-192): the settings reply gains <c>required_masking</c>, the masking rules the company
+/// requires. A new member on an event, so the version moves.
 /// </summary>
 public static class IpcContract
 {
-    public const int Version = 26;
+    public const int Version = 27;
 }

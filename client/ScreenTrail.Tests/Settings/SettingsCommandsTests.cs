@@ -43,6 +43,74 @@ public sealed class SettingsCommandsTests : IDisposable
     }
 
     [Fact]
+    public async Task ReadingReportsWhichRulesTheCompanyRequiresBesideTheTechniciansOwn()
+    {
+        // ST-192. Settings stays the technician's own document; the screen shows the required ones on.
+        Save(new ClientSettings { Ssn = false, Emails = false });
+        var commands = Commands(new TenantPolicy("p1", 7, false, false, false, RedactCardsRequired: false, RedactEmailsRequired: true));
+
+        var reported = Assert.IsType<SettingsReported>(await commands.ReplyToAsync(new GetSettingsCommand { RequestId = 1 }));
+
+        Assert.Equal(new RequiredMasking { Ssn = true, ApiKeys = true, Passwords = true, Emails = true }, reported.RequiredMasking);
+        Assert.False(reported.Settings.Ssn);
+        Assert.False(reported.Settings.Emails);
+    }
+
+    [Theory]
+    [InlineData("ssn", "social security numbers")]
+    [InlineData("cards", "card numbers")]
+    [InlineData("api keys", "API keys")]
+    [InlineData("passwords", "passwords")]
+    [InlineData("emails", "email addresses")]
+    public async Task ASaveThatTurnsARequiredRuleOffIsRefusedEvenWithAToken(string rule, string named)
+    {
+        // ST-192, INV-11. The screen never sends this; another program on the pipe, or a screen that was
+        // open before the policy came, can.
+        var on = new ClientSettings { Emails = true };
+        Save(on);
+        var applied = 0;
+        var commands = Commands(TenantPolicy.Default with { Version = "p1", RedactSsnRequired = rule == "ssn", RedactCardsRequired = rule == "cards", RedactApiKeysRequired = rule == "api keys", RedactPasswordsRequired = rule == "passwords", RedactEmailsRequired = rule == "emails" }, _ => applied++);
+        var off = on with { Ssn = rule != "ssn", Cards = rule != "cards", ApiKeys = rule != "api keys", Passwords = rule != "passwords", Emails = rule != "emails" };
+
+        var refused = await SaveWithTokenAsync(commands, off);
+
+        Assert.False(refused.Ok);
+        Assert.Contains(named, refused.Error, StringComparison.Ordinal);
+        Assert.Contains("Nothing was saved", refused.Error, StringComparison.Ordinal);
+        Assert.Equal(0, applied);
+        Assert.Empty(SettingChanges.Between(on, new ClientSettingsStore(Path.Combine(_dir, "settings.json")).Load()));
+
+        // One that is not required is still the technician's.
+        var other = rule == "ssn" ? on with { Cards = false } : on with { Ssn = false };
+        Assert.True((await SaveWithTokenAsync(commands, other)).Ok);
+        Assert.Equal(1, applied);
+    }
+
+    [Fact]
+    public async Task ATechniciansOwnOffFromBeforeTheRequirementIsKeptOnDiskAndMayBeTurnedOn()
+    {
+        // ST-192. Saving something else does not refuse or rewrite the choice; the engine masks regardless.
+        var own = new ClientSettings { Passwords = false, Emails = false };
+        Save(own);
+        var commands = Commands(new TenantPolicy("p1", 7, false, false, false, RedactEmailsRequired: true));
+
+        var kept = await SaveWithTokenAsync(commands, own with { Telemetry = true });
+        var stored = new ClientSettingsStore(Path.Combine(_dir, "settings.json")).Load();
+        var on = await SaveWithTokenAsync(commands, own with { Telemetry = true, Emails = true });
+
+        Assert.True(kept.Ok, kept.Error);
+        Assert.Equal((false, false, true), (stored.Passwords, stored.Emails, stored.Telemetry));
+        Assert.True(on.Ok, on.Error);
+    }
+
+    private static async Task<CommandResult> SaveWithTokenAsync(SettingsCommands commands, ClientSettings settings)
+    {
+        var window = Guid.NewGuid();
+        var token = commands.Confirm(new RequestConfirmationCommand { RequestId = 1, Action = SettingsCommands.ConfirmAction }, window)!.Token;
+        return (await commands.HandleAsync(new SetSettingsCommand { RequestId = 2, Settings = settings, Confirmation = token }, window, TestContext.Current.CancellationToken))!;
+    }
+
+    [Fact]
     public async Task ALockedFieldIsReportedAsTheAdminSetIt()
     {
         // The admin locked local-only off over a technician who had it on: sessions upload, so the
@@ -518,7 +586,7 @@ public sealed class SettingsCommandsTests : IDisposable
     }
 
     /// <summary>A file in the repository, found from the test binary the way ClientSources finds projects.</summary>
-    private static class Repo
+    internal static class Repo
     {
         public static string File(params string[] parts)
         {
