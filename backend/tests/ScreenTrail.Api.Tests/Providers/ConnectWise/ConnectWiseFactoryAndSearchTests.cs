@@ -29,7 +29,7 @@ public sealed class ConnectWiseFactoryTests : IAsyncDisposable
     public async Task ATenantWithACredentialGetsAProviderPointedAtItsSite()
     {
         await using var db = await OpenAsync();
-        var tenant = Guid.NewGuid();
+        var tenant = await db.NewTenantAsync();
         var vault = new IntegrationVault(db, Options(), TimeProvider.System);
         await vault.StoreAsync(tenant, "connectwise", "https://eu.myconnectwise.net", "acme+PUB:PRIV", TestContext.Current.CancellationToken);
         var factory = new ConnectWiseProviderFactory(vault, new OneClientFactory(), new ConnectWiseOptions { ClientId = "id" });
@@ -48,7 +48,7 @@ public sealed class ConnectWiseFactoryTests : IAsyncDisposable
         // to that tenant's site under the API path, with that tenant's key, and a trailing slash on the
         // stored site changes nothing.
         await using var db = await OpenAsync();
-        var (na, eu) = (Guid.NewGuid(), Guid.NewGuid());
+        var (na, eu) = (await db.NewTenantAsync(), await db.NewTenantAsync());
         var vault = new IntegrationVault(db, Options(), TimeProvider.System);
         await vault.StoreAsync(na, "connectwise", "https://na.myconnectwise.net", "north+PUB:PRIV", TestContext.Current.CancellationToken);
         await vault.StoreAsync(eu, "connectwise", "https://eu.myconnectwise.net/", "europe+PUB:PRIV", TestContext.Current.CancellationToken);

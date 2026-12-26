@@ -29,6 +29,7 @@ public static class Offboarding
         }
 
         var rows = 0;
+        rows += await db.PublishEvents.Where(p => p.TenantId == tenantId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
         rows += await db.DraftCosts.Where(c => c.TenantId == tenantId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
         rows += await db.SessionMetrics.Where(m => m.TenantId == tenantId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
         rows += await db.Policies.Where(p => p.TenantId == tenantId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
@@ -36,6 +37,7 @@ public static class Offboarding
         rows += await db.IntegrationChanges.Where(c => c.TenantId == tenantId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
         rows += await db.Integrations.Where(i => i.TenantId == tenantId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
         rows += await db.Invites.Where(i => i.TenantId == tenantId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        rows += await db.DeviceTokens.Where(t => t.TenantId == tenantId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
         rows += await db.Devices.Where(d => d.TenantId == tenantId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
         rows += await db.Users.Where(u => u.TenantId == tenantId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
         rows += await db.Owners.Where(o => o.TenantId == tenantId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
@@ -53,6 +55,7 @@ public static class Offboarding
         ArgumentNullException.ThrowIfNull(db);
         return
         [
+            ("publish_events", await db.PublishEvents.CountAsync(p => p.TenantId == tenantId, ct).ConfigureAwait(false)),
             ("draft_costs", await db.DraftCosts.CountAsync(c => c.TenantId == tenantId, ct).ConfigureAwait(false)),
             ("session_metrics", await db.SessionMetrics.CountAsync(m => m.TenantId == tenantId, ct).ConfigureAwait(false)),
             ("policies", await db.Policies.CountAsync(p => p.TenantId == tenantId, ct).ConfigureAwait(false)),
@@ -60,6 +63,7 @@ public static class Offboarding
             ("integration_changes", await db.IntegrationChanges.CountAsync(c => c.TenantId == tenantId, ct).ConfigureAwait(false)),
             ("integrations", await db.Integrations.CountAsync(i => i.TenantId == tenantId, ct).ConfigureAwait(false)),
             ("invites", await db.Invites.CountAsync(i => i.TenantId == tenantId, ct).ConfigureAwait(false)),
+            ("device_tokens", await db.DeviceTokens.CountAsync(t => t.TenantId == tenantId, ct).ConfigureAwait(false)),
             ("devices", await db.Devices.CountAsync(d => d.TenantId == tenantId, ct).ConfigureAwait(false)),
             ("users", await db.Users.CountAsync(u => u.TenantId == tenantId, ct).ConfigureAwait(false)),
             ("owners", await db.Owners.CountAsync(o => o.TenantId == tenantId, ct).ConfigureAwait(false)),
