@@ -2901,6 +2901,23 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** AC11
 - **Status:** Built (2026-12-25), draft pull request #502, not merged. Merge after ST-187. AC11 needs Windows.
 
+### **ST-192 · A company decides which masking rules are always on**
+- **Why:** An installed copy keeps four masking rules on by itself. Email addresses are each technician's choice. A company that has to mask them everywhere can now say so once, and nobody can switch a required rule off on their PC.
+- **Acceptance criteria:**
+  - AC1 The policy carries the five rules: social security numbers, cards, API keys, passwords, email addresses. The owner's save and `--set-policy mask-ssn|mask-cards|mask-api-keys|mask-passwords|mask-emails=true|false` set them. With nothing set, the first four are required and email addresses are not.
+  - AC2 GIVEN a frame or something said, WHEN the service masks it, THEN a rule applies if the technician switched it on, or the company requires it, or the installed copy keeps it on (INV-11). A policy never turns a rule off.
+  - AC3 GIVEN no network, a failed or refused answer, or an answer that leaves a rule out, THEN the last requirement stands, after a restart too. GIVEN a kept policy that is damaged, or is gone from a PC that is activated, THEN all five are required until the next answer.
+  - AC4 GIVEN a running session, WHEN a policy that requires more arrives, THEN it masks more from then on. WHEN one that requires less arrives, THEN the session goes on as it was, through a pause and until its last frame is read, and the next session follows the new policy.
+  - AC5 Settings, Privacy shows a required rule on and read-only with "Set by your ScreenTrail admin". The technician's own choice is kept and applies again when the company lets go of the rule.
+  - AC6 GIVEN any program on the pipe, WHEN a save turns a required rule from on to off, THEN the service refuses it by name and saves nothing.
+  - AC7 GIVEN a policy page opened before this setting existed, WHEN it saves, THEN nothing is saved and it says to reload the page. A save that does not name a rule keeps it.
+  - AC8 The web admin's Policy page has the one rule an owner decides, email addresses. It says that installed copies always mask the other four, and what a running session does. A save keeps the other four as they were. It passes the browser test's accessibility check.
+  - AC9 The pipe contract (v27) and the documents describe it.
+  - AC10 (Windows) With email addresses required in the web admin, an installed copy shows the switch on and read-only after the next sync, and an address on screen and one said aloud are masked in Review. The five switches by keyboard and with Narrator, in both themes.
+- **Blocked By:** ST-187 and ST-190 (all three change the policy and the pipe contract).
+- **Laptop:** AC10
+- **Status:** Building.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
