@@ -118,7 +118,7 @@ public sealed class PrivacyViewModelTests(Accessibility.TheApplication app)
             var screen = new PrivacyViewModel(new PrivacyPanel(gateway), () => null, () => Task.FromResult(new ConfirmedResult(ConfirmedOutcome.Declined)));
             var pane = new PrivacyPane { DataContext = screen };
             await Dispatcher.Yield(DispatcherPriority.Background);
-            var picker = Find<ComboBox>(pane, "Wait before sending") ?? throw new InvalidOperationException("The pane has no wait picker.");
+            var picker = Find<ComboBox>(pane, "How long to wait") ?? throw new InvalidOperationException("The pane has no wait picker.");
 
             async Task Shows(int minimum, int seconds, int lines)
             {

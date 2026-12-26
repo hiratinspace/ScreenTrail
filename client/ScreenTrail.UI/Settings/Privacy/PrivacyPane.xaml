@@ -79,7 +79,8 @@
                     <TextBlock Style="{StaticResource Text.TileHeading}" Text="Wait before sending" />
                     <ContentControl Margin="8,0,0,0" VerticalAlignment="Center" Style="{StaticResource Badge.Changed}" Content="Changed" Visibility="{Binding Changed[WaitBeforeSending]}" />
                 </StackPanel>
-                <ComboBox x:Name="SendHold" Margin="0,8,0,0" Width="{DynamicResource Layout.field}" HorizontalAlignment="Left" ItemsSource="{Binding SendHoldChoices}" SelectedItem="{Binding SelectedSendHold}" DisplayMemberPath="Label" AutomationProperties.Name="Wait before sending" AutomationProperties.HelpText="{Binding SendHoldMinimumLine}">
+                <Label Margin="0,8,0,4" Style="{StaticResource Field.Label}" Content="How lon_g to wait" Target="{Binding ElementName=SendHold}" />
+                <ComboBox x:Name="SendHold" Width="{DynamicResource Layout.field}" HorizontalAlignment="Left" ItemsSource="{Binding SendHoldChoices}" SelectedItem="{Binding SelectedSendHold}" DisplayMemberPath="Label" AutomationProperties.Name="How long to wait" AutomationProperties.HelpText="{Binding SendHoldMinimumLine}">
                     <ComboBox.ItemContainerStyle>
                         <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
                             <Setter Property="AutomationProperties.Name" Value="{Binding Label}" />
