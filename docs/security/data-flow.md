@@ -527,8 +527,8 @@ earned; the backend turns the ones it knows into sentences of its own and refuse
 nothing a client sends can become a line of the prompt.
 
 **The tenant's policy is the one thing fetched in local-only mode** (ST-047). It is a handful of
-settings (retention days, local-only and whether the admin locked it, capture scope) with no content,
-fetched from the configured backend host under its own egress purpose, at start and hourly. It has to
+settings (retention days, local-only and whether the admin locked it, capture scope, which masking rules
+are required) with no content, fetched from the configured backend host under its own egress purpose, at start and hourly. It has to
 be, because the policy that turns local-only on is the only thing that can turn it off. The last copy
 that arrived is kept on disk and applies when the backend does not answer.
 
@@ -616,8 +616,9 @@ This document describes what is enforced today. These are named here rather than
   in the web admin (ST-099) and not yet switched on: they stay off until the deployment is given a
   Google client id. The invite email is not built; it waits for a mail provider, so a code is handed on
   by the person who issued it.
-- **Tenant policy sync is built** (ST-047; see the questionnaire's 3.4). Exclusions, redaction patterns
-  and telemetry are not yet fields of the policy.
+- **Tenant policy sync is built** (ST-047; see the questionnaire's 3.4), the masking rules a company
+  requires included (ST-192). Exclusions, custom redaction patterns and telemetry are not yet fields of the
+  policy.
 - **The egress allowlist** (INV-8) is in the path: every HTTP client the service builds goes through it,
   it refuses anything that is not HTTPS, and the list holds only the speech-model host and the backend
   address an operator configured. The UI process makes no HTTP calls.

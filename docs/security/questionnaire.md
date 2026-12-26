@@ -103,8 +103,9 @@ web address, a Wi-Fi key as Windows lists it, the password on a `net use`, `net 
 `cmdkey`, `-Password`, `--password` or `ConvertTo-SecureString` command line (after `net use`, `net
 user` and `psexec -p` only when it looks like a password), and any patterns the technician adds in
 Settings (the tenant's policy does not carry patterns yet). In an installed copy the four built-in
-switches (cards, social security numbers, API keys, passwords) cannot be switched off; until the
-tenant's policy can set which rules are required, that is the rule for every installed device. Built and
+switches (cards, social security numbers, API keys, passwords) cannot be switched off, whatever the
+tenant's policy says. Email addresses are masked when the technician switches that on, or for every
+technician when the tenant's policy requires it (ST-192). Built and
 not switched on until measured on real screens: Medicare, passport, driver's licence, bank routing and
 bank account numbers beside their label. Not recognised: names, addresses, dates of birth, phone numbers
 and other free-form personal data, other countries' national ID numbers (a UK National Insurance number,
@@ -203,8 +204,17 @@ of the technician's reach, but it does not by itself stop the fetch being interc
 `--set-policy` until the web admin is switched on (ST-099). It changes only the fields it names, and lifting a
 locked local-only takes an explicit `--confirm-unlock` *(security review D-02, 2026-11-28)*.
 
-⚠ The policy has no redaction fields yet: it cannot require a rule on or add a pattern. In the meantime an
-installed copy keeps the four built-in rules on whatever its settings say; a change to any redaction
+The policy says which of the five masking rules (social security numbers, cards, API keys, passwords,
+email addresses) are required on every PC (ST-192). It can only add masking: a rule is on when the
+technician switched it on, or the policy requires it, or it is one of the four an installed copy keeps on
+whatever its settings and the policy say. The service applies it to screenshots and speech, shows it
+read-only in Settings and refuses a save that turns a required rule off. A requirement that arrives during
+a session masks from then on; one that is lifted during a session stays until that session has ended.
+Screenshots and transcripts already stored are not masked again. A PC that is offline, or gets an answer
+it cannot read, keeps the last requirement, and one whose kept policy is lost or damaged requires all five
+until the next answer. ⚠ The policy cannot add a pattern of its own yet.
+
+A change to any redaction
 switch, or one that takes a pattern, an excluded app or local-only away, is refused by the service
 unless it comes with a one-use confirmation from the same window; and a settings file that breaks the
 rules or cannot be read is applied at its strictest (local-only on, every rule on), never as the defaults.

@@ -412,6 +412,9 @@ Phases A and B of the ordered plan (backlog Part C) are complete apart from what
   local-only, or turning on "all windows" needs a one-use token issued to that connection in the last 30
   seconds. In an installed build the four built-in rules (SSNs, cards, API keys, passwords) stay on and
   Privacy shows them read-only.
+- **A company sets which masking rules are always on** (ST-192, contract v27): on the web admin's Policy page
+  or with `--set-policy`. It only adds masking. For installed copies the one that changes anything is email
+  addresses, since they keep the other four on by themselves. Not yet tried on Windows.
 - **A store that will not open no longer stops the service** (#401, contract v19): it serves the pipe in
   the state `store_unavailable`, captures nothing, and takes only a retry and "Delete everything" with
   its typed confirmation.

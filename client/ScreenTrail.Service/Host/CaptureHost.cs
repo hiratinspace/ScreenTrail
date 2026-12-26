@@ -230,8 +230,8 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
 
         // ST-081: the technician's own settings, on disk beside the store; the admin's policy sits on top.
         // A file that breaks the pipe's rules or cannot be read is taken at its strictest (DEC-06). In an
-        // installed build the four built-in redaction rules stay on until the tenant's policy can set a
-        // floor (DEC-06), whatever the file or a save says.
+        // installed build the four built-in redaction rules stay on (DEC-06), whatever the file,
+        // a save or the tenant's policy says.
         var settingsStore = new ClientSettingsStore(Path.Combine(paths.DataDirectory, "settings.json"));
         Action<ClientSettings> applySettings = _ => { };
 

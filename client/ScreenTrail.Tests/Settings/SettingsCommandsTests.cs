@@ -311,8 +311,7 @@ public sealed class SettingsCommandsTests : IDisposable
     [Fact]
     public async Task InAnInstalledCopyTheBuiltInRulesCannotBeSavedOff()
     {
-        // DEC-06: until the tenant's policy can set a floor, an installed build keeps the four built-in
-        // rules on. Emails, patterns and the rest stay the technician's own.
+        // DEC-06: an installed build keeps the four built-in rules on. Emails, patterns and the rest stay the technician's own.
         var commands = new SettingsCommands(
             new ClientSettingsStore(Path.Combine(_dir, "settings.json")),
             () => TenantPolicy.Default,

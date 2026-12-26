@@ -326,8 +326,7 @@ public sealed class PolicyApplierTests : IAsyncDisposable
     [Fact]
     public void InAnInstalledCopyTheBuiltInRulesStayOnWhateverTheSettingsSay()
     {
-        // DEC-06: until the tenant's policy carries a floor, the four built-in rules are not switched off in
-        // an installed build, whether the file at start or a save says so.
+        // DEC-06: the four built-in rules are not switched off in an installed build, whether the file at start or a save says so.
         const string Typed = "password: Hunter2-Test card 4111 1111 1111 1111";
         var off = new ClientSettings { Ssn = false, Cards = false, ApiKeys = false, Passwords = false };
         using var rig = new Rig(off, builtInRulesLocked: true);
