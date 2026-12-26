@@ -2881,7 +2881,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC9 (Windows) With 6 and 12 set in the web admin, a short session opens in Review with 12 minutes and "Rounded up from" its own time.
 - **Blocked By:** ST-180 (it adds the two columns).
 - **Laptop:** AC9
-- **Status:** Building.
+- **Status:** Built (2026-12-25), draft pull request #500, not merged. Waiting on the Windows checks.
 
 ---
 
