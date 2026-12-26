@@ -629,7 +629,8 @@ public sealed class GeminiProviderTests
         var result = await Provider(handler, limit: FixedHostHttp.Limit).DraftAsync(Bundle(), null, TestContext.Current.CancellationToken);
 
         Assert.False(result.Ok);
-        Assert.True(result.Error!.MayHaveBeenBilled);
+        Assert.Equal(ProviderErrorKind.Invalid, result.Error!.Kind);
+        Assert.True(result.Error.MayHaveBeenBilled);
         Assert.DoesNotContain(LongAnswer.Text, result.Error.ToString(), StringComparison.Ordinal);
         Assert.InRange(answer.Given, 0, FixedHostHttp.MaxResponseBytes + (1024 * 1024));
     }
