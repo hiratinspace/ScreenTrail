@@ -2883,6 +2883,24 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** AC9
 - **Status:** Built (2026-12-25), draft pull request #500, not merged. Waiting on the Windows checks.
 
+### **ST-190 · A company sets the shortest wait before a session is sent for drafting**
+- **Why:** After a session ends its technician has a moment to discard it with nothing sent. A company can say how long that moment is at the least, and a technician can still take longer.
+- **Acceptance criteria:**
+  - AC1 The policy carries `sendHoldSeconds`, 0 to 120, 30 by default, 0 for no shortest wait. The owner's save and `--set-policy send-wait=` refuse anything else, in words.
+  - AC2 GIVEN a saved policy, WHEN a session ends, THEN it waits the technician's own wait or the company's shortest, whichever is longer (INV-11). Send now still ends the wait for one session.
+  - AC3 GIVEN no saved policy, THEN the technician's own wait applies unchanged, as with retention.
+  - AC4 GIVEN a saved policy without the field or with one out of range, from a backend or from the file on the PC, THEN 30 applies and the rest of the policy is in force. GIVEN no network, THEN the last synced policy applies.
+  - AC5 GIVEN a session that is waiting, WHEN a policy with a shorter or a longer wait arrives, or the service restarts, THEN its wait does not change. The next session uses the new policy.
+  - AC6 Settings, Privacy has the wait. It offers nothing under the company's shortest, says what that is, and shows a technician's shorter choice raised, with the reason. That choice is kept and applies again if the company's allows it.
+  - AC7 A change to the technician's own wait leaves a row in the audit log.
+  - AC8 GIVEN a policy page opened before this setting existed, WHEN it saves, THEN nothing is saved and it says to reload the page. A save that does not name the wait keeps it.
+  - AC9 The web admin's Policy page has the field and passes the browser test's accessibility check.
+  - AC10 The pipe contract (v26) and the documents describe it.
+  - AC11 (Windows) With 60 set in the web admin, a session that ends counts down from 60 on the pill, and Settings, Privacy offers 60, 90 and 120. The picker by keyboard and with Narrator, in both themes.
+- **Blocked By:** ST-187 (both change the policy and the pipe contract), ST-173 (the wait itself).
+- **Laptop:** AC11
+- **Status:** Building.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
