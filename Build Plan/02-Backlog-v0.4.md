@@ -2900,15 +2900,18 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Acceptance criteria:**
   - AC1 GIVEN a PC whose access ended, WHEN Settings, Activation opens, THEN the card shows the code box, no Activated badge, and Activate works with a complete code. The setup wizard's rules do not change.
   - AC2 GIVEN AC1, WHEN the code is from the same company, THEN the PC is activated and the sessions still waiting on it are drafted.
-  - AC3 GIVEN AC1, WHEN the code is from another company, THEN it is refused, with sessions waiting or without. The sign-in file, the one kept beside it, the audit log and what the card says are as they were. The refusal names both companies, says how to keep the sessions, what Delete everything deletes, and that the code is used.
-  - AC4 The company is known by its id, which the backend's access token carries and the PC keeps with its sign-in from its next sign-in on. Where the PC has no id yet, the name decides, and a company renamed since then is refused.
-  - AC5 An activated PC still refuses every code, without asking the backend.
-  - AC6 GIVEN a machine-wide backend address the installer would refuse (not `https://` with a host name, or with a user name, password or query), WHEN the service starts, THEN the address is not used, and the device card and diagnostics say one is set but cannot be used, without showing it. A port and a path are taken, as the installer takes them. The development variable is not held to the rule.
-  - AC7 (Windows) The card in both themes on a revoked PC, and the refusal in full at 100% and 150% scale: nothing is cut off, and Narrator reads it.
-- **Known limit:** A refused code is used up and has taken a seat in the other company, because the backend accepts it before the PC can know whose it is. That company's owner frees the seat with Revoke.
+  - AC3 GIVEN AC1, WHEN the code is from another company, THEN it is refused, with sessions waiting or without. The files on the PC, the audit log and what the card says are as they were. The refusal names both companies, says how to keep the sessions, what Delete everything deletes, and that the code is used.
+  - AC4 The company is known by its id alone, which the backend's access token carries. Names are only shown. Where the PC does not know the id, the code is refused before it is sent, so it is not used, and the message says that Delete everything is the way on. Where the answer has no id, it is refused too.
+  - AC5 The PC keeps the company's id and name in a file of its own (`device.company`), written before the sign-in at each activation, and at a sign-in that learns the id. GIVEN the sign-in file is gone, or damaged beyond its backup, THEN the card names the company and says the sign-in cannot be read, that company's code works, and another's is refused as in AC3. A PC with neither file takes any code.
+  - AC6 GIVEN the company file is damaged and there is no sign-in, THEN no code is taken or used, and the card names Delete everything as the way on. Beside a good sign-in, the next sign-in writes it again.
+  - AC7 A save cut short at any step never leaves a sign-in without the company file. Delete everything removes the file, and one stopped half way is finished at the next start before a code can be taken. The uninstall removes it, also for a technician who is not signed in.
+  - AC8 An activated PC still refuses every code, without asking the backend. A development build with no sign-in still uses the token from its environment.
+  - AC9 GIVEN a machine-wide backend address the installer would refuse (not `https://` with a host name, or with a user name, password or query), WHEN the service starts, THEN the address is not used, and the device card and diagnostics say one is set but cannot be used, without showing it. A port and a path are taken, as the installer takes them. The development variable is not held to the rule.
+  - AC10 (Windows) The card in both themes on a revoked PC and on one whose sign-in cannot be read, and the refusals in full at 100% and 150% scale: nothing is cut off, and Narrator reads it.
+- **Known limits:** Another company's code is used up and has taken a seat there, because the backend accepts it before the PC can know whose it is. That company's owner frees the seat with Revoke. Only a PC activated by an earlier build and revoked before its next sign-in has no id; an activation writes it at once.
 - **Blocked By:** Nothing.
-- **Laptop:** AC7
-- **Status:** Built (2026-12-26), draft pull request #517, not merged. AC7 needs Windows.
+- **Laptop:** AC10
+- **Status:** Built (2026-12-26), draft pull request #517, not merged. AC10 needs Windows.
 
 ### **ST-191 · The Technicians page shows each PC's version and what happened to its sign-in**
 - **Why:** The server records which ScreenTrail version a PC runs, why it was signed out and when a sign-in it had already replaced was used. The owner is the person who can act on that, so the owner sees it, in plain words.
