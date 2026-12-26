@@ -2881,7 +2881,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC9 `docs/dev/deploy.md` says what the two settings do, when to move from `report` to `revoke`, and how to go back a release. `docs/security/data-flow.md` says what the backend keeps about a PC, the version included.
 - **Blocked By:** ST-180.
 - **Laptop:** Nothing. No client change: the Windows client already stores the token an answer carries (ST-179).
-- **Status:** Built (2026-12-25), draft pull request #503, not merged. Runs in `report` mode by default. Has not run on a deployed server or against an installed client. The web admin does not show the reason, the record or the version yet.
+- **Status:** Built (2026-12-25), draft pull request #503, not merged. Runs in `report` mode by default. Has not run on a deployed server or against an installed client. The web admin shows the reason, the record and the version with ST-191.
 
 ---
 
