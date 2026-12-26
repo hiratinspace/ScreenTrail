@@ -59,40 +59,42 @@ public sealed class DeviceSessionTests
     public async Task ARevokedPcCanBeActivatedAgain()
     {
         // The backend said the device's token is no good (revoked or deleted in the web admin): the
-        // credential still sits on disk, and the technician's way back is a new code.
+        // credential still sits on disk, and the technician's way back is a new code of the same company,
+        // known by its id, so one renamed since is still the same (ST-198).
+        var acme = Guid.NewGuid();
         var backend = new ScriptedBackend();
-        var credentials = new InMemoryCredentials(new DeviceCredential("refresh-1", "Acme IT", Guid.NewGuid(), T0));
+        var credentials = new InMemoryCredentials(new DeviceCredential("refresh-1", "Acme IT", Guid.NewGuid(), T0, acme));
         var session = new DeviceSession(Client(backend), credentials, time: new ManualTime(T0));
-        backend.Reply(new HttpResponseMessage(HttpStatusCode.Unauthorized));
-        Assert.False(await session.RefreshAsync(TestContext.Current.CancellationToken));
-        Assert.True(session.Revoked);
-        backend.Reply(Json(new { tenantName = "Acme IT", deviceId = "0d9f3c6e-1111-4c1e-9a1e-000000000003", refreshToken = "refresh-3", accessToken = "access-3", expiresAt = T0.AddHours(1) }));
+        await RevokeAsync(session, backend);
+        backend.Reply(Activated("Acme Group", "refresh-3", AccessTokenOf(acme)));
 
         var answer = await session.ActivateAsync("kx7pm-4r2wq", "TECH-LAPTOP", TestContext.Current.CancellationToken);
 
         Assert.True(answer.Ok, answer.Refusal);
-        Assert.Equal("refresh-3", credentials.Load()!.RefreshToken);
+        Assert.False(session.Revoked);
+        Assert.Equal(("refresh-3", "Acme Group", acme), (credentials.Load()!.RefreshToken, credentials.Load()!.TenantName, credentials.Load()!.TenantId));
     }
 
     [Fact]
     public async Task ARevokedPcRefusesAnotherCompanysCodeAndStaysAsItWas()
     {
         // ST-198. The sessions waiting here belong to the company the PC was activated with, and the queue
-        // does not say so, so the PC's sign-in stays with that company. On real files: the credential and
-        // the one kept beside it are the same bytes afterwards.
+        // does not say so, so the PC's sign-in stays with that company. On real files: the credential, the
+        // one kept beside it and the company's record are the same bytes afterwards.
+        var acme = Guid.NewGuid();
         var folder = Directory.CreateTempSubdirectory("st198-");
         try
         {
             var file = new DeviceCredentialFile(Path.Combine(folder.FullName, "device.cred"), plain => plain, contents => contents);
             var device = Guid.NewGuid();
-            file.Save(new DeviceCredential("refresh-0", "Acme IT", device, T0.AddHours(-1)));
-            file.Save(new DeviceCredential("refresh-1", "Acme IT", device, T0));
+            file.Save(new DeviceCredential("refresh-0", "Acme IT", device, T0.AddHours(-1), acme));
+            file.Save(new DeviceCredential("refresh-1", "Acme IT", device, T0, acme));
             var before = Contents(folder);
             var backend = new ScriptedBackend();
             var audit = new PsaGatewayTests.RecordingAudit();
             var session = new DeviceSession(Client(backend), file, time: new ManualTime(T0)) { Audit = audit };
             await RevokeAsync(session, backend);
-            backend.Reply(Activated("Other IT", "refresh-2", "access-2"));
+            backend.Reply(Activated("Other IT", "refresh-2", AccessTokenOf(Guid.NewGuid())));
 
             var answer = await session.ActivateAsync("kx7pm-4r2wq", "TECH-LAPTOP", TestContext.Current.CancellationToken);
 
@@ -103,7 +105,7 @@ public sealed class DeviceSessionTests
                 + "To move this PC to Other IT, first choose Delete everything in Settings, Privacy: it deletes every session, draft, screenshot and transcript on this PC for good, the sessions still waiting included, and your settings. "
                 + "The code you entered is now used, so ask Other IT for another.",
                 answer.Refusal);
-            Assert.Equal(2, before.Count);
+            Assert.Equal(["device.company", "device.cred", "device.cred.bak"], before.Keys);
             Assert.Equal(before, Contents(folder));
             Assert.True(session.Revoked);
             Assert.Equal(DeviceSession.RevokedStanding, session.Standing);
@@ -113,10 +115,11 @@ public sealed class DeviceSessionTests
             Assert.Empty(audit.Rows);
 
             // And the way back is still open.
-            backend.Reply(Activated("Acme IT", "refresh-3", "access-3"));
+            var access = AccessTokenOf(acme);
+            backend.Reply(Activated("Acme IT", "refresh-3", access));
             Assert.True((await session.ActivateAsync("kx7pm-4r2wq", "TECH-LAPTOP", TestContext.Current.CancellationToken)).Ok);
             Assert.False(session.Revoked);
-            Assert.Equal("access-3", session.CurrentToken);
+            Assert.Equal(access, session.CurrentToken);
         }
         finally
         {
@@ -125,60 +128,81 @@ public sealed class DeviceSessionTests
     }
 
     [Fact]
-    public async Task ACompanyIsKnownByItsIdSoANewNameIsTheSameCompanyAndASharedNameIsNot()
+    public async Task AnotherCompanyOfTheSameNameIsAnotherCompany()
     {
-        var acme = Guid.NewGuid();
-        var other = Guid.NewGuid();
         var backend = new ScriptedBackend();
-        var held = new DeviceCredential("refresh-1", "Acme IT", Guid.NewGuid(), T0, acme);
+        var held = new DeviceCredential("refresh-1", "Acme IT", Guid.NewGuid(), T0, Guid.NewGuid());
+        var credentials = new InMemoryCredentials(held);
+        var session = new DeviceSession(Client(backend), credentials, time: new ManualTime(T0));
+        await RevokeAsync(session, backend);
+        backend.Reply(Activated("Acme IT", "refresh-2", AccessTokenOf(Guid.NewGuid())));
+
+        var refused = await session.ActivateAsync("kx7pm-4r2wq", "TECH-LAPTOP", TestContext.Current.CancellationToken);
+
+        Assert.False(refused.Ok);
+        Assert.StartsWith("This code is for another company called Acme IT, but this PC was activated with Acme IT,", refused.Refusal, StringComparison.Ordinal);
+        Assert.Equal(held, credentials.Load());
+    }
+
+    [Fact]
+    public async Task ARevokedPcThatNeverKeptItsCompanysIdSpendsNoCode()
+    {
+        // Any answer would be refused, so the backend is not asked and the code still works afterwards.
+        var backend = new ScriptedBackend();
+        var held = new DeviceCredential("refresh-1", "Acme IT", Guid.NewGuid(), T0);
         var credentials = new InMemoryCredentials(held);
         var session = new DeviceSession(Client(backend), credentials, time: new ManualTime(T0));
         await RevokeAsync(session, backend);
 
-        backend.Reply(Activated("Acme IT", "refresh-2", AccessTokenOf(other)));
-        var refused = await session.ActivateAsync("kx7pm-4r2wq", "TECH-LAPTOP", TestContext.Current.CancellationToken);
-        Assert.False(refused.Ok);
-        Assert.StartsWith("This code is for another company called Acme IT, but this PC was activated with Acme IT,", refused.Refusal, StringComparison.Ordinal);
-        Assert.Equal(held, credentials.Load());
-
-        backend.Reply(Activated("Acme Group", "refresh-3", AccessTokenOf(acme)));
         var answer = await session.ActivateAsync("kx7pm-4r2wq", "TECH-LAPTOP", TestContext.Current.CancellationToken);
-        Assert.True(answer.Ok, answer.Refusal);
-        Assert.Equal(("refresh-3", "Acme Group", acme), (credentials.Load()!.RefreshToken, credentials.Load()!.TenantName, credentials.Load()!.TenantId));
+
+        Assert.False(answer.Ok);
+        Assert.Equal(
+            "This PC cannot tell whether the code is from the company it was activated with, so nothing was changed. "
+            + "To activate this PC, first choose Delete everything in Settings, Privacy: it deletes every session, draft, screenshot and transcript on this PC for good, the sessions still waiting included, and your settings. "
+            + "The code was not used, so enter it again afterwards.",
+            answer.Refusal);
+        Assert.Single(backend.Requests); // The renewal that was refused, and no activation.
+        Assert.Equal(held, credentials.Load());
+        Assert.True(session.Revoked);
     }
 
     [Fact]
-    public async Task ACompanyWithNoNameAndNoIdIsNotTakenForTheSameOne()
+    public async Task AnAnswerThatNamesNoCompanyIsRefusedWhateverItsName()
     {
         var backend = new ScriptedBackend();
-        var credentials = new InMemoryCredentials(new DeviceCredential("refresh-1", string.Empty, Guid.NewGuid(), T0));
+        var held = new DeviceCredential("refresh-1", "Acme IT", Guid.NewGuid(), T0, Guid.NewGuid());
+        var credentials = new InMemoryCredentials(held);
         var session = new DeviceSession(Client(backend), credentials, time: new ManualTime(T0));
         await RevokeAsync(session, backend);
-        backend.Reply(Activated(string.Empty, "refresh-2", "access-2"));
+        backend.Reply(Activated("Acme IT", "refresh-2", "access-2"));
 
         var answer = await session.ActivateAsync("kx7pm-4r2wq", "TECH-LAPTOP", TestContext.Current.CancellationToken);
 
         Assert.False(answer.Ok);
-        Assert.StartsWith("This code is for another company, but this PC was activated with a company with no name", answer.Refusal, StringComparison.Ordinal);
-        Assert.Equal("refresh-1", credentials.Load()!.RefreshToken);
+        Assert.StartsWith("This PC cannot tell whether the code is from the company it was activated with, so nothing was changed.", answer.Refusal, StringComparison.Ordinal);
+        Assert.EndsWith("The code you entered is now used, so ask for another.", answer.Refusal, StringComparison.Ordinal);
+        Assert.Equal(held, credentials.Load());
+        Assert.Null(session.CurrentToken);
     }
 
     [Fact]
     public async Task ARevokedPcRemembersItsCompanyWhileItsSignInCannotBeRead()
     {
         // A virus scanner holding the file reads as no credential for a moment.
+        var acme = Guid.NewGuid();
         var backend = new ScriptedBackend();
-        var credentials = new InMemoryCredentials(new DeviceCredential("refresh-1", "Acme IT", Guid.NewGuid(), T0));
+        var credentials = new InMemoryCredentials(new DeviceCredential("refresh-1", "Acme IT", Guid.NewGuid(), T0, acme));
         var session = new DeviceSession(Client(backend), credentials, time: new ManualTime(T0));
         await RevokeAsync(session, backend);
         credentials.Clear();
-        backend.Reply(Activated("Other IT", "refresh-2", "access-2"));
+        backend.Reply(Activated("Other IT", "refresh-2", AccessTokenOf(Guid.NewGuid())));
 
-        var answer = await session.ActivateAsync("kx7pm-4r2wq", "TECH-LAPTOP", TestContext.Current.CancellationToken);
-
-        Assert.False(answer.Ok);
+        Assert.False((await session.ActivateAsync("kx7pm-4r2wq", "TECH-LAPTOP", TestContext.Current.CancellationToken)).Ok);
         Assert.Null(credentials.Load());
-        Assert.Null(session.CurrentToken);
+
+        backend.Reply(Activated("Acme IT", "refresh-3", AccessTokenOf(acme)));
+        Assert.True((await session.ActivateAsync("kx7pm-4r2wq", "TECH-LAPTOP", TestContext.Current.CancellationToken)).Ok);
     }
 
     [Fact]
@@ -536,11 +560,11 @@ public sealed class DeviceSessionTests
         Assert.True(session.Revoked);
     }
 
-    private static HttpResponseMessage Activated(string company, string refresh, string access) =>
+    internal static HttpResponseMessage Activated(string company, string refresh, string access) =>
         Json(new { tenantName = company, deviceId = Guid.NewGuid(), refreshToken = refresh, accessToken = access, expiresAt = T0.AddHours(1) });
 
     /// <summary>The shape of the backend's access token: header, claims, signature.</summary>
-    private static string AccessTokenOf(Guid company) =>
+    internal static string AccessTokenOf(Guid company) =>
         $"e30.{System.Buffers.Text.Base64Url.EncodeToString(JsonSerializer.SerializeToUtf8Bytes(new { sub = Guid.NewGuid(), tid = company }))}.c2ln";
 
     private static Dictionary<string, string> Contents(DirectoryInfo folder) =>

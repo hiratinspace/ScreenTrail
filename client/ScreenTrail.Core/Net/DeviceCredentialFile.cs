@@ -21,6 +21,13 @@ namespace ScreenTrail.Core.Net;
 ///
 /// <b>The backup is always the same activation's.</b> Saving another device's credential removes it before
 /// anything is written, and a save that cannot remove it fails.
+///
+/// <b>Which company the PC belongs to has a file of its own</b> (ST-198): the company's id and name, not a
+/// secret and not protected, so it can be read when the sign-in cannot. A save writes it first, so there is
+/// never a sign-in whose company is not on record. With no sign-in to answer with, <see cref="Load"/>
+/// answers with what the record says and <see cref="DeviceCredential.SignInLost"/>. Only
+/// <see cref="Clear"/> removes it ("delete everything"), and the uninstall
+/// (<see cref="Install.InstalledFootprint.Secrets"/>).
 /// </summary>
 public sealed class DeviceCredentialFile : IDeviceCredentials
 {
@@ -28,9 +35,13 @@ public sealed class DeviceCredentialFile : IDeviceCredentials
 
     public const string TemporarySuffix = ".tmp";
 
+    /// <summary>The company's record, in the same folder.</summary>
+    public const string CompanyFileName = "device.company";
+
     private readonly string _path;
     private readonly string _backup;
     private readonly string _temporary;
+    private readonly string _company;
     private readonly Func<byte[], byte[]> _protect;
     private readonly Func<byte[], byte[]> _unprotect;
     private readonly Action<SaveStep>? _reached;
@@ -58,6 +69,7 @@ public sealed class DeviceCredentialFile : IDeviceCredentials
         _path = path;
         _backup = path + BackupSuffix;
         _temporary = path + TemporarySuffix;
+        _company = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, CompanyFileName);
         _protect = protect;
         _unprotect = unprotect;
         _reached = reached;
@@ -66,6 +78,7 @@ public sealed class DeviceCredentialFile : IDeviceCredentials
     /// <summary>The points of a save between which a PC can lose power.</summary>
     internal enum SaveStep
     {
+        CompanyRecorded,
         BackupSettled,
         NewFileFlushed,
         Replaced,
@@ -93,18 +106,24 @@ public sealed class DeviceCredentialFile : IDeviceCredentials
             if (main.State == FileState.Missing)
             {
                 RemoveOrphanedBackup();
-                return null;
+                return CompanyAlone();
             }
 
             if (main.State != FileState.Damaged || Read(_backup) is not { Credential: { } before })
             {
-                return main.Credential;
+                return main.Credential ?? CompanyAlone();
             }
 
             // Asked once more, now that the protection has just opened a file: a moment in which Windows
             // could not unprotect anything looks the same as damage, and a main file that opens wins.
             var again = Read(_path);
-            return again.State == FileState.Damaged ? before : again.Credential;
+            if (again.State != FileState.Damaged)
+            {
+                return again.Credential ?? CompanyAlone();
+            }
+
+            // The one before may be from before the company's id was known. Same activation, same company.
+            return before.TenantId is null && ReadCompany().Company is { } company ? before with { TenantId = company.TenantId } : before;
         }
     }
 
@@ -115,6 +134,9 @@ public sealed class DeviceCredentialFile : IDeviceCredentials
         {
             _ = Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_path))!);
             var contents = _protect(JsonSerializer.SerializeToUtf8Bytes(credential));
+
+            RecordCompany(credential);
+            _reached?.Invoke(SaveStep.CompanyRecorded);
 
             SettleBackup(credential);
             _reached?.Invoke(SaveStep.BackupSettled);
@@ -131,14 +153,15 @@ public sealed class DeviceCredentialFile : IDeviceCredentials
     /// Removes the credential, the one before it and the copy an interrupted <see cref="Save"/> leaves
     /// ("delete everything", INV-12). The main file goes first: without it the backup is never read. All
     /// are tried even when one will not go, and then the first failure is thrown, so the caller still
-    /// knows something was left.
+    /// knows something was left. The company's record goes last, so a PC stopped part way still knows whose
+    /// it is until nothing is left.
     /// </summary>
     public void Clear()
     {
         lock (_gate)
         {
             Exception? failed = null;
-            foreach (var file in (string[])[_path, _backup, _temporary])
+            foreach (var file in (string[])[_path, _backup, _temporary, _company + TemporarySuffix, _company])
             {
                 try
                 {
@@ -157,6 +180,62 @@ public sealed class DeviceCredentialFile : IDeviceCredentials
             {
                 ExceptionDispatchInfo.Throw(failed);
             }
+        }
+    }
+
+    /// <summary>
+    /// What is known of a PC with no sign-in to read: its company, or, when the record is there and cannot
+    /// be read, only that it had one. Null for a PC with no record, which was never activated.
+    /// </summary>
+    private DeviceCredential? CompanyAlone()
+    {
+        var (there, company) = ReadCompany();
+        return there ? new DeviceCredential(string.Empty, company?.TenantName ?? string.Empty, Guid.Empty, default, company?.TenantId) : null;
+    }
+
+    /// <summary>
+    /// Writes the record when it does not say this already. One that will not be written does not stop the
+    /// save: by then an activation's code is used, and the next sign-in tries again.
+    /// </summary>
+    private void RecordCompany(DeviceCredential credential)
+    {
+        if (credential.TenantId is not { } id)
+        {
+            return;
+        }
+
+        var record = new CompanyRecord(id, credential.TenantName);
+        if (ReadCompany().Company == record)
+        {
+            return;
+        }
+
+        try
+        {
+            WriteFlushed(_company + TemporarySuffix, JsonSerializer.SerializeToUtf8Bytes(record));
+            File.Move(_company + TemporarySuffix, _company, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Held by another program.
+        }
+    }
+
+    /// <returns>Whether there is a record at all, and what it says when it can be read.</returns>
+    private (bool There, CompanyRecord? Company) ReadCompany()
+    {
+        try
+        {
+            var company = JsonSerializer.Deserialize<CompanyRecord>(File.ReadAllBytes(_company));
+            return (true, company is { TenantName: not null } && company.TenantId != Guid.Empty ? company : null);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return (false, null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return (true, null);
         }
     }
 
@@ -246,6 +325,8 @@ public sealed class DeviceCredentialFile : IDeviceCredentials
         stream.Write(contents);
         stream.Flush(flushToDisk: true);
     }
+
+    private sealed record CompanyRecord(Guid TenantId, string TenantName);
 
     private readonly record struct FileContents(FileState State, byte[]? Contents = null, DeviceCredential? Credential = null);
 }

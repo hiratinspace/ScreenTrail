@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace ScreenTrail.Core.Net;
 
@@ -8,13 +9,23 @@ namespace ScreenTrail.Core.Net;
 /// <param name="LastContactAt">The last time the backend answered this device, for the grace count.</param>
 /// <param name="TenantId">
 /// The company's id (<see cref="AccessTokenCompany"/>), or null in a file from before it was kept (ST-198),
-/// until the next sign-in.
+/// until the next sign-in. The only thing that says whether two activations are the same company's: the
+/// name is for the screen.
 /// </param>
-public sealed record DeviceCredential(string RefreshToken, string TenantName, Guid DeviceId, DateTimeOffset LastContactAt, Guid? TenantId = null);
+public sealed record DeviceCredential(string RefreshToken, string TenantName, Guid DeviceId, DateTimeOffset LastContactAt, Guid? TenantId = null)
+{
+    /// <summary>
+    /// The PC has a company and no sign-in that can be read (ST-198). Only the company is known, and not
+    /// even that when <see cref="TenantId"/> is null.
+    /// </summary>
+    [JsonIgnore]
+    public bool SignInLost => RefreshToken.Length == 0;
+}
 
 /// <summary>Where the refresh token lives between runs. DPAPI on Windows; memory in tests.</summary>
 public interface IDeviceCredentials
 {
+    /// <summary>The sign-in, or what is known of a PC that lost it (<see cref="DeviceCredential.SignInLost"/>), or null for a PC with no company.</summary>
     DeviceCredential? Load();
 
     void Save(DeviceCredential credential);
@@ -96,14 +107,21 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
     /// </summary>
     public CancellationToken Stopping { get; init; }
 
+    /// <summary>This PC belongs to a company, whether or not its sign-in can be read (<see cref="SignInLost"/>).</summary>
     public bool Activated => _credentials.Load() is not null;
+
+    /// <summary>It belongs to one and has no sign-in to use, so it needs a code (ST-198).</summary>
+    public bool SignInLost => _credentials.Load() is { SignInLost: true };
+
+    /// <summary>The stored sign-in, when there is one to use.</summary>
+    private DeviceCredential? SignInHeld => _credentials.Load() is { SignInLost: false } held ? held : null;
 
     /// <summary>The host name of the backend in force, or null when none is configured.</summary>
     public string? BackendHost => _http.BaseAddress?.Host;
 
-    public string? TenantName => _credentials.Load()?.TenantName;
+    public string? TenantName => _credentials.Load() is { } held && !(held.SignInLost && held.TenantName.Length == 0) ? held.TenantName : null;
 
-    public Guid? DeviceId => _credentials.Load()?.DeviceId;
+    public Guid? DeviceId => SignInHeld?.DeviceId;
 
     public bool Revoked { get; private set; }
 
@@ -134,15 +152,15 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
                 }
             }
 
-            return _credentials.Load() is null ? fallbackToken?.Invoke() : null;
+            return SignInHeld is null ? fallbackToken?.Invoke() : null;
         }
     }
 
-    public int DaysOffline => _credentials.Load() is { } credential
+    public int DaysOffline => SignInHeld is { } credential
         ? Math.Max(0, (int)(_time.GetUtcNow() - credential.LastContactAt).TotalDays)
         : 0;
 
-    public bool BeyondGrace => _credentials.Load() is { } credential && OfflineGrace.Beyond(credential.LastContactAt, _time.GetUtcNow());
+    public bool BeyondGrace => SignInHeld is { } credential && OfflineGrace.Beyond(credential.LastContactAt, _time.GetUtcNow());
 
     /// <summary>
     /// Why nothing can be drafted until somebody acts, for the state the UI shows (ST-175), or null. A
@@ -150,7 +168,7 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
     /// </summary>
     public string? DraftsWait =>
         Revoked ? Shared.Ipc.DraftsWaitReasons.Revoked
-        : _credentials.Load() is null && fallbackToken?.Invoke() is not { Length: > 0 } ? Shared.Ipc.DraftsWaitReasons.NotActivated
+        : SignInHeld is null && fallbackToken?.Invoke() is not { Length: > 0 } ? Shared.Ipc.DraftsWaitReasons.NotActivated
         : TooOld ? Shared.Ipc.DraftsWaitReasons.TooOld
         : Paused ? Shared.Ipc.DraftsWaitReasons.Paused
         : null;
@@ -170,9 +188,11 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
                 return note;
             }
 
-            if (_credentials.Load() is not { } credential)
+            var stored = _credentials.Load();
+            if (stored is not { SignInLost: false } credential)
             {
-                return fallbackToken?.Invoke() is { Length: > 0 } ? "Enrolled from the environment (development)." : "Not activated. Enter the code from your invite.";
+                return fallbackToken?.Invoke() is { Length: > 0 } ? "Enrolled from the environment (development)."
+                    : LostStanding(stored) ?? "Not activated. Enter the code from your invite.";
             }
 
             // Before the count of days: the backend did answer, and this is what it said.
@@ -213,9 +233,15 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
         // the next sessions, drafts and publishes in the new tenant with nothing said. Moving goes through
         // Delete everything, which takes the old tenant's sessions with it. A revoked one may be activated
         // again, for the same company (KeepActivation): the backend has already said its token is no good.
-        if (!Revoked && _credentials.Load() is { } held)
+        if (!Revoked && SignInHeld is { } held)
         {
             return GatewayAnswer.Refused<ActivatedDeviceRow>($"This PC is already activated with {held.TenantName}. Delete everything in Settings, Privacy to move it.");
+        }
+
+        // No code can be told to be this PC's company's, so none is spent finding out.
+        if (CompanyHeld is { TenantId: null })
+        {
+            return GatewayAnswer.Refused<ActivatedDeviceRow>(CannotTell("The code was not used, so enter it again afterwards."));
         }
 
         // The technician typed the code and pressed Activate: a sign-in they asked for, which local-only
@@ -374,9 +400,10 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
             return ErasedSignIn;
         }
 
-        if (_credentials.Load() is not { } credential)
+        var stored = _credentials.Load();
+        if (stored is not { SignInLost: false } credential)
         {
-            return "This PC is not activated yet. Enter the code from your invite.";
+            return LostStanding(stored) ?? "This PC is not activated yet. Enter the code from your invite.";
         }
 
         if (_http.BaseAddress is null)
@@ -532,7 +559,8 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
     /// Keeps an activation, or says why not and leaves the stored credential, the one beside it and the
     /// PC's standing as they were.
     ///
-    /// A PC that has a company takes only that company's activation (ST-198). What is on it does not say
+    /// A PC that has a company takes only that company's activation (ST-198), known by the id both must
+    /// have, never by a name. What is on the PC does not say
     /// whose it is: the sessions waiting to be drafted, the notes not published yet, what drafting learned
     /// from edits and the kept policy would all become the next company's. So this holds with nothing
     /// waiting too, and Delete everything, which clears all of them, is the way to another company. Asked
@@ -548,9 +576,11 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
                 return ErasedRefusal;
             }
 
-            if ((_credentials.Load() ?? _refused) is { } held && !SameCompany(held, activated))
+            if (CompanyHeld is { } held && (held.TenantId is null || held.TenantId != activated.TenantId))
             {
-                return AnotherCompany(held.TenantName, activated.TenantName);
+                return held.TenantId is null || activated.TenantId is null
+                    ? CannotTell("The code you entered is now used, so ask for another.")
+                    : AnotherCompany(held.TenantName, activated.TenantName);
             }
 
             _ = Keep(activated, access, expires);
@@ -560,13 +590,27 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
     }
 
     /// <summary>
-    /// By id where both have one. A PC whose access ended before ids were kept is compared by name, and a
-    /// company renamed since then counts as another: refusing is the safe way to be wrong.
+    /// The company this PC belongs to, or null. What is stored, and, while that does not say which company,
+    /// the sign-in the backend refused earlier in this run.
     /// </summary>
-    private static bool SameCompany(DeviceCredential held, DeviceCredential activated) =>
-        held.TenantId is { } ours && activated.TenantId is { } theirs
-            ? ours == theirs
-            : held.TenantName.Length > 0 && string.Equals(held.TenantName, activated.TenantName, StringComparison.Ordinal);
+    private DeviceCredential? CompanyHeld =>
+        _credentials.Load() is { } stored && (stored.TenantId is not null || _refused?.TenantId is null) ? stored : _refused;
+
+    /// <summary>What a PC that lost its sign-in says of itself, or null for one that has not.</summary>
+    private static string? LostStanding(DeviceCredential? held) => held switch
+    {
+        { SignInLost: true, TenantId: null } => "This PC was activated before, but its sign-in cannot be read, nor which company it is with. To activate it again, first choose Delete everything in Settings, Privacy.",
+        { SignInLost: true } => $"This PC was activated with {(held.TenantName.Length > 0 ? held.TenantName : "a company with no name")}, but its sign-in cannot be read. Ask your ScreenTrail admin for a new invite and enter its code.",
+        _ => null,
+    };
+
+    private const string WhatDeleteEverythingDeletes =
+        "it deletes every session, draft, screenshot and transcript on this PC for good, the sessions still waiting included, and your settings.";
+
+    /// <param name="code">What became of the code.</param>
+    private static string CannotTell(string code) =>
+        "This PC cannot tell whether the code is from the company it was activated with, so nothing was changed. "
+        + $"To activate this PC, first choose Delete everything in Settings, Privacy: {WhatDeleteEverythingDeletes} {code}";
 
     private static string AnotherCompany(string held, string activated)
     {
@@ -576,7 +620,7 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
             : activated;
         return $"This code is for {theirs}, but this PC was activated with {ours}, so nothing was changed. "
             + $"To keep the sessions on this PC, ask your ScreenTrail admin at {ours} for a new invite. "
-            + $"To move this PC to {theirs}, first choose Delete everything in Settings, Privacy: it deletes every session, draft, screenshot and transcript on this PC for good, the sessions still waiting included, and your settings. "
+            + $"To move this PC to {theirs}, first choose Delete everything in Settings, Privacy: {WhatDeleteEverythingDeletes} "
             + $"The code you entered is now used, so ask {theirs} for another.";
     }
 
@@ -621,7 +665,7 @@ public sealed class DeviceSession(HttpClient http, IDeviceCredentials credential
 
     /// <summary>Whether the PC has stored another refresh token since this credential was read.</summary>
     private bool Replaced(DeviceCredential presented) =>
-        _credentials.Load() is { } stored && !string.Equals(stored.RefreshToken, presented.RefreshToken, StringComparison.Ordinal);
+        SignInHeld is { } stored && !string.Equals(stored.RefreshToken, presented.RefreshToken, StringComparison.Ordinal);
 
     private void Forget(DeviceCredential refused)
     {

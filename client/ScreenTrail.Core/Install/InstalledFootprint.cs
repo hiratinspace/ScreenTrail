@@ -84,8 +84,10 @@ public static class InstalledFootprint
     /// What is removed from a data folder whose owner is not signed in: Delete everything's own secrets
     /// (LocalDataEraser), the store's key first, then the device's refresh token, the one
     /// kept before it and the file a save writes, then the pipe token. Without the key, the store that stays cannot be read.
+    /// Last, which company the PC belongs to (ST-198): no secret, and nothing should hold the PC to a company
+    /// once ScreenTrail is gone from it.
     /// </summary>
-    public static IReadOnlyList<string> Secrets { get; } = ["store.key", "device.cred", "device.cred.bak", "device.cred.tmp", "ipc.token"];
+    public static IReadOnlyList<string> Secrets { get; } = ["store.key", "device.cred", "device.cred.bak", "device.cred.tmp", "ipc.token", "device.company", "device.company.tmp"];
 
     private static readonly SearchValues<char> NotInAPath = SearchValues.Create("\"<>|*?:%");
 

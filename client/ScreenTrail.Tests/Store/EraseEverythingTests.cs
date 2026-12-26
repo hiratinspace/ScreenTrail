@@ -77,6 +77,8 @@ public sealed class EraseEverythingTests : IDisposable
             "device.cred",                // DpapiDeviceCredentials.DefaultPath: the refresh token
             "device.cred.bak",            // DeviceCredentialFile.Save: the one before it
             "device.cred.tmp",            // DeviceCredentialFile.Save writes this, then moves it
+            "device.company",             // DeviceCredentialFile.Save: which company this PC belongs to
+            "device.company.tmp",
             "ipc.token",                  // IpcTokenFile.DefaultPath
             "ipc.token.tmp",              // IpcTokenFile.Write
             "settings.json",              // CaptureHost, ClientSettingsStore
