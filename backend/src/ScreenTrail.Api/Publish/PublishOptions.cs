@@ -12,4 +12,11 @@ namespace ScreenTrail.Api.Publish;
 public sealed class PublishOptions
 {
     public TimeSpan Deadline { get; set; } = TimeSpan.FromSeconds(75);
+
+    /// <summary>
+    /// How long recording the publish may take once it has ended (<see cref="PublishRecords"/>). With the
+    /// deadline it still ends before the request's own timeout, so a slow database costs the record and
+    /// never the answer.
+    /// </summary>
+    public TimeSpan RecordLimit { get; set; } = TimeSpan.FromSeconds(5);
 }
