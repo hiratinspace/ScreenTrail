@@ -82,6 +82,15 @@ public sealed class CommandLineSecretTests
     [InlineData("sqlcmd -U sa -P \"Harbour`\"7Lamp\" -S sql01", "Harbour 7Lamp")]
     [InlineData("schtasks /create /ru svc /rp \"Harbour\"\"7Lamp\" /tn Nightly", "Harbour 7Lamp")]
 
+    [InlineData("New-Thing -Password 'Harbour''7Lamp' -Name nas01", "Harbour 7Lamp")]
+    [InlineData("New-Thing -Password \"Harbour`\"7Lamp\" -Name nas01", "Harbour 7Lamp")]
+    [InlineData("New-Thing -Password “Harbour””7Lamp” -Name nas01", "Harbour 7Lamp")]
+    [InlineData("mysql --password=\"Harbour\\\"7Lamp\" -u jo", "Harbour 7Lamp")]
+    [InlineData("mysql --password='Harbour'\\''7Lamp' -u jo", "Harbour 7Lamp")]
+    [InlineData("ConvertTo-SecureString 'Harbour''7Lamp' -AsPlainText -Force", "Harbour 7Lamp")]
+    [InlineData("ConvertTo-SecureString \"Harbour`\"7Lamp\" -AsPlainText -Force", "Harbour 7Lamp")]
+    [InlineData("ConvertTo-SecureString \"Harbour'7Lamp\" -AsPlainText -Force", "Harbour 7Lamp")]
+
     // Another command's name inside an argument, or as one, is not another command.
     [InlineData("sqlcmd -S sql01 -Q \"select grep from tools\" -U sa -P Harbour7Lamp", "Harbour7Lamp")]
     [InlineData("sqlcmd -S sql01 -Q \"select 1; docker run it\" -U sa -P Harbour7Lamp", "Harbour7Lamp")]

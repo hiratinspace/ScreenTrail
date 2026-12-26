@@ -63,7 +63,7 @@ internal static partial class PatternLibrary
         }
 
         // Quoted, so the quotes say where the value is, whatever it looks like.
-        foreach (var (index, length) in Values(SecureStringValue().Matches(text), onIncomplete))
+        foreach (var (index, length) in Values(SecureStringValue().Matches(text), onIncomplete).Concat(Values(QuotedPasswordOption().Matches(text), onIncomplete)))
         {
             yield return new PatternMatch(MaskKind.Password, index, length, "[REDACTED]");
         }
@@ -466,10 +466,18 @@ internal static partial class PatternLibrary
 
     // "ConvertTo-SecureString [-String] 'value' -AsPlainText": the quoted value, straight or curly quotes.
     [GeneratedRegex(
-        """\bConvertTo-SecureString\b(?:[^\r\n|;]{0,200}?-String)?\s+["'“”‘’](?<v>[^"'“”‘’\r\n]{1,256})["'“”‘’]""",
+        """\bConvertTo-SecureString\b(?:[^\r\n|;]{0,200}?-String)?\s+(?:["“”](?<v>[^"“”\r\n]{1,256}(?:["“”](?:(?=["“”\\\p{L}\p{N}])|(?<=[\\`].))[^"“”\r\n]{0,128}){0,8})(?:["“”]|(?=\s|$))|['‘’](?<v>[^'‘’\r\n]{1,256}(?:['‘’](?:(?=['‘’\\\p{L}\p{N}])|(?<=[\\`].))[^'‘’\r\n]{0,128}){0,8})(?:['‘’]|(?=\s|$)))""",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase,
         BuiltInTimeoutMs)]
     private static partial Regex SecureStringValue();
+
+    // "-Password 'value'" and "--password=value" in quotes: all of it, past a quote that is part of it (ST-185).
+    // The labelled rule reads the same words, and takes one of them.
+    [GeneratedRegex(
+        """(?<!\S)[-‐-―−]{1,2}password(?:\s{1,4}|[=:])(?:["“”](?<v>[^"“”\r\n]{1,256}(?:["“”](?:(?=["“”\\\p{L}\p{N}])|(?<=[\\`].))[^"“”\r\n]{0,128}){0,8})(?:["“”]|(?=\s|$))|['‘’](?<v>[^'‘’\r\n]{1,256}(?:['‘’](?:(?=['‘’\\\p{L}\p{N}])|(?<=[\\`].))[^'‘’\r\n]{0,128}){0,8})(?:['‘’]|(?=\s|$)))""",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase,
+        BuiltInTimeoutMs)]
+    private static partial Regex QuotedPasswordOption();
 
     // The three commands of ST-185, and group "other": the commands that have the same option for something
     // else. Such a name counts only where a command can stand: at the start of the text or a line, after a
