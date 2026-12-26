@@ -2937,7 +2937,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC5 Nothing in the packages changes, and the later steps start from a machine without ScreenTrail, as before.
 - **Blocked By:** Nothing.
 - **Laptop:** Nothing. The Installer (Windows) job runs it on GitHub's hosted Windows machine.
-- **Status:** Building.
+- **Status:** Built (2026-12-26), draft pull request #516, not merged. 
 
 ### **ST-190 · A company sets the shortest wait before a session is sent for drafting**
 - **Why:** After a session ends its technician has a moment to discard it with nothing sent. A company can say how long that moment is at the least, and a technician can still take longer.
