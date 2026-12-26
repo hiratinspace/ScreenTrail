@@ -716,7 +716,7 @@ public sealed class HuduProviderFactoryTests : IAsyncDisposable
     public async Task ATenantWithAKeyGetsAProviderPointedAtItsSite()
     {
         await using var db = await OpenAsync();
-        var tenant = Guid.NewGuid();
+        var tenant = await db.NewTenantAsync();
         var vault = new IntegrationVault(db, Options(), TimeProvider.System);
         await vault.StoreAsync(tenant, "hudu", "https://acme.huducloud.com", "hudu-api-key-1234", TestContext.Current.CancellationToken);
         var factory = new HuduProviderFactory(vault, new OneClientFactory(), new HuduOptions(), new HuduCompanyCache(TimeProvider.System), TimeProvider.System);

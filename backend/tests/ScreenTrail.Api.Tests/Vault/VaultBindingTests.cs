@@ -28,6 +28,7 @@ public sealed class VaultBindingTests : IAsyncDisposable
     {
         var tenant = Guid.NewGuid();
         await using var db = await OpenAsync();
+        await db.AddTenantsAsync(tenant);
         await Vault(db).StoreAsync(tenant, "connectwise", "https://na.myconnectwise.net", Secret, TestContext.Current.CancellationToken);
 
         var row = await db.Integrations.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
@@ -43,6 +44,7 @@ public sealed class VaultBindingTests : IAsyncDisposable
         var mine = Guid.NewGuid();
         var theirs = Guid.NewGuid();
         await using var db = await OpenAsync();
+        await db.AddTenantsAsync(mine, theirs);
         var vault = Vault(db);
         await vault.StoreAsync(mine, "connectwise", "https://na.myconnectwise.net", Secret, TestContext.Current.CancellationToken);
         await vault.StoreAsync(theirs, "connectwise", "https://na.myconnectwise.net", "their+PUB:PRIV-9999", TestContext.Current.CancellationToken);
@@ -59,6 +61,7 @@ public sealed class VaultBindingTests : IAsyncDisposable
     {
         var tenant = Guid.NewGuid();
         await using var db = await OpenAsync();
+        await db.AddTenantsAsync(tenant);
         var vault = Vault(db);
         await vault.StoreAsync(tenant, "connectwise", "https://shared.example.com", Secret, TestContext.Current.CancellationToken);
         await vault.StoreAsync(tenant, "hudu", "https://shared.example.com", "hudu-key-0002", TestContext.Current.CancellationToken);
@@ -77,6 +80,7 @@ public sealed class VaultBindingTests : IAsyncDisposable
         // The site is where the credential is sent. Changed by a database writer, the row stops opening.
         var tenant = Guid.NewGuid();
         await using var db = await OpenAsync();
+        await db.AddTenantsAsync(tenant);
         await Vault(db).StoreAsync(tenant, "connectwise", "https://na.myconnectwise.net", Secret, TestContext.Current.CancellationToken);
 
         _ = await db.Integrations.ExecuteUpdateAsync(set => set.SetProperty(i => i.SiteUrl, "https://elsewhere.example.com"), TestContext.Current.CancellationToken);
@@ -91,6 +95,7 @@ public sealed class VaultBindingTests : IAsyncDisposable
         // with, so the unbound open fails too.
         var tenant = Guid.NewGuid();
         await using var db = await OpenAsync();
+        await db.AddTenantsAsync(tenant);
         await Vault(db).StoreAsync(tenant, "connectwise", "https://na.myconnectwise.net", Secret, TestContext.Current.CancellationToken);
 
         _ = await db.Integrations.ExecuteUpdateAsync(set => set.SetProperty(i => i.BindingVersion, 0), TestContext.Current.CancellationToken);
@@ -103,6 +108,7 @@ public sealed class VaultBindingTests : IAsyncDisposable
     {
         var tenant = Guid.NewGuid();
         await using var db = await OpenAsync();
+        await db.AddTenantsAsync(tenant);
         await Vault(db).StoreAsync(tenant, "hudu", "https://acme.huducloud.com", "hudu-key-0002", TestContext.Current.CancellationToken);
 
         _ = await db.Integrations.ExecuteUpdateAsync(set => set.SetProperty(i => i.SiteUrl, "https://ACME.huducloud.com/"), TestContext.Current.CancellationToken);
@@ -115,6 +121,7 @@ public sealed class VaultBindingTests : IAsyncDisposable
     {
         var tenant = Guid.NewGuid();
         await using var db = await OpenAsync();
+        await db.AddTenantsAsync(tenant);
         await SeedLegacyAsync(db, tenant, "connectwise", "https://na.myconnectwise.net", Secret, _key);
         var before = await db.Integrations.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
 
@@ -136,6 +143,7 @@ public sealed class VaultBindingTests : IAsyncDisposable
         // credential. The upgrade finds the row changed and writes nothing.
         var tenant = Guid.NewGuid();
         await using var db = await OpenAsync();
+        await db.AddTenantsAsync(tenant);
         await SeedLegacyAsync(db, tenant, "connectwise", "https://na.myconnectwise.net", Secret, _key);
         var stale = await db.Integrations.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
         await Vault(db).StoreAsync(tenant, "connectwise", "https://na.myconnectwise.net", "acme+PUB:NEW-0002", TestContext.Current.CancellationToken);
@@ -151,6 +159,7 @@ public sealed class VaultBindingTests : IAsyncDisposable
     {
         var tenant = Guid.NewGuid();
         await using var db = await OpenAsync();
+        await db.AddTenantsAsync(tenant);
         await SeedLegacyAsync(db, tenant, "connectwise", "https://na.myconnectwise.net", Secret, _key);
 
         var refused = await Assert.ThrowsAsync<VaultRowRefusedException>(() => Vault(db, allowLegacy: false).RevealAsync(tenant, "connectwise", TestContext.Current.CancellationToken));
@@ -164,9 +173,10 @@ public sealed class VaultBindingTests : IAsyncDisposable
     {
         var tenant = Guid.NewGuid();
         await using var db = await OpenAsync();
+        await db.AddTenantsAsync(tenant);
         await SeedLegacyAsync(db, tenant, "connectwise", "https://na.myconnectwise.net", Secret, _key);
         await SeedLegacyAsync(db, tenant, "hudu", "https://acme.huducloud.com", "hudu-key-0002", _key);
-        await Vault(db).StoreAsync(Guid.NewGuid(), "hudu", "https://other.huducloud.com", "hudu-key-0003", TestContext.Current.CancellationToken);
+        await Vault(db).StoreAsync(await db.NewTenantAsync(), "hudu", "https://other.huducloud.com", "hudu-key-0003", TestContext.Current.CancellationToken);
         var options = new VaultOptions { MasterKey = Convert.ToBase64String(_key) };
 
         var upgraded = await KeyRotation.UpgradeLegacyAsync(db, options, ct: TestContext.Current.CancellationToken);
@@ -187,13 +197,14 @@ public sealed class VaultBindingTests : IAsyncDisposable
         // as it is and names it by row and tenant id, and a read refuses it.
         var tenant = Guid.NewGuid();
         await using var db = await OpenAsync();
+        await db.AddTenantsAsync(tenant);
         await SeedLegacyAsync(db, tenant, "connectwise", "https://na.myconnectwise.net", Secret, _key);
         var options = new VaultOptions { MasterKey = Convert.ToBase64String(_key) };
         var log = new RecordingLogger();
 
         var first = await VaultSweep.SweepAsync(db, options, TimeProvider.System, log, TestContext.Current.CancellationToken);
         var second = await VaultSweep.SweepAsync(db, options, TimeProvider.System, log, TestContext.Current.CancellationToken);
-        var other = Guid.NewGuid();
+        var other = await db.NewTenantAsync();
         await SeedLegacyAsync(db, other, "hudu", "https://acme.huducloud.com", "hudu-key-0002", _key);
         var planted = await db.Integrations.AsNoTracking().SingleAsync(i => i.TenantId == other, TestContext.Current.CancellationToken);
         var third = await VaultSweep.SweepAsync(db, options, TimeProvider.System, log, TestContext.Current.CancellationToken);
@@ -218,6 +229,7 @@ public sealed class VaultBindingTests : IAsyncDisposable
     {
         var tenant = Guid.NewGuid();
         await using var db = await OpenAsync();
+        await db.AddTenantsAsync(tenant);
         await SeedLegacyAsync(db, tenant, "connectwise", "https://na.myconnectwise.net", Secret, _key);
         var options = new VaultOptions { MasterKey = Convert.ToBase64String(_key), AllowLegacyRows = false };
 
@@ -236,7 +248,7 @@ public sealed class VaultBindingTests : IAsyncDisposable
         // database: the query does not name them.
         var commands = new SeenCommands();
         await using var db = await OpenAsync(commands);
-        await Vault(db).StoreAsync(Guid.NewGuid(), "hudu", "https://acme.huducloud.com", "hudu-key-0002", TestContext.Current.CancellationToken);
+        await Vault(db).StoreAsync(await db.NewTenantAsync(), "hudu", "https://acme.huducloud.com", "hudu-key-0002", TestContext.Current.CancellationToken);
         commands.Text.Clear();
 
         var listed = await Vault(db).ListAsync(Guid.NewGuid(), TestContext.Current.CancellationToken);
@@ -257,6 +269,7 @@ public sealed class VaultBindingTests : IAsyncDisposable
         var good = Guid.NewGuid();
         var bad = Guid.NewGuid();
         await using var db = await OpenAsync();
+        await db.AddTenantsAsync(good, bad);
         await SeedLegacyAsync(db, good, "connectwise", "https://na.myconnectwise.net", Secret, _key);
         await SeedLegacyAsync(db, bad, "hudu", "https://acme.huducloud.com", "hudu-key-0002", _key);
         var damaged = await db.Integrations.AsNoTracking().SingleAsync(i => i.TenantId == bad, TestContext.Current.CancellationToken);
@@ -288,6 +301,7 @@ public sealed class VaultBindingTests : IAsyncDisposable
     {
         var tenant = Guid.NewGuid();
         await using var db = await OpenAsync();
+        await db.AddTenantsAsync(tenant);
         await SeedLegacyAsync(db, tenant, "hudu", "https://acme.huducloud.com", "hudu-key-0002", RandomNumberGenerator.GetBytes(32));
         var row = await db.Integrations.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
         var log = new RecordingLogger();
@@ -308,6 +322,7 @@ public sealed class VaultBindingTests : IAsyncDisposable
         var tenant = Guid.NewGuid();
         var meanwhile = new StoreAfterTheRead();
         await using var db = await OpenAsync(meanwhile);
+        await db.AddTenantsAsync(tenant);
         await SeedLegacyAsync(db, tenant, "connectwise", "https://na.myconnectwise.net", Secret, _key);
         var options = new VaultOptions { MasterKey = Convert.ToBase64String(_key) };
         meanwhile.Armed = true;
@@ -326,6 +341,7 @@ public sealed class VaultBindingTests : IAsyncDisposable
     {
         var tenant = Guid.NewGuid();
         await using var db = await OpenAsync();
+        await db.AddTenantsAsync(tenant);
         await Vault(db).StoreAsync(tenant, "hudu", "https://acme.huducloud.com", "hudu-key-0001", TestContext.Current.CancellationToken);
         _ = await db.Integrations.ExecuteUpdateAsync(set => set.SetProperty(i => i.SiteUrl, "http://acme.huducloud.com:443"), TestContext.Current.CancellationToken);
 
