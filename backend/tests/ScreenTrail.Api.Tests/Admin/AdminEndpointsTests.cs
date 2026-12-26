@@ -376,7 +376,7 @@ public sealed class AdminEndpointsTests(AdminApiFixture api) : IClassFixture<Adm
         using var client = api.Owner(mine);
 
         var defaults = await client.GetFromJsonAsync<TenantPolicyResponse>(new Uri("/v1/admin/policy", UriKind.Relative), TestContext.Current.CancellationToken);
-        using var put = await client.PutAsJsonAsync(new Uri("/v1/admin/policy", UriKind.Relative), Policy(retention: 14, channel: "pilot", hours: 6), TestContext.Current.CancellationToken);
+        using var put = await client.PutAsJsonAsync(new Uri("/v1/admin/policy", UriKind.Relative), Policy(retention: 14, channel: "pilot", hours: 6, increment: 6, minimum: 12), TestContext.Current.CancellationToken);
         var read = await client.GetFromJsonAsync<TenantPolicyResponse>(new Uri("/v1/admin/policy", UriKind.Relative), TestContext.Current.CancellationToken);
 
         Assert.Equal(Policies.DefaultVersion, defaults!.Version);
@@ -384,6 +384,7 @@ public sealed class AdminEndpointsTests(AdminApiFixture api) : IClassFixture<Adm
         Assert.Equal(14, read!.RetentionDays);
         Assert.Equal("pilot", read.UpdateChannel);
         Assert.Equal(6, read.UpdateCheckHours);
+        Assert.Equal((6, 12), (read.TimeIncrementMinutes, read.TimeMinimumMinutes));
         Assert.Equal(30, (await api.UseAsync(db => Policies.LatestAsync(db, theirs.TenantId)))!.RetentionDays);
         Assert.Equal(1, await api.UseAsync(db => db.Policies.CountAsync(p => p.TenantId == theirs.TenantId)));
     }
@@ -404,6 +405,47 @@ public sealed class AdminEndpointsTests(AdminApiFixture api) : IClassFixture<Adm
 
         Assert.Equal(HttpStatusCode.BadRequest, partial.StatusCode);
         Assert.True(kept!.LocalOnlyLocked);
+    }
+
+    [Fact]
+    public async Task APageFromBeforeTheTimeSettingsIsToldToReloadAndChangesNothing()
+    {
+        // ST-187. The page left open sends what it knows. Its owner reads what to do, and the rounding
+        // set since is not put back to 15.
+        var owner = await api.SeedOwnerAsync();
+        using var client = api.Owner(owner);
+        using var set = await client.PutAsJsonAsync(new Uri("/v1/admin/policy", UriKind.Relative), Policy(increment: 6, minimum: 6), TestContext.Current.CancellationToken);
+
+        using var older = await client.PutAsync(
+            new Uri("/v1/admin/policy", UriKind.Relative),
+            new StringContent("""{"retentionDays":9,"localOnly":false,"localOnlyLocked":false,"captureAllWindows":false,"confirmAllWindows":false,"updateChannel":"stable","updateChannelLocked":false,"updateCheckHours":24,"updateChecksUnderLocalOnly":false}""", System.Text.Encoding.UTF8, "application/json"),
+            TestContext.Current.CancellationToken);
+        var said = await older.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        var kept = await client.GetFromJsonAsync<TenantPolicyResponse>(new Uri("/v1/admin/policy", UriKind.Relative), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, set.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, older.StatusCode);
+        Assert.Contains("incomplete_policy", said, StringComparison.Ordinal);
+        Assert.Contains("Reload the page", said, StringComparison.Ordinal);
+        Assert.Equal((7, 6, 6), (kept!.RetentionDays, kept.TimeIncrementMinutes, kept.TimeMinimumMinutes));
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(61, 0)]
+    [InlineData(15, -15)]
+    [InlineData(15, 255)]
+    [InlineData(6, 15)]
+    public async Task ARoundingOutsideItsRangesIsRefusedNotClamped(int increment, int minimum)
+    {
+        var owner = await api.SeedOwnerAsync();
+        using var client = api.Owner(owner);
+
+        using var response = await client.PutAsJsonAsync(new Uri("/v1/admin/policy", UriKind.Relative), Policy(increment: increment, minimum: minimum), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("bad_time_rounding", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        Assert.Equal(0, await api.UseAsync(db => db.Policies.CountAsync(p => p.TenantId == owner.TenantId)));
     }
 
     [Theory]
@@ -583,6 +625,6 @@ public sealed class AdminEndpointsTests(AdminApiFixture api) : IClassFixture<Adm
         Assert.Equal("https://downloads.screentrail.example/ScreenTrail.msi", download!.Url);
     }
 
-    private static UpdatePolicyRequest Policy(int retention = 7, bool localOnly = false, bool locked = false, bool allWindows = false, bool confirm = false, string channel = "stable", int hours = 24) =>
-        new(retention, localOnly, locked, allWindows, confirm, channel, false, hours, false);
+    private static UpdatePolicyRequest Policy(int retention = 7, bool localOnly = false, bool locked = false, bool allWindows = false, bool confirm = false, string channel = "stable", int hours = 24, int increment = 15, int minimum = 15) =>
+        new(retention, localOnly, locked, allWindows, confirm, channel, false, hours, false, increment, minimum);
 }

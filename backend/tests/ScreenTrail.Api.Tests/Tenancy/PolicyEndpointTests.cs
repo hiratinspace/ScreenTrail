@@ -27,6 +27,8 @@ public sealed class PolicyEndpointTests(ApiFixture api) : IClassFixture<ApiFixtu
         Assert.False(policy.LocalOnly);
         Assert.False(policy.LocalOnlyLocked);
         Assert.False(policy.CaptureAllWindows);
+        Assert.Equal(15, policy.TimeIncrementMinutes);
+        Assert.Equal(15, policy.TimeMinimumMinutes);
     }
 
     [Fact]
@@ -62,7 +64,7 @@ public sealed class PolicyEndpointTests(ApiFixture api) : IClassFixture<ApiFixtu
         using var contract = JsonDocument.Parse(Contract("response"));
 
         using var defaults = JsonDocument.Parse(await client.GetStringAsync(new Uri("/v1/policy", UriKind.Relative), TestContext.Current.CancellationToken));
-        _ = await api.UseAsync(db => Policies.SetAsync(db, tenantId, retentionDays: 3, localOnly: true, localOnlyLocked: true, captureAllWindows: true, new Policies.UpdateSettings("pilot", ChannelLocked: true, CheckHours: 6, UnderLocalOnly: true), TimeProvider.System));
+        _ = await api.UseAsync(db => Policies.SetAsync(db, tenantId, retentionDays: 3, localOnly: true, localOnlyLocked: true, captureAllWindows: true, new Policies.UpdateSettings("pilot", ChannelLocked: true, CheckHours: 6, UnderLocalOnly: true), new Policies.TimeEntrySettings(6, 12), TimeProvider.System));
         using var set = JsonDocument.Parse(await client.GetStringAsync(new Uri("/v1/policy", UriKind.Relative), TestContext.Current.CancellationToken));
 
         Assert.Equal(Shape(contract.RootElement), Shape(defaults.RootElement));
@@ -95,6 +97,85 @@ public sealed class PolicyEndpointTests(ApiFixture api) : IClassFixture<ApiFixtu
         Assert.Equal([new PolicyArguments.Change("retention", "7", "30")], set.Changes);
     }
 
+    [Fact]
+    public async Task EveryWriteCarriesTheColumnsItWasNotAskedToChange()
+    {
+        // ST-187. A new row starts from the latest one, the columns no answer carries yet included, so a
+        // save of one setting never puts another back to its default.
+        var (tenantId, _, _) = await api.SeedTechnicianAsync();
+        var now = DateTimeOffset.UtcNow;
+        _ = await api.UseAsync(async db =>
+        {
+            db.Policies.Add(new Policy
+            {
+                Id = Guid.NewGuid(),
+                TenantId = tenantId,
+                Version = "p1",
+                UpdateChannel = "pilot",
+                UpdateChannelLocked = true,
+                UpdateCheckHours = 6,
+                UpdateChecksUnderLocalOnly = true,
+                RedactSsnRequired = false,
+                RedactCardsRequired = false,
+                RedactApiKeysRequired = false,
+                RedactPasswordsRequired = false,
+                RedactEmailsRequired = true,
+                ReviewBeforeDrafting = true,
+                SendHoldSeconds = 90,
+                TimeIncrementMinutes = 6,
+                TimeMinimumMinutes = 12,
+                CreatedAt = now.AddMinutes(-3),
+            });
+            return await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        });
+
+        var byCommand = (await api.UseAsync(db => PolicyArguments.SetAsync(db, tenantId, ["retention=30"], new At(now.AddMinutes(-2)), TestContext.Current.CancellationToken))).Policy!;
+        var byCode = await api.UseAsync(db => Policies.SetAsync(db, tenantId, 14, false, false, false, new At(now.AddMinutes(-1)), TestContext.Current.CancellationToken));
+        var byTime = (await api.UseAsync(db => PolicyArguments.SetAsync(db, tenantId, ["time-minimum=0"], new At(now), TestContext.Current.CancellationToken))).Policy!;
+
+        Assert.All([byCommand, byCode, byTime], policy =>
+        {
+            Assert.Equal(("pilot", true, 6, true), (policy.UpdateChannel, policy.UpdateChannelLocked, policy.UpdateCheckHours, policy.UpdateChecksUnderLocalOnly));
+            Assert.Equal((false, false, false, false, true), (policy.RedactSsnRequired, policy.RedactCardsRequired, policy.RedactApiKeysRequired, policy.RedactPasswordsRequired, policy.RedactEmailsRequired));
+            Assert.Equal((true, 90, 6), (policy.ReviewBeforeDrafting, policy.SendHoldSeconds, policy.TimeIncrementMinutes));
+        });
+        Assert.Equal((30, 14, 14), (byCommand.RetentionDays, byCode.RetentionDays, byTime.RetentionDays));
+        Assert.Equal((12, 12, 0), (byCommand.TimeMinimumMinutes, byCode.TimeMinimumMinutes, byTime.TimeMinimumMinutes));
+    }
+
+    [Fact]
+    public async Task TheOperatorSetsHowTimeEntriesAreRounded()
+    {
+        // ST-187.
+        var (tenantId, _, _) = await api.SeedTechnicianAsync();
+
+        var set = await api.UseAsync(db => PolicyArguments.SetAsync(db, tenantId, ["time-increment=6", "time-minimum=12"], TimeProvider.System, TestContext.Current.CancellationToken));
+
+        Assert.Equal((6, 12), (set.Policy!.TimeIncrementMinutes, set.Policy.TimeMinimumMinutes));
+        Assert.Equal([new PolicyArguments.Change("time-increment", "15", "6"), new PolicyArguments.Change("time-minimum", "15", "12")], set.Changes);
+    }
+
+    [Theory]
+    [InlineData(1, 0)]
+    [InlineData(1, 240)]
+    [InlineData(6, 6)]
+    [InlineData(15, 0)]
+    [InlineData(60, 240)]
+    public void ARoundingAShopUsesIsAccepted(int increment, int minimum) =>
+        Assert.Null(new Policies.TimeEntrySettings(increment, minimum).Problem());
+
+    [Theory]
+    [InlineData(0, 0, "1 to 60")]
+    [InlineData(-6, 0, "1 to 60")]
+    [InlineData(61, 0, "1 to 60")]
+    [InlineData(15, -1, "0 to 240")]
+    [InlineData(15, 241, "0 to 240")]
+    [InlineData(6, 15, "0, 12 or 18 minutes, not 15")]
+    [InlineData(15, 5, "0 or 15 minutes, not 5")]
+    [InlineData(7, 240, "0 or 238 minutes, not 240")]
+    public void ARoundingThatCannotBeExplainedIsRefusedWithTheNearestThatCan(int increment, int minimum, string says) =>
+        Assert.Contains(says, new Policies.TimeEntrySettings(increment, minimum).Problem(), StringComparison.Ordinal);
+
     [Theory]
     [InlineData("locked=false")]
     [InlineData("local-only=false")]
@@ -118,6 +199,10 @@ public sealed class PolicyEndpointTests(ApiFixture api) : IClassFixture<ApiFixtu
     [InlineData("update-hours=")]
     [InlineData("retention")]
     [InlineData("retention=3", "retention=4")]
+    [InlineData("time-increment=0")]
+    [InlineData("time-increment=7.5")]
+    [InlineData("time-minimum=241")]
+    [InlineData("time-increment=6")] // The shortest entry is still 15, which is not a multiple of 6.
     public async Task AnArgumentTheFlagDoesNotKnowIsRefusedAndNothingIsWritten(params string[] arguments)
     {
         var (tenantId, _, _) = await api.SeedTechnicianAsync();

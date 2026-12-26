@@ -324,6 +324,7 @@ if (Array.IndexOf(args, "--invite") is var inviteAt and >= 0)
 
 // ST-047: --set-policy <tenant-id> [retention=<days>] [local-only=true|false] [locked=true|false] [all-windows=true|false]
 // ST-113: [update-channel=stable|pilot] [update-channel-locked=true|false] [update-hours=0-168] [update-local-only=true|false]
+// ST-187: [time-increment=1-60] [time-minimum=0-240]
 // A new policy row each time a field changes, from the latest one: a field left out keeps its value (D-02).
 // Turning a local-only lock off also takes --confirm-unlock. Devices pick it up within the hour.
 if (Array.IndexOf(args, "--set-policy") is var policyAt and >= 0)
@@ -357,7 +358,7 @@ if (Array.IndexOf(args, "--set-policy") is var policyAt and >= 0)
         Console.WriteLine($"        {change.Field}: {change.Before} -> {change.After}");
     }
 
-    Console.WriteLine($"policy  {set.Version}  retention {set.RetentionDays} d  local-only {set.LocalOnly} (locked {set.LocalOnlyLocked})  all-windows {set.CaptureAllWindows}  updates {set.UpdateChannel} (locked {set.UpdateChannelLocked}) every {set.UpdateCheckHours} h, under local-only {set.UpdateChecksUnderLocalOnly}");
+    Console.WriteLine($"policy  {set.Version}  retention {set.RetentionDays} d  local-only {set.LocalOnly} (locked {set.LocalOnlyLocked})  all-windows {set.CaptureAllWindows}  updates {set.UpdateChannel} (locked {set.UpdateChannelLocked}) every {set.UpdateCheckHours} h, under local-only {set.UpdateChecksUnderLocalOnly}  time entries up to a multiple of {set.TimeIncrementMinutes} min, at least {set.TimeMinimumMinutes} min");
     return;
 }
 

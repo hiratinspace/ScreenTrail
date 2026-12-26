@@ -18,7 +18,7 @@ public static class PolicyArguments
     /// <summary>The operator's word that lifting a local-only lock is meant.</summary>
     public const string ConfirmUnlock = "--confirm-unlock";
 
-    public const string Usage = "--set-policy <tenant-id> [retention=1-365] [local-only=true|false] [locked=true|false] [all-windows=true|false] [update-channel=stable|pilot] [update-channel-locked=true|false] [update-hours=0-168] [update-local-only=true|false] [--confirm-unlock]";
+    public const string Usage = "--set-policy <tenant-id> [retention=1-365] [local-only=true|false] [locked=true|false] [all-windows=true|false] [update-channel=stable|pilot] [update-channel-locked=true|false] [update-hours=0-168] [update-local-only=true|false] [time-increment=1-60] [time-minimum=0-240] [--confirm-unlock]";
 
     /// <summary>One field the new row changed, before and after, as the operator typed them.</summary>
     public sealed record Change(string Field, string Before, string After);
@@ -26,7 +26,7 @@ public static class PolicyArguments
     /// <summary>The row written, or null when no field changed and nothing was written.</summary>
     public sealed record Result(Policy? Policy, IReadOnlyList<Change> Changes);
 
-    private static readonly string[] Keys = ["retention", "local-only", "locked", "all-windows", "update-channel", "update-channel-locked", "update-hours", "update-local-only"];
+    private static readonly string[] Keys = ["retention", "local-only", "locked", "all-windows", "update-channel", "update-channel-locked", "update-hours", "update-local-only", "time-increment", "time-minimum"];
 
     /// <summary>The arguments after the tenant id that belong to the flag: up to the next other <c>--</c> option.</summary>
     public static IReadOnlyList<string> Of(IEnumerable<string> afterTenant) =>
@@ -73,6 +73,9 @@ public static class PolicyArguments
         var channelLocked = latest?.UpdateChannelLocked ?? defaults.ChannelLocked;
         var hours = latest?.UpdateCheckHours ?? defaults.CheckHours;
         var underLocalOnly = latest?.UpdateChecksUnderLocalOnly ?? defaults.UnderLocalOnly;
+
+        var rounding = new Policies.TimeEntrySettings();
+        rounding = new Policies.TimeEntrySettings(latest?.TimeIncrementMinutes ?? rounding.IncrementMinutes, latest?.TimeMinimumMinutes ?? rounding.MinimumMinutes);
 
         var changes = new List<Change>();
         void Note(string field, object before, object after)
@@ -128,6 +131,16 @@ public static class PolicyArguments
                     Note(key, hours, h);
                     hours = h;
                     break;
+                case "time-increment":
+                    var step = Number(key, value, Policies.TimeEntrySettings.IncrementMin, Policies.TimeEntrySettings.IncrementMax);
+                    Note(key, rounding.IncrementMinutes, step);
+                    rounding = rounding with { IncrementMinutes = step };
+                    break;
+                case "time-minimum":
+                    var shortest = Number(key, value, 0, Policies.TimeEntrySettings.MinimumMax);
+                    Note(key, rounding.MinimumMinutes, shortest);
+                    rounding = rounding with { MinimumMinutes = shortest };
+                    break;
                 default:
                     var ulo = Flag(key, value);
                     Note(key, underLocalOnly, ulo);
@@ -144,12 +157,19 @@ public static class PolicyArguments
                 nameof(arguments));
         }
 
+        // The two belong together: a step alone can leave the shortest entry between two of its multiples.
+        var roundingNamed = named.ContainsKey("time-increment") || named.ContainsKey("time-minimum");
+        if (roundingNamed && rounding.Problem() is { } problem)
+        {
+            throw new ArgumentException($"{problem} Nothing was written. time-increment and time-minimum can be given together.", nameof(arguments));
+        }
+
         if (changes.Count == 0)
         {
             return new Result(null, changes);
         }
 
-        var set = await Policies.SetAsync(db, tenantId, retention, localOnly, locked, allWindows, new Policies.UpdateSettings(channel, channelLocked, hours, underLocalOnly), time, ct).ConfigureAwait(false);
+        var set = await Policies.SetAsync(db, tenantId, retention, localOnly, locked, allWindows, new Policies.UpdateSettings(channel, channelLocked, hours, underLocalOnly), roundingNamed ? rounding : null, time, ct).ConfigureAwait(false);
         return new Result(set, changes);
 
         int Number(string key, string value, int min, int max) =>
