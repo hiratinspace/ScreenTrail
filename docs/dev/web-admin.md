@@ -91,9 +91,10 @@ Open `http://localhost:5173`, sign in with an address on the allowlist, name the
    (0 to 240, a multiple of the step), 15 and 15 to begin with, and shows an example that follows the
    numbers. **Wait before sending** (ST-190) takes 0 to 120 seconds, 30 to begin with: a technician can
    choose a longer wait in Settings, Privacy, not a shorter one, and it holds once a policy is saved.
-   **Masking** (ST-192) ticks the rules no technician can switch off. Installed copies mask social security
-   numbers, cards, API keys and passwords whatever is ticked, so for them the one that changes anything is
-   email addresses, unticked to begin with. Unticking a rule turns nothing off. A page
+   **Masking** (ST-192) has one tick, email addresses, unticked to begin with: ticked, no technician can switch
+   that rule off. Installed copies always mask social security numbers, cards, API keys and passwords, so the
+   page says so and has no tick for them; `--set-policy` can still set them, which matters only for a
+   development copy. A page
    opened before a setting was added is told to reload when it saves, and nothing is saved.
 
 The sign-in page asks the backend for a one-time nonce (`POST /v1/admin/session/nonce`) before it draws

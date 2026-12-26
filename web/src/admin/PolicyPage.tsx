@@ -80,7 +80,7 @@ export function PolicyPage({ api }: Props) {
     <form className="stack" onSubmit={(e) => void submit(e)} noValidate>
       <p className="secondary">
         Current version <code>{saved.version === 'default' ? 'default (never set)' : saved.version}</code>. Locked
-        settings show on each PC as "Set by your ScreenTrail owner" and cannot be changed there.
+        settings show on each PC as "Set by your ScreenTrail admin" and cannot be changed there.
       </p>
 
       <fieldset className="card">
@@ -159,47 +159,17 @@ export function PolicyPage({ api }: Props) {
 
       <fieldset className="card">
         <legend className="section-title">Masking</legend>
-        <p className="hint">
-          A rule ticked here is on for every technician, and they cannot switch it off. Unticking a rule turns nothing
-          off: it leaves the choice to each technician, who can always mask more.
+        <p>
+          ScreenTrail always masks social security numbers, card numbers, API keys and passwords on every PC it is
+          installed on. No technician can switch those off.
         </p>
         <Check
           id="mask-emails"
           label="Always mask email addresses"
-          hint="Unticked, email addresses are masked only for technicians who switch that on. Ticked, contacts' addresses are missing from screenshots, transcripts and drafts too."
+          hint="Ticked, they are masked for every technician, and missing from screenshots, transcripts and drafts. Unticked, each technician chooses."
           checked={draft.redactEmailsRequired}
           onChange={(v) => set('redactEmailsRequired', v)}
         />
-        <div className="checks" role="group" aria-label="On in every installed copy" aria-describedby="mask-installed-hint">
-          <p id="mask-installed-hint" className="hint">
-            Installed copies of ScreenTrail always mask these four, whatever is ticked here. The ticks matter only for
-            development copies.
-          </p>
-          <Check
-            id="mask-ssn"
-            label="Always mask social security numbers"
-            checked={draft.redactSsnRequired}
-            onChange={(v) => set('redactSsnRequired', v)}
-          />
-          <Check
-            id="mask-cards"
-            label="Always mask card numbers"
-            checked={draft.redactCardsRequired}
-            onChange={(v) => set('redactCardsRequired', v)}
-          />
-          <Check
-            id="mask-api-keys"
-            label="Always mask API keys, tokens and private keys"
-            checked={draft.redactApiKeysRequired}
-            onChange={(v) => set('redactApiKeysRequired', v)}
-          />
-          <Check
-            id="mask-passwords"
-            label="Always mask passwords, when said or typed after a cue"
-            checked={draft.redactPasswordsRequired}
-            onChange={(v) => set('redactPasswordsRequired', v)}
-          />
-        </div>
         <p className="hint">
           If a PC gets a change while it records a session, more masking starts right away, and less masking waits until
           that session has ended. Screenshots and transcripts already saved are not changed.

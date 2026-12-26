@@ -191,7 +191,6 @@ test('an owner signs up, invites a technician, sees the device, revokes it, sets
     await page.getByLabel('Shortest wait before a session is sent for drafting (seconds)').fill('60');
 
     // ST-192: the masking rules every PC keeps on.
-    await expect(page.getByLabel('Always mask card numbers')).toBeChecked();
     await expect(page.getByLabel('Always mask email addresses')).not.toBeChecked();
     await page.getByLabel('Always mask email addresses').check();
     await expectAccessible(page, 'policy, masking');
