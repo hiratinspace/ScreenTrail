@@ -29,8 +29,9 @@
 .PARAMETER Bundle
     ScreenTrail-Setup.exe. Installed and uninstalled after the package, with a link planted where the
     data folder would be, to check the uninstall leaves what a link points at untouched. Installed with
-    BACKENDURL, to check it reaches the machine-wide value, and upgraded without it, to check the value
-    is kept.
+    BACKENDURL, to check it reaches the machine-wide value, upgraded without it (as the update installer
+    starts it, /passive /norestart), to check the value is kept, and upgraded with another, to check that
+    one replaces it.
 
 .PARAMETER Logs
     Where the installer logs are written.
@@ -59,6 +60,8 @@ $uninstallKeys = @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall', 
 # The backend address the packages are given. Under .invalid, which never resolves (RFC 6761), so a service
 # started with it in place reaches nobody.
 $smokeBackend = 'https://screentrail-smoke.invalid'
+# A second one, for the upgrades that must replace the first and the repairs that must not.
+$otherBackend = 'https://screentrail-smoke-other.invalid'
 # The setup program's upgrade code (installer/Bundle.wxs), which its Programs and Features entry carries.
 $bundleUpgradeCode = '{B06B249C-CE0B-47AF-AD9E-C7FF7D00A4C0}'
 $decoyName = 'ScreenTrail.SmokeDecoy'
@@ -93,17 +96,28 @@ function Write-Step([string]$Title) {
     Write-Host "== $Title"
 }
 
-function Invoke-Process([string]$File, [string]$Arguments, [int]$TimeoutSeconds = 600, [string]$StdOut) {
+function Invoke-Process([string]$File, [string]$Arguments, [int]$TimeoutSeconds = 600, [string]$StdOut, [switch]$Shown) {
     $start = @{ FilePath = $File; ArgumentList = $Arguments; PassThru = $true; WindowStyle = 'Hidden' }
     if ($StdOut) {
         $start.RedirectStandardOutput = $StdOut
         $start.Remove('WindowStyle')
         $start.NoNewWindow = $true
     }
+    if ($Shown) {
+        # With its window on the screen, the way the update installer starts the setup program.
+        $start.WindowStyle = 'Normal'
+    }
     $process = Start-Process @start
     # Windows PowerShell only reports ExitCode for a process whose handle was taken while it ran.
     $null = $process.Handle
     if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
+        if ($Shown) {
+            # The setup program's window belongs to a process it started, so those are ended with it.
+            $null = Invoke-Process (Join-Path $env:SystemRoot 'System32\taskkill.exe') "/PID $($process.Id) /T /F" 30
+            if ($process.WaitForExit(10000)) {
+                return -1
+            }
+        }
         $process.Kill()
         return -1
     }
@@ -312,6 +326,13 @@ function Get-BackendUrl {
     } finally {
         $view.Dispose()
     }
+}
+
+function Test-AddressReplaced([string]$What) {
+    # An upgrade over a machine that has $smokeBackend was given $otherBackend, which must be what is there now.
+    $address = Get-BackendUrl
+    $said = $(if ($null -eq $address) { 'no address is on the machine' } elseif ($address -eq $smokeBackend) { "the old address is still there: $address" } else { "value: $address" })
+    Check "${What}: the new BACKENDURL replaced the address already on the machine" ($address -eq $otherBackend) $said
 }
 
 function Get-MsiProperty([string]$Path, [string]$Name) {
@@ -990,23 +1011,29 @@ if ($Bundle) {
 # /passive /norestart (DEC-05), which upgrades through its own engine. Each runs over the older package with
 # its service running, while another program reads the service's executable from the moment that service
 # ends, and must end 0 with the new version installed and nothing left for a restart.
+#
+# ST-199: and what an upgrade does with the backend address. Given another one, by msiexec or by the setup
+# program, it replaces the one on the machine; given none, the way the update installer starts it, it keeps it.
 if ($OlderMsi) {
     Write-Step 'Upgrade with msiexec /passive while another program reads the service'
-    $code = Invoke-Msi '/i' (Resolve-Path $OlderMsi).Path 'install-older-2.log'
-    Check 'msiexec /i older /qn exits 0 (for the msiexec /passive upgrade)' ($code -eq 0) "exit $code"
+    $code = Invoke-Msi '/i' (Resolve-Path $OlderMsi).Path 'install-older-2.log' "BACKENDURL=$smokeBackend"
+    Check 'msiexec /i older BACKENDURL=... /qn exits 0 (for the msiexec /passive upgrade)' ($code -eq 0) "exit $code"
+    $address = Get-BackendUrl
+    Check 'the older package left the first address, for the msiexec /passive upgrade to replace' ($address -eq $smokeBackend) "value: $address"
     Check 'the installed service starts and writes its pipe token' (Start-InstalledService)
     $since = Get-Date
     $holder = Start-ForeignHolder 'msiexec /passive upgrade'
-    $code = Invoke-Msi '/i' $Msi 'upgrade-passive.log' '' '/passive'
-    Check 'msiexec /i new /passive /norestart over the older one exits 0, with no restart needed' ($code -eq 0) "exit $code"
+    $code = Invoke-Msi '/i' $Msi 'upgrade-passive.log' "BACKENDURL=$otherBackend" '/passive'
+    Check 'msiexec /i new BACKENDURL=(another) /passive /norestart over the older one exits 0, with no restart needed' ($code -eq 0) "exit $code"
     $upgradeReport = Get-UninstallReport $Logs $since 'ScreenTrail upgrade:'
     $upgradeReport | ForEach-Object { Write-Host "  $_" }
     Test-UpgradeHeld $holder $upgradeReport
     Test-InstalledLayout $version
+    Test-AddressReplaced 'msiexec /passive upgrade given another address'
     Check 'the upgrade kept the user data (store key still there)' (Test-Path (Join-Path $dataDir 'store.key'))
 
     if ($Bundle) {
-        Write-Step 'Upgrade with the setup program while another program reads the service'
+        Write-Step 'Upgrade with the setup program, as the update installer starts it, while another program reads the service'
         $since = Get-Date
         $code = Invoke-Msi '/x' $Msi 'uninstall-2.log'
         Check 'msiexec /x /qn exits 0, with no restart needed (before the setup program''s upgrade)' ($code -eq 0) "exit $code"
@@ -1021,14 +1048,23 @@ if ($OlderMsi) {
         Check 'the installed service starts and writes its pipe token' (Start-InstalledService)
         $since = Get-Date
         $holder = Start-ForeignHolder 'setup program upgrade'
-        # Held open for reading only, as the update installer holds the setup program it starts (DEC-05).
+        # As the update installer starts the setup program (SetupLauncher in client/ScreenTrail.Service/Update/
+        # WindowsUpdates.cs): held open for reading only, /passive /norestart and no address, its window shown.
+        # The log is this test's own. /passive asks nothing, so a run still there after $setupSeconds is a
+        # failure, and it is ended rather than left waiting for a click nobody will make.
+        $setupSeconds = 300
         $held = [System.IO.File]::Open($Bundle, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
         try {
-            $code = Invoke-Process $Bundle "/quiet /norestart /log `"$(Join-Path $Logs 'setup-upgrade.log')`""
+            $code = Invoke-Process $Bundle "/passive /norestart /log `"$(Join-Path $Logs 'setup-upgrade.log')`"" $setupSeconds -Shown
         } finally {
             $held.Dispose()
         }
-        Check 'ScreenTrail-Setup.exe /quiet over the older package exits 0, with no restart needed' ($code -eq 0) "exit $code"
+        if ($code -ne 0) {
+            Write-Host '--- last lines of setup-upgrade.log'
+            Get-Content (Join-Path $Logs 'setup-upgrade.log') -Tail 40 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "    $_" }
+        }
+        $said = $(if ($code -eq -1) { "still running after $setupSeconds s, so it was ended: it was waiting for something, or slow" } else { "exit $code" })
+        Check 'ScreenTrail-Setup.exe /passive /norestart over the older package exits 0 by itself, with no restart needed' ($code -eq 0) $said
         Check 'the setup program ran while it was held open for reading only, as the update installer holds it' ($code -eq 0)
         Test-SetupLog 'setup program upgrade' 'setup-upgrade.log' $code
         $upgradeReport = Get-UninstallReport $Logs $since 'ScreenTrail upgrade:'
@@ -1044,6 +1080,25 @@ if ($OlderMsi) {
         $code = Invoke-Process $Bundle "/uninstall /quiet /norestart /log `"$(Join-Path $Logs 'setup-uninstall-2.log')`""
         Check 'ScreenTrail-Setup.exe /uninstall /quiet exits 0, after its upgrade' ($code -eq 0) "exit $code"
         Test-SetupLog 'setup program uninstall after its upgrade' 'setup-uninstall-2.log' $code
+        Test-Removed
+        Test-ReleaseWait (Get-UninstallReport $Logs $since)
+
+        # ST-199: silent, as an MSP deploys it, with a new address. Nothing runs and nothing holds a file here:
+        # the upgrades above are the checks of that, and this one is of the address.
+        Write-Step 'Silent upgrade with the setup program, given another backend address'
+        $code = Invoke-Msi '/i' (Resolve-Path $OlderMsi).Path 'install-older-4.log' "BACKENDURL=$smokeBackend"
+        Check 'msiexec /i older BACKENDURL=... /qn exits 0 (for the setup program''s upgrade to another address)' ($code -eq 0) "exit $code"
+        $address = Get-BackendUrl
+        Check 'the older package left the first address, for the setup program''s upgrade to replace' ($address -eq $smokeBackend) "value: $address"
+        $code = Invoke-Process $Bundle "/quiet /norestart /log `"$(Join-Path $Logs 'setup-upgrade-address.log')`" BACKENDURL=$otherBackend"
+        Check 'ScreenTrail-Setup.exe /quiet BACKENDURL=(another) over the older package exits 0, with no restart needed' ($code -eq 0) "exit $code"
+        Test-SetupLog 'setup program upgrade given another address' 'setup-upgrade-address.log' $code
+        Test-InstalledLayout $version
+        Test-AddressReplaced 'setup program upgrade given another address'
+        $since = Get-Date
+        $code = Invoke-Process $Bundle "/uninstall /quiet /norestart /log `"$(Join-Path $Logs 'setup-uninstall-3.log')`""
+        Check 'ScreenTrail-Setup.exe /uninstall /quiet exits 0, after its upgrade to another address' ($code -eq 0) "exit $code"
+        Test-SetupLog 'setup program uninstall after its upgrade to another address' 'setup-uninstall-3.log' $code
         Test-Removed
         Test-ReleaseWait (Get-UninstallReport $Logs $since)
     } else {
@@ -1141,7 +1196,6 @@ if ($Bundle -and $RebuiltMsi) {
 # product with REINSTALL does, is refused by the package's address check. A new address that is not https
 # with a host name, or that carries a user name, a password or a query, is refused before anything is
 # installed.
-$otherBackend = 'https://screentrail-smoke-other.invalid'
 
 function Get-ServiceCommandLine([object[]]$Lines) {
     # The command line Windows Installer's service ran with, as a verbose log records it (the property
