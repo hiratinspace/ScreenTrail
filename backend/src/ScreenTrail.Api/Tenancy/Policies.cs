@@ -24,10 +24,10 @@ public static class Policies
     }
 
     public static Task<Policy> SetAsync(ScreenTrailContext db, Guid tenantId, int retentionDays, bool localOnly, bool localOnlyLocked, bool captureAllWindows, TimeProvider time, CancellationToken ct = default) =>
-        SetAsync(db, tenantId, retentionDays, localOnly, localOnlyLocked, captureAllWindows, null, null, time, ct);
+        SetAsync(db, tenantId, retentionDays, localOnly, localOnlyLocked, captureAllWindows, null, null, null, time, ct);
 
     public static Task<Policy> SetAsync(ScreenTrailContext db, Guid tenantId, int retentionDays, bool localOnly, bool localOnlyLocked, bool captureAllWindows, UpdateSettings updates, TimeProvider time, CancellationToken ct = default) =>
-        SetAsync(db, tenantId, retentionDays, localOnly, localOnlyLocked, captureAllWindows, updates, null, time, ct);
+        SetAsync(db, tenantId, retentionDays, localOnly, localOnlyLocked, captureAllWindows, updates, null, null, time, ct);
 
     /// <summary>ST-113's update fields, as an admin sets them. The defaults are the client's own.</summary>
     /// <param name="Channel">"stable" or "pilot"; anything else is refused.</param>
@@ -77,13 +77,24 @@ public static class Policies
         }
     }
 
+    /// <summary>The shortest wait before a session is sent for drafting, in seconds, when nobody chose one (ST-190). The client's own.</summary>
+    public const int SendHoldDefault = 30;
+
+    /// <summary>The longest wait a client takes (<c>ClientSettings.MaxSendHoldSeconds</c>).</summary>
+    public const int SendHoldMax = 120;
+
+    /// <summary>Why this cannot be the shortest wait before sending (ST-190), in words for whoever set it, or null.</summary>
+    public static string? SendHoldProblem(int seconds) => seconds is >= 0 and <= SendHoldMax
+        ? null
+        : string.Create(CultureInfo.InvariantCulture, $"The shortest wait before a session is sent for drafting is 0 to {SendHoldMax} seconds. 0 sets none.");
+
     /// <summary>
-    /// Writes a new row from the latest one. <paramref name="updates"/> or <paramref name="timeEntries"/>
-    /// left null, and every column this method does not take, keep the latest row's values (ST-187), so a
+    /// Writes a new row from the latest one. <paramref name="updates"/>, <paramref name="timeEntries"/> or
+    /// <paramref name="sendHoldSeconds"/> left null, and every column this method does not take, keep the latest row's values (ST-187), so a
     /// caller that knows some of the policy never puts the rest back to its defaults.
     /// </summary>
-    /// <exception cref="ArgumentException">An update channel or a rounding that cannot be set. Nothing is written.</exception>
-    public static async Task<Policy> SetAsync(ScreenTrailContext db, Guid tenantId, int retentionDays, bool localOnly, bool localOnlyLocked, bool captureAllWindows, UpdateSettings? updates, TimeEntrySettings? timeEntries, TimeProvider time, CancellationToken ct = default)
+    /// <exception cref="ArgumentException">An update channel, a rounding or a wait that cannot be set. Nothing is written.</exception>
+    public static async Task<Policy> SetAsync(ScreenTrailContext db, Guid tenantId, int retentionDays, bool localOnly, bool localOnlyLocked, bool captureAllWindows, UpdateSettings? updates, TimeEntrySettings? timeEntries, int? sendHoldSeconds, TimeProvider time, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(time);
@@ -95,6 +106,11 @@ public static class Policies
         if (timeEntries?.Problem() is { } problem)
         {
             throw new ArgumentException(problem, nameof(timeEntries));
+        }
+
+        if (sendHoldSeconds is { } hold && SendHoldProblem(hold) is { } holdProblem)
+        {
+            throw new ArgumentException(holdProblem, nameof(sendHoldSeconds));
         }
 
         // A version is the time to the millisecond, and two saves from the web admin can land in the same
@@ -134,7 +150,7 @@ public static class Policies
                 RedactPasswordsRequired = from.RedactPasswordsRequired,
                 RedactEmailsRequired = from.RedactEmailsRequired,
                 ReviewBeforeDrafting = from.ReviewBeforeDrafting,
-                SendHoldSeconds = from.SendHoldSeconds,
+                SendHoldSeconds = sendHoldSeconds ?? from.SendHoldSeconds,
                 CreatedAt = now,
             };
             db.Policies.Add(policy);

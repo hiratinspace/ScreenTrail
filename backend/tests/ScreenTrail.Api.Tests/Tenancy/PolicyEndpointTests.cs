@@ -29,6 +29,7 @@ public sealed class PolicyEndpointTests(ApiFixture api) : IClassFixture<ApiFixtu
         Assert.False(policy.CaptureAllWindows);
         Assert.Equal(15, policy.TimeIncrementMinutes);
         Assert.Equal(15, policy.TimeMinimumMinutes);
+        Assert.Equal(30, policy.SendHoldSeconds);
     }
 
     [Fact]
@@ -64,7 +65,7 @@ public sealed class PolicyEndpointTests(ApiFixture api) : IClassFixture<ApiFixtu
         using var contract = JsonDocument.Parse(Contract("response"));
 
         using var defaults = JsonDocument.Parse(await client.GetStringAsync(new Uri("/v1/policy", UriKind.Relative), TestContext.Current.CancellationToken));
-        _ = await api.UseAsync(db => Policies.SetAsync(db, tenantId, retentionDays: 3, localOnly: true, localOnlyLocked: true, captureAllWindows: true, new Policies.UpdateSettings("pilot", ChannelLocked: true, CheckHours: 6, UnderLocalOnly: true), new Policies.TimeEntrySettings(6, 12), TimeProvider.System));
+        _ = await api.UseAsync(db => Policies.SetAsync(db, tenantId, retentionDays: 3, localOnly: true, localOnlyLocked: true, captureAllWindows: true, new Policies.UpdateSettings("pilot", ChannelLocked: true, CheckHours: 6, UnderLocalOnly: true), new Policies.TimeEntrySettings(6, 12), 45, TimeProvider.System));
         using var set = JsonDocument.Parse(await client.GetStringAsync(new Uri("/v1/policy", UriKind.Relative), TestContext.Current.CancellationToken));
 
         Assert.Equal(Shape(contract.RootElement), Shape(defaults.RootElement));
@@ -156,6 +157,23 @@ public sealed class PolicyEndpointTests(ApiFixture api) : IClassFixture<ApiFixtu
     }
 
     [Theory]
+    [InlineData("30", "none")] // A PC holds to a wait only from a saved policy, so the default is written too.
+    [InlineData("0", "none")]
+    [InlineData("120", "none")]
+    public async Task TheOperatorSetsTheShortestWaitBeforeSending(string seconds, string before)
+    {
+        // ST-190.
+        var (tenantId, _, _) = await api.SeedTechnicianAsync();
+
+        var set = await api.UseAsync(db => PolicyArguments.SetAsync(db, tenantId, [$"send-wait={seconds}"], TimeProvider.System, TestContext.Current.CancellationToken));
+        var again = await api.UseAsync(db => PolicyArguments.SetAsync(db, tenantId, [$"send-wait={seconds}"], TimeProvider.System, TestContext.Current.CancellationToken));
+
+        Assert.Equal(seconds, set.Policy!.SendHoldSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal([new PolicyArguments.Change("send-wait", before, seconds)], set.Changes);
+        Assert.Null(again.Policy);
+    }
+
+    [Theory]
     [InlineData(1, 0)]
     [InlineData(1, 240)]
     [InlineData(6, 6)]
@@ -199,6 +217,9 @@ public sealed class PolicyEndpointTests(ApiFixture api) : IClassFixture<ApiFixtu
     [InlineData("update-hours=")]
     [InlineData("retention")]
     [InlineData("retention=3", "retention=4")]
+    [InlineData("send-wait=-1")]
+    [InlineData("send-wait=121")]
+    [InlineData("send-wait=")]
     [InlineData("time-increment=0")]
     [InlineData("time-increment=7.5")]
     [InlineData("time-minimum=241")]

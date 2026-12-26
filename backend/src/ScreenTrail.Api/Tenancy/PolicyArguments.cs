@@ -18,7 +18,7 @@ public static class PolicyArguments
     /// <summary>The operator's word that lifting a local-only lock is meant.</summary>
     public const string ConfirmUnlock = "--confirm-unlock";
 
-    public const string Usage = "--set-policy <tenant-id> [retention=1-365] [local-only=true|false] [locked=true|false] [all-windows=true|false] [update-channel=stable|pilot] [update-channel-locked=true|false] [update-hours=0-168] [update-local-only=true|false] [time-increment=1-60] [time-minimum=0-240] [--confirm-unlock]";
+    public const string Usage = "--set-policy <tenant-id> [retention=1-365] [local-only=true|false] [locked=true|false] [all-windows=true|false] [update-channel=stable|pilot] [update-channel-locked=true|false] [update-hours=0-168] [update-local-only=true|false] [time-increment=1-60] [time-minimum=0-240] [send-wait=0-120] [--confirm-unlock]";
 
     /// <summary>One field the new row changed, before and after, as the operator typed them.</summary>
     public sealed record Change(string Field, string Before, string After);
@@ -26,7 +26,7 @@ public static class PolicyArguments
     /// <summary>The row written, or null when no field changed and nothing was written.</summary>
     public sealed record Result(Policy? Policy, IReadOnlyList<Change> Changes);
 
-    private static readonly string[] Keys = ["retention", "local-only", "locked", "all-windows", "update-channel", "update-channel-locked", "update-hours", "update-local-only", "time-increment", "time-minimum"];
+    private static readonly string[] Keys = ["retention", "local-only", "locked", "all-windows", "update-channel", "update-channel-locked", "update-hours", "update-local-only", "time-increment", "time-minimum", "send-wait"];
 
     /// <summary>The arguments after the tenant id that belong to the flag: up to the next other <c>--</c> option.</summary>
     public static IReadOnlyList<string> Of(IEnumerable<string> afterTenant) =>
@@ -76,6 +76,8 @@ public static class PolicyArguments
 
         var rounding = new Policies.TimeEntrySettings();
         rounding = new Policies.TimeEntrySettings(latest?.TimeIncrementMinutes ?? rounding.IncrementMinutes, latest?.TimeMinimumMinutes ?? rounding.MinimumMinutes);
+
+        int? sendWait = null;
 
         var changes = new List<Change>();
         void Note(string field, object before, object after)
@@ -141,6 +143,12 @@ public static class PolicyArguments
                     Note(key, rounding.MinimumMinutes, shortest);
                     rounding = rounding with { MinimumMinutes = shortest };
                     break;
+                case "send-wait":
+                    // PCs hold to a wait only from a saved policy (tenant-policy.v1.json), so with no row
+                    // yet even the default is a change, and is written.
+                    sendWait = Number(key, value, 0, Policies.SendHoldMax);
+                    Note(key, latest is null ? "none" : latest.SendHoldSeconds, sendWait);
+                    break;
                 default:
                     var ulo = Flag(key, value);
                     Note(key, underLocalOnly, ulo);
@@ -169,7 +177,7 @@ public static class PolicyArguments
             return new Result(null, changes);
         }
 
-        var set = await Policies.SetAsync(db, tenantId, retention, localOnly, locked, allWindows, new Policies.UpdateSettings(channel, channelLocked, hours, underLocalOnly), roundingNamed ? rounding : null, time, ct).ConfigureAwait(false);
+        var set = await Policies.SetAsync(db, tenantId, retention, localOnly, locked, allWindows, new Policies.UpdateSettings(channel, channelLocked, hours, underLocalOnly), roundingNamed ? rounding : null, sendWait, time, ct).ConfigureAwait(false);
         return new Result(set, changes);
 
         int Number(string key, string value, int min, int max) =>

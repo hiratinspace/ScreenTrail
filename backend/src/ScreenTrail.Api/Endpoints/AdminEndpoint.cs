@@ -38,7 +38,8 @@ public sealed record UpdatePolicyRequest(
     int? UpdateCheckHours,
     bool? UpdateChecksUnderLocalOnly,
     int? TimeIncrementMinutes,
-    int? TimeMinimumMinutes);
+    int? TimeMinimumMinutes,
+    int? SendHoldSeconds);
 
 public sealed record DownloadResponse(string? Url, string Message);
 
@@ -233,6 +234,7 @@ public static class AdminEndpoint
                     UpdateChecksUnderLocalOnly: { } underLocalOnly,
                     TimeIncrementMinutes: { } increment,
                     TimeMinimumMinutes: { } minimum,
+                    SendHoldSeconds: { } sendHold,
                 })
             {
                 // Read by the owner of a page opened before a setting was added, who can only reload it.
@@ -260,6 +262,11 @@ public static class AdminEndpoint
                 return Results.BadRequest(new { error = "bad_time_rounding", message = problem });
             }
 
+            if (Policies.SendHoldProblem(sendHold) is { } holdProblem)
+            {
+                return Results.BadRequest(new { error = "bad_send_wait", message = holdProblem });
+            }
+
             // INV-5: every window, not just the remote tools, is an opt-in somebody confirmed. Turning it
             // on needs the confirmation; leaving it on, once it is on, does not ask again.
             var current = await Policies.LatestAsync(db, owner.TenantId, ct).ConfigureAwait(false);
@@ -270,7 +277,7 @@ public static class AdminEndpoint
 
             try
             {
-                var saved = await Policies.SetAsync(db, owner.TenantId, retention, localOnly, localOnlyLocked, allWindows, new Policies.UpdateSettings(channel, channelLocked, hours, underLocalOnly), timeEntries, time, ct).ConfigureAwait(false);
+                var saved = await Policies.SetAsync(db, owner.TenantId, retention, localOnly, localOnlyLocked, allWindows, new Policies.UpdateSettings(channel, channelLocked, hours, underLocalOnly), timeEntries, sendHold, time, ct).ConfigureAwait(false);
                 return Results.Ok(PolicyEndpoint.Describe(saved));
             }
             catch (PolicyVersionConflictException)

@@ -399,6 +399,12 @@ public sealed class Policy
     /// <summary>The shortest time entry, in minutes: 0 for none, or a whole number of increments.</summary>
     public int TimeMinimumMinutes { get; set; } = 15;
 
+    /// <summary>
+    /// ST-190: the shortest wait, in seconds, before a finished session is sent for drafting. A technician
+    /// may choose a longer one. 0 for none.
+    /// </summary>
+    public int SendHoldSeconds { get; set; } = 30;
+
     // ST-180. Stored, and not yet part of the policy: no answer carries these and nothing sets them; a
     // new row keeps what the latest one holds (Policies.SetAsync). Each joins the policy with the client that enforces it (INV-11).
 
@@ -415,9 +421,6 @@ public sealed class Policy
 
     /// <summary>Whether a technician looks through a session's screenshots before it is sent for drafting.</summary>
     public bool ReviewBeforeDrafting { get; set; }
-
-    /// <summary>The shortest wait, in seconds, before a session is sent for drafting.</summary>
-    public int SendHoldSeconds { get; set; } = 30;
 
     public DateTimeOffset CreatedAt { get; set; }
 }
