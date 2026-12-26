@@ -446,7 +446,8 @@ For drafting, the note can be produced two ways:
   and takes the destination's purpose from the calling code rather than guessing it from the URL (INV-8).
   A tenant can lock this on for every machine.
 - **By a hosted model.** A redacted bundle is sent for one request, when the session ends: the draft is
-  queued as the session finishes and held for 30 seconds before it is sent (a setting on the PC, 0 to 120).
+  queued as the session finishes and held for 30 seconds before it is sent (a setting on
+  the PC, 0 to 120; the company's policy can set the shortest, and the longer of the two applies, ST-190).
   Discard, on the recording pill and in the tray, takes the request out of the queue during that time and
   deletes the session, so no request is made; Send now ends the wait. It
   carries up to 25 of the session's screenshots. So a screenshot the technician excludes or blurs in

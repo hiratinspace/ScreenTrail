@@ -568,6 +568,10 @@ the idle hooks, the accessibility suite at a scaled display, the stop times, ST-
 - **A draft reports unrounded active minutes**; the client applies the tenant's billing rounding, which the
   policy carries (ST-187): time goes up to a multiple of 1 to 60 minutes, with a shortest entry, 15 and 15
   unless the owner or `--set-policy` says otherwise.
+- **A company sets the shortest wait before a session is sent for drafting** (ST-190), 0 to 120 seconds. The
+  technician's own wait, chosen in Settings, Privacy, applies when it is longer. The wait is fixed when the
+  session ends, so a policy that arrives during it does not move it. With no saved policy the technician's
+  own applies, 30 seconds unless changed.
 - **2026-09-15 sequencing** (Part D, D-1 to D-3).
 - **Model provider: Gemini Flash** (`gemini-3.6-flash`), the backend's default since 2026-09-19.
   **Claude** (`claude-opus-5-5`) was added on 2026-10-29 (#225), the demo's setup offers it first, and

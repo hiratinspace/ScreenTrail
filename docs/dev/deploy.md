@@ -117,6 +117,7 @@ docker compose run --rm api --invite new:Acme:5 tech@acme.example   # prints the
 docker compose run --rm api --set-seats <tenant-id> 8               # prints the old number, the new one and the seats in use
 docker compose run --rm api --set-policy <tenant-id> retention=7
 docker compose run --rm api --set-policy <tenant-id> time-increment=6 time-minimum=12   # how time entries are rounded
+docker compose run --rm api --set-policy <tenant-id> send-wait=60   # the shortest wait before a session is sent for drafting
 docker compose run --rm api --suspend-tenant <tenant-id> --confirm "<tenant name>"  # pauses it, deletes nothing
 docker compose run --rm api --resume-tenant <tenant-id>                              # ends the pause
 docker compose run --rm api --offboard-tenant <tenant-id>                          # shows what it holds, deletes nothing
@@ -149,7 +150,9 @@ a malformed value is refused. Turning `locked` or `local-only` off where it is o
 `--confirm-unlock`, because the tenant's devices then leave local-only within the hour. `time-increment`
 (1 to 60 minutes) is what a session's time is rounded up to a multiple of, and `time-minimum` (0 to 240) the
 shortest time entry; the shortest entry is a multiple of the increment, so changing one often means giving
-both. Without them a tenant's PCs use 15 and 15.
+both. Without them a tenant's PCs use 15 and 15. `send-wait` (0 to 120 seconds, 0 for none) is the shortest
+wait before a finished session is sent for drafting; a technician may choose a longer one. It holds from the
+first policy saved for the tenant, at 30 unless another was named; before that a technician's own applies.
 
 ## 7. Updating
 
