@@ -18,6 +18,8 @@ export const defaults: Policy = {
   updateChannelLocked: false,
   updateCheckHours: 24,
   updateChecksUnderLocalOnly: false,
+  timeIncrementMinutes: 15,
+  timeMinimumMinutes: 15,
 };
 
 const recently = new Date(Date.now() - 5 * 60_000).toISOString();

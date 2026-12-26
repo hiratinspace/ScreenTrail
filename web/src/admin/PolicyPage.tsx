@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import type { AdminApi, Policy, PolicyChange } from '../api';
 import { ErrorBanner } from './ErrorBanner';
 import { messageOf } from './format';
+import { enteredMinutes, incrementMax, incrementValid, minimumMax, minimumProblem } from './timeEntries';
 
 interface Props {
   api: AdminApi;
@@ -41,6 +42,9 @@ export function PolicyPage({ api }: Props) {
   const turningOnAllWindows = draft.captureAllWindows && !saved.captureAllWindows;
   const retentionValid = Number.isInteger(draft.retentionDays) && draft.retentionDays >= 1 && draft.retentionDays <= 365;
   const hoursValid = Number.isInteger(draft.updateCheckHours) && draft.updateCheckHours >= 0 && draft.updateCheckHours <= 168;
+  const stepValid = incrementValid(draft.timeIncrementMinutes);
+  const shortestProblem = minimumProblem(draft.timeMinimumMinutes, draft.timeIncrementMinutes);
+  const entered = (active: number) => enteredMinutes(active, draft.timeIncrementMinutes, draft.timeMinimumMinutes);
 
   function set<K extends keyof PolicyChange>(key: K, value: PolicyChange[K]) {
     setDraft((d) => (d ? { ...d, [key]: value } : d));
@@ -49,7 +53,8 @@ export function PolicyPage({ api }: Props) {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!draft || !retentionValid || !hoursValid || (turningOnAllWindows && !draft.confirmAllWindows)) {
+    const fieldsValid = retentionValid && hoursValid && stepValid && !shortestProblem;
+    if (!draft || !fieldsValid || (turningOnAllWindows && !draft.confirmAllWindows)) {
       setError('Fix the fields marked below, then save again.');
       return;
     }
@@ -156,6 +161,59 @@ export function PolicyPage({ api }: Props) {
       </fieldset>
 
       <fieldset className="card">
+        <legend className="section-title">Time entries</legend>
+        <div className="field">
+          <label htmlFor="time-increment">Round time entries up to a multiple of (minutes)</label>
+          <input
+            id="time-increment"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={incrementMax}
+            step={1}
+            className="short"
+            value={Number.isNaN(draft.timeIncrementMinutes) ? '' : draft.timeIncrementMinutes}
+            aria-invalid={!stepValid}
+            aria-describedby="time-increment-hint"
+            onChange={(e) => set('timeIncrementMinutes', e.target.valueAsNumber)}
+          />
+          <p id="time-increment-hint" className={stepValid ? 'hint' : 'field-error'}>
+            {stepValid
+              ? `15 bills by the quarter hour, 6 by the tenth of an hour. 1 to ${incrementMax}.`
+              : `Enter a whole number of minutes from 1 to ${incrementMax}.`}
+          </p>
+        </div>
+        <div className="field">
+          <label htmlFor="time-minimum">Shortest time entry (minutes)</label>
+          <input
+            id="time-minimum"
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={minimumMax}
+            step={1}
+            className="short"
+            value={Number.isNaN(draft.timeMinimumMinutes) ? '' : draft.timeMinimumMinutes}
+            aria-invalid={!!shortestProblem}
+            aria-describedby="time-minimum-hint"
+            onChange={(e) => set('timeMinimumMinutes', e.target.valueAsNumber)}
+          />
+          <p id="time-minimum-hint" className={shortestProblem ? 'field-error' : 'hint'}>
+            {shortestProblem ?? `0 for no minimum. Otherwise a multiple of the number above, up to ${minimumMax}.`}
+          </p>
+        </div>
+        <p aria-live="polite">
+          {stepValid &&
+            !shortestProblem &&
+            `A 7-minute session is entered as ${entered(7)} minutes, and a 40-minute session as ${entered(40)} minutes.`}
+        </p>
+        <p className="hint">
+          Technicians see these minutes in Review and can change them before publishing. A note already open keeps its
+          minutes.
+        </p>
+      </fieldset>
+
+      <fieldset className="card">
         <legend className="section-title">Updates</legend>
         <div className="field">
           <label htmlFor="channel">Update channel</label>
@@ -230,6 +288,8 @@ function changeFrom(policy: Policy): PolicyChange {
     updateChannelLocked: policy.updateChannelLocked,
     updateCheckHours: policy.updateCheckHours,
     updateChecksUnderLocalOnly: policy.updateChecksUnderLocalOnly,
+    timeIncrementMinutes: policy.timeIncrementMinutes,
+    timeMinimumMinutes: policy.timeMinimumMinutes,
     confirmAllWindows: false,
   };
 }

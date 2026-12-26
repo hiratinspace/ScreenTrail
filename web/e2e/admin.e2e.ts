@@ -179,6 +179,13 @@ test('an owner signs up, invites a technician, sees the device, revokes it, sets
 
     await retention.fill('14');
     await page.getByLabel('Lock this setting so technicians cannot change it').check();
+
+    // ST-187: how time entries are rounded, with the example following what is typed.
+    await page.getByLabel('Round time entries up to a multiple of (minutes)').fill('6');
+    await expect(page.getByText('Enter 0, 12 or 18: entries are rounded up to a multiple of 6 minutes.')).toBeVisible();
+    await expectAccessible(page, 'policy, a shortest time entry that does not fit');
+    await page.getByLabel('Shortest time entry (minutes)').fill('12');
+    await expect(page.getByText('A 7-minute session is entered as 12 minutes, and a 40-minute session as 42 minutes.')).toBeVisible();
     const saved = page.waitForResponse((r) => r.url().endsWith('/v1/admin/policy') && r.request().method() === 'PUT');
     await page.getByRole('button', { name: 'Save policy' }).click();
     expect((await saved).status()).toBe(200);
@@ -208,8 +215,8 @@ test('an owner signs up, invites a technician, sees the device, revokes it, sets
     expect((await allWindows).status()).toBe(200);
     await expect(page.getByRole('status').filter({ hasText: /Policy saved as version/ })).toBeVisible();
 
-    const policy = (await (await page.request.get(`${world.configured}/v1/admin/policy`)).json()) as { retentionDays: number; localOnlyLocked: boolean; captureAllWindows: boolean };
-    expect(policy).toMatchObject({ retentionDays: 14, localOnlyLocked: true, captureAllWindows: true });
+    const policy = (await (await page.request.get(`${world.configured}/v1/admin/policy`)).json()) as Record<string, unknown>;
+    expect(policy).toMatchObject({ retentionDays: 14, localOnlyLocked: true, captureAllWindows: true, timeIncrementMinutes: 6, timeMinimumMinutes: 12 });
   });
 
   await test.step('integrations: the owner connects ConnectWise, and no credential is anywhere on the page or in what it read', async () => {

@@ -25,6 +25,8 @@ describe('PolicyPage', () => {
       updateChannelLocked: false,
       updateCheckHours: 24,
       updateChecksUnderLocalOnly: false,
+      timeIncrementMinutes: 15,
+      timeMinimumMinutes: 15,
     });
     expect(await screen.findByText(/Policy saved as version p20261031120000000/)).toBeDefined();
   });
@@ -64,6 +66,65 @@ describe('PolicyPage', () => {
 
     expect(retention.getAttribute('aria-invalid')).toBe('true');
     expect(screen.getByText('Enter a whole number of days from 1 to 365.')).toBeDefined();
+    expect(api.setPolicy).not.toHaveBeenCalled();
+  });
+
+  it('saves how time entries are rounded, with an example that follows the numbers', async () => {
+    const api = fakeApi();
+    render(<PolicyPage api={api} />);
+
+    const step = await screen.findByLabelText('Round time entries up to a multiple of (minutes)');
+    const shortest = screen.getByLabelText('Shortest time entry (minutes)');
+    const example = screen.getByText('A 7-minute session is entered as 15 minutes, and a 40-minute session as 45 minutes.');
+    expect(example.getAttribute('aria-live')).toBe('polite');
+
+    fireEvent.change(step, { target: { value: '6' } });
+    fireEvent.change(shortest, { target: { value: '0' } });
+    expect(example.textContent).toBe('A 7-minute session is entered as 12 minutes, and a 40-minute session as 42 minutes.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save policy' }));
+    await waitFor(() => expect(api.setPolicy).toHaveBeenCalledOnce());
+    expect(api.setPolicy.mock.calls[0]![0]).toMatchObject({ timeIncrementMinutes: 6, timeMinimumMinutes: 0 });
+  });
+
+  it('shows and keeps the rounding already set when another setting is saved', async () => {
+    const api = fakeApi({ policy: async () => ({ ...defaults, version: 'p1', timeIncrementMinutes: 6, timeMinimumMinutes: 12 }) });
+    render(<PolicyPage api={api} />);
+
+    expect(await screen.findByLabelText('Round time entries up to a multiple of (minutes)')).toHaveProperty('value', '6');
+    expect(screen.getByLabelText('Shortest time entry (minutes)')).toHaveProperty('value', '12');
+    fireEvent.change(screen.getByLabelText('Keep raw session data for (days)'), { target: { value: '3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save policy' }));
+
+    await waitFor(() => expect(api.setPolicy).toHaveBeenCalledOnce());
+    expect(api.setPolicy.mock.calls[0]![0]).toMatchObject({ retentionDays: 3, timeIncrementMinutes: 6, timeMinimumMinutes: 12 });
+  });
+
+  it('refuses a rounding step outside 1 to 60 beside the field, and gives no example of it', async () => {
+    const api = fakeApi();
+    render(<PolicyPage api={api} />);
+
+    const step = await screen.findByLabelText('Round time entries up to a multiple of (minutes)');
+    fireEvent.change(step, { target: { value: '0' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save policy' }));
+
+    expect(step.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByText('Enter a whole number of minutes from 1 to 60.').id).toBe(step.getAttribute('aria-describedby'));
+    expect(screen.getByLabelText('Shortest time entry (minutes)').getAttribute('aria-invalid')).toBe('false');
+    expect(screen.queryByText(/A 7-minute session/)).toBeNull();
+    expect(api.setPolicy).not.toHaveBeenCalled();
+  });
+
+  it('says which shortest entries fit when the step no longer does', async () => {
+    const api = fakeApi();
+    render(<PolicyPage api={api} />);
+
+    fireEvent.change(await screen.findByLabelText('Round time entries up to a multiple of (minutes)'), { target: { value: '6' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save policy' }));
+
+    const shortest = screen.getByLabelText('Shortest time entry (minutes)');
+    expect(shortest.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByText('Enter 0, 12 or 18: entries are rounded up to a multiple of 6 minutes.').id).toBe(shortest.getAttribute('aria-describedby'));
     expect(api.setPolicy).not.toHaveBeenCalled();
   });
 
