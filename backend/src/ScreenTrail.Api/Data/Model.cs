@@ -143,6 +143,46 @@ public sealed class Device
 
     /// <summary>Set when a technician leaves or a machine is lost. Checked on every request.</summary>
     public DateTimeOffset? RevokedAt { get; set; }
+
+    /// <summary>Why the device was revoked, as a short code. Null for one revoked before ST-180.</summary>
+    [MaxLength(32)]
+    public string? RevokedReason { get; set; }
+
+    /// <summary>When a token this device had already replaced was last presented (<see cref="DeviceToken.RetiredAt"/>).</summary>
+    public DateTimeOffset? TokenReuseSeenAt { get; set; }
+
+    /// <summary>The ScreenTrail version the device last signed in with: three numbers, nothing else.</summary>
+    [MaxLength(32)]
+    public string? ClientVersion { get; set; }
+}
+
+/// <summary>
+/// One refresh token issued to a device (ST-180). A device has one current token (<see cref="FirstUsedAt"/>
+/// set, <see cref="RetiredAt"/> null; a unique index allows no second), may have tokens issued and not yet
+/// presented, and keeps the ones it has replaced for a while. The token itself is never here, only its hash.
+///
+/// Nothing reads this table yet: sign-in still goes by <see cref="Device.TokenHash"/>. A device activated
+/// since the migration has no row here, which says that its <see cref="Device.TokenHash"/> is its one token.
+/// </summary>
+public sealed class DeviceToken
+{
+    public Guid Id { get; set; }
+
+    public Guid TenantId { get; set; }
+
+    public Guid DeviceId { get; set; }
+
+    /// <summary>SHA-256 of the refresh token, hex, as <see cref="Device.TokenHash"/> holds it.</summary>
+    [MaxLength(64)]
+    public required string TokenHash { get; set; }
+
+    public DateTimeOffset IssuedAt { get; set; }
+
+    /// <summary>When the device first presented it. Null until then.</summary>
+    public DateTimeOffset? FirstUsedAt { get; set; }
+
+    /// <summary>When a newer token took its place. Null while it is live.</summary>
+    public DateTimeOffset? RetiredAt { get; set; }
 }
 
 /// <summary>
@@ -276,9 +316,8 @@ public sealed class Integration
     public string? SiteUrl { get; set; }
 
     /// <summary>
-    /// Once the credential's last four characters, in the clear. Not written or read since security review
-    /// E-14 (DEC-11): a store or a replace empties it, and no route returns it. Kept until a migration
-    /// clears the rows stored before then.
+    /// Always null. Not written or read: a store or a replace empties it, no route returns it, and the
+    /// ST-180 migration emptied every row. The column stays so that an earlier build still finds it.
     /// </summary>
     [MaxLength(4)]
     public string? SecretHint { get; set; }
@@ -354,6 +393,32 @@ public sealed class Policy
     /// <summary>Whether update checks may leave a device that is in local-only mode. Off unless the admin says so.</summary>
     public bool UpdateChecksUnderLocalOnly { get; set; }
 
+    // ST-180. Stored, and not yet part of the policy: no answer carries these and nothing sets them, so
+    // every row holds the defaults. Each joins the policy with the client that enforces it (INV-11).
+
+    /// <summary>The masking switches a technician may not turn off, one for each the client has.</summary>
+    public bool RedactSsnRequired { get; set; } = true;
+
+    public bool RedactCardsRequired { get; set; } = true;
+
+    public bool RedactApiKeysRequired { get; set; } = true;
+
+    public bool RedactPasswordsRequired { get; set; } = true;
+
+    public bool RedactEmailsRequired { get; set; }
+
+    /// <summary>Whether a technician looks through a session's screenshots before it is sent for drafting.</summary>
+    public bool ReviewBeforeDrafting { get; set; }
+
+    /// <summary>The shortest wait, in seconds, before a session is sent for drafting.</summary>
+    public int SendHoldSeconds { get; set; } = 30;
+
+    /// <summary>What a time entry is rounded to, in minutes.</summary>
+    public int TimeIncrementMinutes { get; set; } = 15;
+
+    /// <summary>The shortest time entry, in minutes.</summary>
+    public int TimeMinimumMinutes { get; set; } = 15;
+
     public DateTimeOffset CreatedAt { get; set; }
 }
 
@@ -413,8 +478,54 @@ public sealed class DraftCost
     [MaxLength(50)]
     public required string Provider { get; set; }
 
+    /// <summary>The device that asked for the draft (ST-180). Null on a row that does not name one.</summary>
+    public Guid? DeviceId { get; set; }
+
     /// <summary>US dollars. Stored exact rather than as a float, because it is money.</summary>
     public decimal CostUsd { get; set; }
 
     public DateTimeOffset At { get; set; }
+}
+
+/// <summary>
+/// One publish (ST-180): who, when, to which ticket, and what became of it. Ids, times and counts only:
+/// there is no column for a note, a ticket's summary or a company's name (INV-7, INV-10). Nothing writes
+/// one yet.
+/// </summary>
+public sealed class PublishEvent
+{
+    public Guid Id { get; set; }
+
+    public Guid TenantId { get; set; }
+
+    public Guid UserId { get; set; }
+
+    public Guid DeviceId { get; set; }
+
+    public DateTimeOffset At { get; set; }
+
+    /// <summary>The client's session id. An opaque identifier, not a name.</summary>
+    [MaxLength(64)]
+    public required string SessionId { get; set; }
+
+    /// <summary>The PSA's id for the ticket, never its summary.</summary>
+    [MaxLength(64)]
+    public required string TicketId { get; set; }
+
+    /// <summary><c>internal</c> or <c>discussion</c>.</summary>
+    [MaxLength(16)]
+    public required string NoteType { get; set; }
+
+    /// <summary>What was asked for, comma separated: <c>ticket_note</c>, <c>time_entry</c>, <c>kb_article</c>.</summary>
+    [MaxLength(64)]
+    public required string Destinations { get; set; }
+
+    /// <summary>The time entry's minutes, 0 when there was none.</summary>
+    public int Minutes { get; set; }
+
+    /// <summary>How many destinations took it.</summary>
+    public int Landed { get; set; }
+
+    /// <summary>How many did not.</summary>
+    public int Failed { get; set; }
 }
