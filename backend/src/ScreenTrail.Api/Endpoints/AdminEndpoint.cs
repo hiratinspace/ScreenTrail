@@ -8,7 +8,31 @@ namespace ScreenTrail.Api.Endpoints;
 
 public sealed record SeatUsage(int Used, int Total);
 
-public sealed record AdminDevice(Guid Id, string Name, DateTimeOffset ActivatedAt, DateTimeOffset? LastSeenAt, DateTimeOffset? RevokedAt);
+/// <param name="RevokedReason">A code of <see cref="DeviceRevocation"/>, or null for a device revoked before reasons were kept.</param>
+/// <param name="TokenReuseSeenAt">When a sign-in the device had already replaced was last used, or null when none was.</param>
+/// <param name="ClientVersion">The version it last signed in with, three numbers, or null when it stated none.</param>
+/// <param name="NeedsUpdate">That version is below <see cref="ClientOptions.MinimumVersion"/>. Never true of a revoked device or an unknown version.</param>
+public sealed record AdminDevice(
+    Guid Id,
+    string Name,
+    DateTimeOffset ActivatedAt,
+    DateTimeOffset? LastSeenAt,
+    DateTimeOffset? RevokedAt,
+    string? RevokedReason,
+    DateTimeOffset? TokenReuseSeenAt,
+    string? ClientVersion,
+    bool NeedsUpdate)
+{
+    /// <summary>
+    /// The row as it leaves (ST-191). The version is parsed again here, so what the page is given is three
+    /// numbers or nothing, whatever the column holds.
+    /// </summary>
+    internal AdminDevice Against(Version? minimum)
+    {
+        var version = ClientVersionFloor.Read(ClientVersion);
+        return this with { ClientVersion = version?.ToString(3), NeedsUpdate = RevokedAt is null && minimum is not null && version is not null && version < minimum };
+    }
+}
 
 public sealed record AdminTechnician(Guid Id, string Email, string DisplayName, DateTimeOffset? DisabledAt, IReadOnlyList<AdminDevice> Devices);
 
@@ -62,7 +86,7 @@ public static class AdminEndpoint
             .WithName("AdminSession")
             .WithSummary("The signed-in owner, their tenant, and the session's CSRF value.");
 
-        group.MapGet("/technicians", async (AdminCaller owner, ScreenTrailContext db, TimeProvider time, CancellationToken ct) =>
+        group.MapGet("/technicians", async (AdminCaller owner, ScreenTrailContext db, ClientOptions clients, TimeProvider time, CancellationToken ct) =>
         {
             var users = await db.Users.AsNoTracking()
                 .Where(u => u.TenantId == owner.TenantId)
@@ -72,7 +96,7 @@ public static class AdminEndpoint
                 .ConfigureAwait(false);
             var devices = await db.Devices.AsNoTracking()
                 .Where(d => d.TenantId == owner.TenantId)
-                .Select(d => new { d.UserId, Row = new AdminDevice(d.Id, d.Name, d.ActivatedAt, d.LastSeenAt, d.RevokedAt) })
+                .Select(d => new { d.UserId, Row = new AdminDevice(d.Id, d.Name, d.ActivatedAt, d.LastSeenAt, d.RevokedAt, d.RevokedReason, d.TokenReuseSeenAt, d.ClientVersion, false) })
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
             var invites = await db.Invites.AsNoTracking()
@@ -81,7 +105,8 @@ public static class AdminEndpoint
                 .ConfigureAwait(false);
 
             var now = time.GetUtcNow();
-            var byUser = devices.ToLookup(d => d.UserId, d => d.Row);
+            var minimum = clients.Floor;
+            var byUser = devices.ToLookup(d => d.UserId, d => d.Row.Against(minimum));
             return Results.Ok(new TechniciansResponse(
                 new SeatUsage(devices.Count(d => d.Row.RevokedAt is null), owner.Tenant.Seats),
                 [.. users.Select(u => new AdminTechnician(u.Id, u.Email, u.DisplayName, u.DisabledAt, [.. byUser[u.Id].OrderBy(d => d.ActivatedAt)]))],
@@ -165,7 +190,7 @@ public static class AdminEndpoint
                 .ConfigureAwait(false);
             _ = await db.Devices
                 .Where(d => d.UserId == id && d.TenantId == owner.TenantId && d.RevokedAt == null)
-                .ExecuteUpdateAsync(set => set.SetProperty(d => d.RevokedAt, now), ct)
+                .ExecuteUpdateAsync(set => set.SetProperty(d => d.RevokedAt, now).SetProperty(d => d.RevokedReason, DeviceRevocation.TechnicianOff), ct)
                 .ConfigureAwait(false);
             _ = await db.Invites
                 .Where(i => i.TenantId == owner.TenantId && i.Email == user.Email && i.AcceptedAt == null)
@@ -197,7 +222,7 @@ public static class AdminEndpoint
             var now = time.GetUtcNow();
             var revoked = await db.Devices
                 .Where(d => d.Id == id && d.TenantId == owner.TenantId && d.RevokedAt == null)
-                .ExecuteUpdateAsync(set => set.SetProperty(d => d.RevokedAt, now), ct)
+                .ExecuteUpdateAsync(set => set.SetProperty(d => d.RevokedAt, now).SetProperty(d => d.RevokedReason, DeviceRevocation.Owner), ct)
                 .ConfigureAwait(false);
             if (revoked > 0)
             {

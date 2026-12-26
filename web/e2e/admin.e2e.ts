@@ -108,7 +108,10 @@ test('an owner signs up, invites a technician, sees the device, revokes it, sets
   await test.step('the technician activates a device with the code, and cannot change integrations from it', async () => {
     const device = await http.newContext({ baseURL: world.api });
     try {
-      const activated = await device.post('/v1/devices/activate', { data: { code, deviceName } });
+      const activated = await device.post('/v1/devices/activate', {
+        headers: { 'X-ScreenTrail-Client-Version': '0.1.1800' },
+        data: { code, deviceName },
+      });
       expect(activated.status()).toBe(200);
       const { accessToken } = (await activated.json()) as { accessToken: string };
       // Integration credentials can only be changed by the tenant owner.
@@ -125,6 +128,7 @@ test('an owner signs up, invites a technician, sees the device, revokes it, sets
     await page.getByRole('button', { name: 'Refresh' }).click();
     const row = page.getByRole('row', { name: new RegExp(deviceName) });
     await expect(row).toContainText('Active');
+    await expect(row).toContainText('ScreenTrail 0.1.1800');
     await expect(page.locator('.seats')).toHaveText(/1 of 3\s+seats in use/);
     await expect(page.getByRole('row', { name: new RegExp(technician.email) }).last()).toBeVisible();
   });
@@ -152,7 +156,7 @@ test('an owner signs up, invites a technician, sees the device, revokes it, sets
 
     await row.getByRole('button', { name: `Revoke ${deviceName} (${technician.name})` }).click();
     await confirm.click();
-    await expect(row).toContainText('Revoked');
+    await expect(row).toContainText('Revoked by the owner.');
     expect(revokes).toBe(1);
     await expect(page.locator('.seats')).toHaveText(/0 of 3\s+seats in use/);
   });

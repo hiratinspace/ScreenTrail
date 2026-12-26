@@ -40,6 +40,8 @@ Backend (environment variables, or `dotnet user-secrets` in Development):
 | `ActivationWatch__WarnAt` | `50` | Device activations refused for their invite code (unknown, malformed, used or expired), from all addresses together, at which one warning is logged per window (1 to 1000000). Nobody is refused or slowed for it. |
 | `ActivationWatch__Window` | `00:10:00` | That window, in whole seconds (1 minute to 24 hours). The warning carries the count and the window in seconds, never a code, an address or a tenant. |
 | `Clients__MinimumVersion` | empty | The oldest Windows client served, as three numbers (`0.1.1700`). Empty serves every version. [deploy.md, "Retire an old client version"](deploy.md#retire-an-old-client-version). |
+| `Devices__TokenRotation` | `report` | What a PC's sign-in does with its refresh tokens: `off`, `report` or `revoke`. Anything else stops the start. [deploy.md, "How PCs sign in"](deploy.md#how-pcs-sign-in-a-new-token-each-time-and-sign-out-after-long-silence). |
+| `Devices__IdleSignOutDays` | `60` | Days without a sign-in after which a device is revoked at its next one (7 to 365). `0` never does. |
 | `ForwardedHeaders__KnownProxies__0`, `__1`, ... | empty | The reverse proxies in front of the API, as IP addresses. Only a connection from one of them has its `X-Forwarded-For` and `X-Forwarded-Proto` read. Empty: no forwarded header is read from anybody. |
 | `ForwardedHeaders__KnownNetworks__0`, ... | empty | The same, as networks in CIDR form (`10.0.0.0/24`). |
 | `ForwardedHeaders__ForwardLimit` | `1` | How many listed proxies in a row, counted back from the API (1 to 5). |
@@ -85,8 +87,23 @@ Open `http://localhost:5173`, sign in with an address on the allowlist, name the
    the card**, so run a client and a backend from the same build (the demo laptop from `main`).
 2. On a Windows PC with the client, **Settings → This device**, enter the code. Within fifteen seconds
    (or on **Refresh**) the device appears under Technicians and devices, and the seat count goes up.
+   What the list says about each PC is described below.
 3. **Policy**: change retention or lock local-only and **Save policy**. Devices pick it up within the
    hour (ST-047's sync).
+
+**What Technicians and devices says about a PC** (ST-191), besides when it was activated and last seen:
+
+- **The ScreenTrail version it last signed in with**, or "Version not reported yet". "Needs an update"
+  appears only when `Clients__MinimumVersion` is set and that version is below it; it goes once the PC has
+  been updated and has signed in.
+- **Why it was signed out**, in a sentence: the owner revoked it, its technician was switched off, it had
+  not connected for a long time (`Devices__IdleSignOutDays`), or an older sign-in was used. A PC revoked
+  before ST-181 shows no reason.
+- **When an older sign-in was used**: one the PC had already replaced. The line opens to say what that can
+  be (a restore from a backup, a virtual machine put back to a snapshot, or a copy of the PC) and what to
+  do: nothing if the owner knows of a restore, otherwise Revoke and a new invite. Under
+  `Devices__TokenRotation=report` the PC keeps working, under `revoke` it is already signed out, and under
+  `off` no new one is recorded. The line stays as a record; the time is that of the latest use.
 
 The sign-in page asks the backend for a one-time nonce (`POST /v1/admin/session/nonce`) before it draws
 Google's button, so the backend must be up for the button to appear; without it the page says it could
@@ -197,7 +214,7 @@ browser".
 **What it covers:** the sign-in page with and without a client id, a refused address, first-run signup,
 the single-use token and the CSRF header, an invite (a validation error, the code shown once, copied to
 the clipboard and gone after Done and after a reload), a device activating with that code and connecting
-ConnectWise, revoke on the second click (Cancel revokes nothing), the policy editor (a validation error, a
+ConnectWise, the device's version in the list, revoke on the second click (Cancel revokes nothing) and the reason shown after it, the policy editor (a validation error, a
 save, every-window capture only once confirmed, and the backend refusing it unconfirmed, INV-5),
 Integrations showing no credential, the download link, and sign-out (the cookie gone, and a copy of it
 refused). On every page: the response headers (written out in the test as well as compared with

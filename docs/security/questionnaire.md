@@ -143,7 +143,7 @@ EVERYTHING"), and it removes the device's tokens as well as its data: everything
 settings, the cached policy and the crash reports. Only the downloaded speech models stay, since they
 hold nothing about anybody, and the program's own files if it was installed inside that folder. The
 device has to be activated again afterwards; its seat stays counted on the backend until an admin revokes
-it. The same screen exports the audit log with its chain verification.
+it, or until it has not signed in for the deployment's idle limit (60 days by default, ST-181). The same screen exports the audit log with its chain verification.
 
 **2.9 Is deleted data recoverable?**
 Not through ScreenTrail, and not from the database file once SQLite has written the change into it.

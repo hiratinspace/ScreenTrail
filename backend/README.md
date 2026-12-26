@@ -231,8 +231,14 @@ Development.
 
 ## Authentication
 
-A device is activated once and holds a long-lived refresh token; the database keeps only its SHA-256. It
-exchanges that for short-lived access tokens. Tokens are pinned to HS256 (a token that names its own
+A device is activated once and holds a refresh token; the database keeps only its SHA-256. It
+exchanges that for short-lived access tokens, and each exchange answers with the device's next refresh
+token (ST-181, `DeviceTokenExchange`). The one presented stays good until the next has been presented, so
+a lost answer costs nothing; a token the device had already replaced is what `Devices:TokenRotation`
+(`off`, `report`, `revoke`) decides about, and `Devices:IdleSignOutDays` signs out a device that has not
+exchanged for that long (`docs/dev/deploy.md`, "How PCs sign in"). Every exchange of one device runs
+under that device's row lock, and the device's row keeps the hash of the newest token for a build from
+before the token table. Tokens are pinned to HS256 (a token that names its own
 algorithm is a token that can name `none`), with issuer, audience, lifetime and signature all validated
 and no clock skew allowed.
 

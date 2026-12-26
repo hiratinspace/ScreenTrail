@@ -134,6 +134,13 @@ builder.Services.AddAnonymousRateLimit(rateLimits);
 // ST-162. The oldest Windows client this deployment serves; empty serves them all.
 var clients = builder.Configuration.GetSection(ClientOptions.Section).Get<ClientOptions>() ?? new ClientOptions();
 clients.Validate();
+builder.Services.AddSingleton(clients);
+
+// ST-181. What the exchange does with a device's refresh tokens, and how long without one signs a
+// device out. Checked here, so a mistyped mode stops the start and is not read as another mode.
+var devices = builder.Configuration.GetSection(DeviceOptions.Section).Get<DeviceOptions>() ?? new DeviceOptions();
+devices.Validate();
+builder.Services.AddSingleton(devices);
 
 // ST-010 follow-up (ADR-0009 decision 16). Activations refused for their code are counted across every
 // address, and the operator is warned, in a line with two numbers in it, when they pass a threshold.

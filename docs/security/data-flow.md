@@ -466,6 +466,23 @@ For drafting, the note can be produced two ways:
 `X-ScreenTrail-Client-Version`), so a deployment can tell an old installation to update. It is not sent to
 any other host, and no call is made for it.
 
+**What the backend keeps about a PC** (ST-181) is one row: the machine's name as typed at activation, the
+technician it belongs to, when it was activated, when the backend last heard from it, and, if it was
+revoked, when and a one-word reason (`owner`, `technician_off`, `idle`, `token_reused`). Since ST-181 the row also holds
+**the ScreenTrail version the PC stated at its last sign-in**, as three numbers and nothing else: the
+header is parsed, and text that is not three numbers is recorded as no version at all, never as text. It
+is there so an owner and support can see which PCs run an older version. Beside the row the backend keeps
+the SHA-256 of each refresh token it has issued to the PC and when each was issued, first presented and
+replaced; a replaced one is deleted after 90 days. The row holds no address the PC called from, and
+nothing about what the PC captured.
+
+**A PC's refresh token is replaced each time it signs in** (ST-181). The answer to a sign-in carries the
+next token, which the service stores under DPAPI before it uses the access token; the one it presented
+keeps working until the next has been presented, so a lost answer or a week offline changes nothing. A
+deployment chooses what happens when a token that was already replaced is presented again: nothing, a
+record on the PC's row, or the PC's access revoked. A PC that has not signed in for a set number of days
+(60 unless the deployment says otherwise) is signed out and needs a new invite.
+
 **Logs contain no content** (INV-10). Not window titles, not OCR text, not transcript, not note text, not
 company or ticket names. The record the diagnostics panel is built from has nowhere to put any of those,
 which is a stronger guarantee than filtering them out. The metrics system (ST-098) is built the same
@@ -611,7 +628,7 @@ This document describes what is enforced today. These are named here rather than
   asserted by its tests, which count every row in every table before and after a draft.
 - **Enrolment is built on both sides** (ST-010): an invite code, issued by the operator or by the owner
   in the web admin, activates the device; the service keeps the refresh token under DPAPI and renews
-  access tokens; Settings → This device takes the code. Owner sign-up and sign-in with Google are built
+  access tokens, storing the next refresh token each time (ST-181); Settings → This device takes the code. Owner sign-up and sign-in with Google are built
   in the web admin (ST-099) and not yet switched on: they stay off until the deployment is given a
   Google client id. The invite email is not built; it waits for a mail provider, so a code is handed on
   by the person who issued it.
