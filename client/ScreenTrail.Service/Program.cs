@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Principal;
 using System.Text.Json;
 using ScreenTrail.Core.Capabilities;
@@ -66,8 +67,19 @@ if (args.Contains(InstalledFootprint.UpgradeReleaseFlag, StringComparer.Ordinal)
 // The installer's build refuses, signed or not (B-02), and so does any signed build. A development build
 // says so and carries on, because these variables are how a profiler is attached and a rule that makes
 // debugging impossible is one somebody deletes.
+//
+// The installed service, at that point, starts one copy of itself without those settings and ends (ST-184): a
+// setting somebody left on the PC no longer keeps capture from running. This process still does not go on as
+// ScreenTrail. The copy is started before the single-instance name, which only the copy takes, and it never
+// starts another: one that still finds such a setting refuses here. The two utility modes below refuse too.
+// When no copy can be started, the refusal stands.
 if (RunningHonestly.WhyNotToStart(RunningHonestly.IsDevelopment(BuildKind.Installer, Signing.IsDevelopmentBuild)) is { } refusal)
 {
+    if (CleanCopy.TryStart(BuildKind.Installer, args, Environment.ProcessPath, StartCopy))
+    {
+        return 0;
+    }
+
     Console.Error.WriteLine(refusal);
     return 4;
 }
@@ -222,6 +234,12 @@ if (ApplicationRestart.ShouldRegister(args))
 // time the window is told the service has stopped. A close that arrived before the host had started is a
 // stop, not a failure (ServiceRun).
 return await ServiceRun.RunAsync(host, () => lifetime.ApplicationStopping.IsCancellationRequested, stopped).ConfigureAwait(false);
+
+static bool StartCopy(ProcessStartInfo start)
+{
+    using var copy = Process.Start(start);
+    return copy is not null;
+}
 
 static string ServiceVersion() => typeof(CaptureHost).Assembly.GetName().Version?.ToString() ?? "0.0.0";
 
