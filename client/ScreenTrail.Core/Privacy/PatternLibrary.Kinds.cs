@@ -99,8 +99,8 @@ internal static partial class PatternLibrary
     /// </summary>
     private static IEnumerable<(int Index, int Length)> OptionValues(string text, Regex command, Regex option, Action onIncomplete)
     {
-        List<(int End, bool Other)> commands = [.. Safely(command.Matches(text), onIncomplete).Select(m => (m.Index + m.Length, m.Groups["other"].Success))];
-        if (commands.TrueForAll(c => c.Other))
+        var commands = CommandsIn(text, command, onIncomplete);
+        if (commands.Count == 0)
         {
             yield break;
         }
@@ -114,11 +114,91 @@ internal static partial class PatternLibrary
             }
 
             var (end, other) = commands[nearest];
-            if (!other && m.Index - end <= CommandReach && IsOptionValue(m, text.AsSpan(end, m.Index - end)))
+            if (!other && m.Index - end <= CommandReach && IsOptionValue(m, text, end))
             {
                 yield return (m.Groups["v"].Index, m.Groups["v"].Length);
             }
         }
+    }
+
+    /// <summary>
+    /// Where each command's name ends, in order, from the first that is the command itself. Another
+    /// command's name takes the options after it over only where it is surely outside quotes: inside them
+    /// it is part of an argument (-Q 'select 1; grep x'). Where a quote was not read, or the command's own
+    /// name stands inside one, both readings are kept and the name is left out while either has a quote
+    /// open: in doubt the option is this command's, and its value is masked.
+    /// </summary>
+    private static List<(int End, bool Other)> CommandsIn(string text, Regex command, Action onIncomplete)
+    {
+        var commands = new List<(int End, bool Other)>();
+        var (at, quotes) = (0, OpenQuotes.None);
+        foreach (Match m in Safely(command.Matches(text), onIncomplete))
+        {
+            var other = m.Groups["other"].Success;
+            if (commands.Count == 0)
+            {
+                if (!other)
+                {
+                    at = m.Index + m.Length;
+                    quotes = OpenQuotes.Outside;
+                    commands.Add((at, false));
+                }
+
+                continue;
+            }
+
+            for (; at < m.Index; at++)
+            {
+                quotes = After(quotes, text, at);
+            }
+
+            if (!other)
+            {
+                quotes |= OpenQuotes.Outside;
+                commands.Add((m.Index + m.Length, false));
+            }
+            else if (quotes == OpenQuotes.Outside)
+            {
+                commands.Add((m.Index + m.Length, true));
+            }
+        }
+
+        return commands;
+    }
+
+    /// <summary>What may be open at a place in the text; more than one where it cannot be told.</summary>
+    [Flags]
+    private enum OpenQuotes
+    {
+        None = 0,
+        Outside = 1,
+        Double = 2,
+        Single = 4,
+    }
+
+    /// <summary>
+    /// What may be open after the character at <paramref name="at"/>. A quote after a backslash or a
+    /// backtick is a character of the argument, and so is an apostrophe inside a word.
+    /// </summary>
+    private static OpenQuotes After(OpenQuotes open, string text, int at)
+    {
+        var mark = text[at] switch
+        {
+            '"' or '“' or '”' => OpenQuotes.Double,
+            '\'' or '‘' or '’' => OpenQuotes.Single,
+            _ => OpenQuotes.None,
+        };
+        var before = at > 0 ? text[at - 1] : ' ';
+        if (mark == OpenQuotes.None || before is '\\' or '`'
+            || (mark == OpenQuotes.Single && char.IsLetterOrDigit(before) && at + 1 < text.Length && char.IsLetterOrDigit(text[at + 1])))
+        {
+            return open;
+        }
+
+        // Outside, the mark opens; inside its own kind it closes; inside the other kind it is a character.
+        return (open & ~(OpenQuotes.Outside | mark))
+            | (open.HasFlag(OpenQuotes.Outside) ? mark : OpenQuotes.None)
+            | (open.HasFlag(mark) ? OpenQuotes.Outside : OpenQuotes.None);
     }
 
     /// <summary>
@@ -128,8 +208,8 @@ internal static partial class PatternLibrary
     /// sentence's about the option. A mark alone is not one ("/rp *" asks for it), nor is a documentation
     /// page's placeholder in angle brackets.
     /// </summary>
-    /// <param name="before">The text between the command's name and the option.</param>
-    private static bool IsOptionValue(Match option, ReadOnlySpan<char> before)
+    /// <param name="command">Where the name of the command the option goes with ends in the text.</param>
+    private static bool IsOptionValue(Match option, string text, int command)
     {
         var value = option.Groups["v"].ValueSpan;
         if (value.Length < 4 && IsPunctuation(value.ToString()))
@@ -145,9 +225,19 @@ internal static partial class PatternLibrary
         // sqlcmd's own -p prints statistics and takes at most a 1. It is read as -P only on a command that
         // names a login, which is what a password goes with.
         var small = option.Groups["small"].Success;
-        if (small && (value is "1" || !NamesALogin(before)))
+        if (small && (value is "1" || !NamesALogin(text.AsSpan(command, option.Index - command))))
         {
             return false;
+        }
+
+        // schtasks takes /p only with /u, either side of it; without one it is another tool's ("dir /p").
+        if (option.Groups["remote"].Success)
+        {
+            var after = option.Index + option.Length;
+            if (!NamesARemoteUser(text.AsSpan(command, option.Index - command)) && !NamesARemoteUser(text.AsSpan(after, Math.Min(RemoteUserReach, text.Length - after))))
+            {
+                return false;
+            }
         }
 
         return !(small || option.Groups["loose"].Success) || LooksLikeSecret(value.Trim(",.;:()").ToString());
@@ -162,6 +252,26 @@ internal static partial class PatternLibrary
             {
                 return true;
             }
+        }
+
+        return false;
+    }
+
+    /// <summary>How many characters after a schtasks command's /p its /u is looked for.</summary>
+    private const int RemoteUserReach = 100;
+
+    /// <summary>Whether /u, in either case, stands among a schtasks command's options.</summary>
+    private static bool NamesARemoteUser(ReadOnlySpan<char> options)
+    {
+        for (var i = options.IndexOf("/u", StringComparison.OrdinalIgnoreCase); i >= 0;)
+        {
+            if ((i == 0 || char.IsWhiteSpace(options[i - 1])) && i + 2 < options.Length && char.IsWhiteSpace(options[i + 2]))
+            {
+                return true;
+            }
+
+            var next = options[(i + 2)..].IndexOf("/u", StringComparison.OrdinalIgnoreCase);
+            i = next < 0 ? -1 : i + 2 + next;
         }
 
         return false;
@@ -361,32 +471,43 @@ internal static partial class PatternLibrary
         BuiltInTimeoutMs)]
     private static partial Regex SecureStringValue();
 
-    // The three commands of ST-185, and the commands that have the same option for something else. Those
-    // are taken only as a command is typed, in small letters with a space either side and not as another
-    // option's value ("-S docker"), so an argument that is a command's name does not hide a password.
-    // The l of curl is read as 1, I or |.
+    // The three commands of ST-185, and group "other": the commands that have the same option for something
+    // else. Such a name counts only where a command can stand: at the start of the text or a line, after a
+    // prompt, or after | ; or & with a space beside it. Anywhere else the option stays this command's and
+    // its value is masked, a port or an image's name on an unclear line with it. The l of curl is read as
+    // 1, I or |.
     [GeneratedRegex(
-        @"(?<![\w-])(?i:cur[l1|i](?:\.exe)?)(?!\w)|(?<!\S)(?<!-\w\s)(?<other>(?:docker|podman)(?=\s{1,4}(?:run|exec|create|container|compose)\s)|rsync(?=\s{1,4}-))",
-        RegexOptions.CultureInvariant,
+        """
+        (?<![\w-])(?i:cur[l1|i](?:\.exe)?)(?!\w)
+        | (?<![\w-])(?<other>(?:docker|podman|rsync)
+          (?<=(?:(?:^|[\r\n])\s{0,4}|[|;&]\s{1,4}|[\s|&][|;&]|[\p{L}\\:)\]]>\s{0,4}|[$\#%]\s{1,4})(?:sudo\s{1,4})?[A-Za-z-]{2,60})(?<!-\w\s{1,4}[A-Za-z-]{2,60})(?:\.exe)?(?=\s))
+        """,
+        RegexOptions.CultureInvariant | RegexOptions.IgnorePatternWhitespace,
         BuiltInTimeoutMs)]
     private static partial Regex CurlCommand();
 
     [GeneratedRegex(
-        @"(?<![\w-])(?i:sqlcmd(?:\.exe)?)(?!\w)|(?<!\S)(?<!-\w\s)(?<other>ssh|scp|sftp|pscp|psftp|plink|(?:docker|podman)(?=\s{1,4}(?:run|exec|create|container|compose)\s)|rsync|grep|nmap|mkdir|(?:Get|Set|New|Remove|Import|Export|Copy|Move|Test|Start|Stop|Invoke|Select|Where|Out|Write|Install|ConvertTo|ConvertFrom)-[A-Z][A-Za-z]{1,40})(?=\s)",
-        RegexOptions.CultureInvariant,
+        """
+        (?<![\w-])(?i:sqlcmd(?:\.exe)?)(?!\w)
+        | (?<![\w-])(?<other>(?:ssh|scp|sftp|pscp|psftp|plink|docker|podman|rsync|grep|nmap|mkdir|tar|curl
+            |(?:Get|Set|New|Remove|Import|Export|Copy|Move|Test|Start|Stop|Invoke|Select|Where|Out|Write|Install|ConvertTo|ConvertFrom)-[A-Z][A-Za-z]{1,40})
+          (?<=(?:(?:^|[\r\n])\s{0,4}|[|;&]\s{1,4}|[\s|&][|;&]|[\p{L}\\:)\]]>\s{0,4}|[$\#%]\s{1,4})(?:sudo\s{1,4})?[A-Za-z-]{2,60})(?<!-\w\s{1,4}[A-Za-z-]{2,60})(?:\.exe)?(?=\s))
+        """,
+        RegexOptions.CultureInvariant | RegexOptions.IgnorePatternWhitespace,
         BuiltInTimeoutMs)]
     private static partial Regex SqlcmdCommand();
 
     [GeneratedRegex(@"(?<![\w-])schtasks(?:\.exe)?(?!\w)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, BuiltInTimeoutMs)]
     private static partial Regex SchtasksCommand();
 
-    // "-u name:value", "-uname:value", "-sku name:value", "--user name:value", with quotes round both or
+    // "-u name:value", "-uname:value", "-sku name:value", "--user name:value", and the same for a proxy
+    // ("--proxy-user", "-U"), with quotes round both or
     // round the value: the part after the first colon. A hyphen may be read as any dash and the u as a
     // capital. After a space at the colon ("admin: value") the value must look like a secret and be no
     // address, since "-u admin:" is written for an empty password. "+%H:%M" is what date takes after -u.
     [GeneratedRegex(
         """
-        (?<!\S)(?:[-‐-―−][aBfgGiIjkLlnNOpqRsSvZ\#0-6]{0,8}[uU]\s{0,4}|[-‐-―−]{1,2}(?i:user)(?:\s{1,4}|=))(?!\+%|https?://)
+        (?<!\S)(?:[-‐-―−][aBfgGiIjkLlnNOpqRsSvZ\#0-6]{0,8}[uU]\s{0,4}|[-‐-―−]{1,2}(?i:(?:proxy[-‐-―−])?user)(?:\s{1,4}|=))(?!\+%|https?://)
         (?:
             ["“”](?<user>[^"“”:\r\n]{0,128}):(?<v>[^"“”\r\n]{1,256})["“”]
           | ['‘’](?<user>[^'‘’:\r\n]{0,128}):(?<v>[^'‘’\r\n]{1,256})['‘’]
@@ -399,10 +520,10 @@ internal static partial class PatternLibrary
         BuiltInTimeoutMs)]
     private static partial Regex CurlUser();
 
-    // "-P value", "-Pvalue", with or without quotes. A P read as a small one is group "small".
+    // "-P value", "-Pvalue", and -z and -Z, which set a new password, with or without quotes. A P read as a small one is group "small".
     [GeneratedRegex(
         """
-        (?<!\S)[-‐-―−](?:P|(?<small>p))
+        (?<!\S)[-‐-―−](?:[PzZ]|(?<small>p))
         (?:
             \s{0,4}(?:["“”](?<v>[^"“”\r\n]{1,128})["“”]|['‘’](?<v>[^'‘’\r\n]{1,128})['‘’])
           | (?<v>\S{1,128})
@@ -413,10 +534,10 @@ internal static partial class PatternLibrary
         BuiltInTimeoutMs)]
     private static partial Regex SqlcmdPassword();
 
-    // "/rp value", with or without quotes; "/rp *" asks for it.
+    // "/rp value", and "/p value" for the remote computer, with or without quotes; "/rp *" asks for it.
     [GeneratedRegex(
         """
-        (?<!\S)/\s?rp
+        (?<!\S)/\s?(?:rp|(?<remote>p))
         (?:
             \s{1,4}(?:["“”](?<v>[^"“”\r\n]{1,128})["“”]|['‘’](?<v>[^'‘’\r\n]{1,128})['‘’])
           | (?<loose>\s{1,4})(?!/)(?<v>\S{1,128})

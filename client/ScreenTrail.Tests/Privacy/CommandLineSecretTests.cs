@@ -58,6 +58,55 @@ public sealed class CommandLineSecretTests
     [InlineData("sqlcmd -S sql01 -U sa -p Harbour7Lamp", "Harbour7Lamp")]
     [InlineData("sqlcmd -S sql01 -u sa -pHarbour7Lamp", "Harbour7Lamp")]
 
+    // The other password options of the same three commands.
+    [InlineData("curl --proxy-user=jo:Harbour7Lamp https://nas01.example", "Harbour7Lamp")]
+    [InlineData("curl –proxy-user \"jo:Harbour 7 Lamp\" https://nas01.example", "Harbour 7 Lamp")]
+    [InlineData("curl -x proxy.example:3128 -U jo:Harbour7Lamp https://nas01.example", "Harbour7Lamp")]
+    [InlineData("sqlcmd -U jo -zHarbour7Lamp -S sql01", "Harbour7Lamp")]
+    [InlineData("sqlcmd -U jo -ZHarbour7Lamp -S sql01", "Harbour7Lamp")]
+    [InlineData("sqlcmd -U jo -z \"correct horse\" -S sql01", "correct horse")]
+    [InlineData("sqlcmd -U jo -P Tulip4471x –Z Harbour7Lamp", "Tulip4471x Harbour7Lamp")]
+    [InlineData("schtasks /run /s srv01 /u admin /p \"correct horse\" /tn Nightly", "correct horse")]
+    [InlineData("SCHTASKS /Run /S srv01 /U admin /P Harbour7Lamp /TN Nightly", "Harbour7Lamp")]
+    [InlineData("schtasks /run /s srv01 /p Harbour7Lamp /u admin /tn Nightly", "Harbour7Lamp")]
+    [InlineData("schtasks /create /s srv01 /u admin /p Harbour7Lamp /ru svc /rp Tulip4471x", "Harbour7Lamp Tulip4471x")]
+
+    // Another command's name inside an argument, or as one, is not another command.
+    [InlineData("sqlcmd -S sql01 -Q \"select grep from tools\" -U sa -P Harbour7Lamp", "Harbour7Lamp")]
+    [InlineData("sqlcmd -S sql01 -Q \"select 1; docker run it\" -U sa -P Harbour7Lamp", "Harbour7Lamp")]
+    [InlineData("sqlcmd -S sql01 -Q \"print ssh -P\" -U sa -P Harbour7Lamp", "Harbour7Lamp")]
+    [InlineData("sqlcmd -S sql01 -Q 'select 1 | grep x' -U sa -P Harbour7Lamp", "Harbour7Lamp")]
+    [InlineData("sqlcmd -S sql01 -Q “exec docker run now” -U sa -P Harbour7Lamp", "Harbour7Lamp")]
+    [InlineData("sqlcmd -S sql01 -d docker -U sa -P Harbour7Lamp", "Harbour7Lamp")]
+    [InlineData("sqlcmd -S ssh -P Harbour7Lamp -U sa", "Harbour7Lamp")]
+    [InlineData("sqlcmd -S  ssh  -P Harbour7Lamp -U sa", "Harbour7Lamp")]
+    [InlineData("sqlcmd -S \"docker\" -U sa -P Harbour7Lamp", "Harbour7Lamp")]
+    [InlineData("sqlcmd -S sql01\\ docker -U sa -P Harbour7Lamp", "Harbour7Lamp")]
+    [InlineData("sqlcmd -S sql01 -i C:\\Jobs\\nightly backup\\ grep -U sa -P Harbour7Lamp", "Harbour7Lamp")]
+    [InlineData("1> sqlcmd -S sql01 > my-docker -U sa -P Harbour7Lamp", "Harbour7Lamp")]
+    [InlineData("sqlcmd -S $ssh -U sa -P Harbour7Lamp", "Harbour7Lamp")]
+    [InlineData("curl -d \"docker run 7\" -u admin:Harbour7Lamp https://nas01.example", "Harbour7Lamp")]
+    [InlineData("curl -d \"rsync -a files:/srv\" -u admin:Harbour7Lamp https://nas01.example", "Harbour7Lamp")]
+    [InlineData("curl -d \"done; rsync -a files:/srv\" -u admin:Harbour7Lamp https://nas01.example", "Harbour7Lamp")]
+    [InlineData("curl -H \"X-Job: docker run web2\" -u admin:Harbour7Lamp https://nas01.example", "Harbour7Lamp")]
+    [InlineData("curl -H \"X-Job: a && docker run web2\" -u admin:Harbour7Lamp https://nas01.example", "Harbour7Lamp")]
+    [InlineData("curl -H “X-Job: a; docker run web2” -u admin:Harbour7Lamp https://nas01.example", "Harbour7Lamp")]
+    [InlineData("sqlcmd -S sql01 -Q \"print 1; rsync -a files\" -U sa -P Harbour7Lamp", "Harbour7Lamp")]
+    [InlineData("sqlcmd -S sql01 -Q \"print 1 & docker run web2\" -U sa -P Harbour7Lamp", "Harbour7Lamp")]
+    [InlineData("curl -d \"print \\\"; docker run web2\" -u admin:Harbour7Lamp https://nas01.example", "Harbour7Lamp")]
+    [InlineData("sqlcmd -S sql01 -Q ‘print don’t; docker run web2’ -U sa -P Harbour7Lamp", "Harbour7Lamp")]
+    [InlineData("curl -d \"curl test; docker run web2\" -u admin:Harbour7Lamp https://nas01.example", "Harbour7Lamp")]
+    [InlineData("sqlcmd -Q \"print 1 sqlcmd -S sql01 -Q \"print 2; docker run web2\" -U sa -P Harbour7Lamp", "Harbour7Lamp")]
+    [InlineData("curl -d \"print 1; docker run web2 -u admin:Harbour7Lamp https://nas01.example", "Harbour7Lamp")]
+    [InlineData("curl -d docker run -u admin:Harbour7Lamp https://nas01.example", "Harbour7Lamp")]
+    [InlineData("curl https://nas01.example rsync -a -u admin:Harbour7Lamp", "Harbour7Lamp")]
+    [InlineData("curl https://nas01.example/?a=1&docker -u admin:Harbour7Lamp", "Harbour7Lamp")]
+    [InlineData("curl -s https://nas01.example > docker -u admin:Harbour7Lamp", "Harbour7Lamp")]
+    [InlineData("sqlcmd -S sql01 ssh -P Harbour7Lamp", "Harbour7Lamp")]
+    [InlineData("sqlcmd -S sql01 docker run -P Harbour7Lamp", "Harbour7Lamp")]
+    [InlineData("sqlcmd -S sql01 -E && docker exec -it sql sqlcmd -U sa -P Harbour7Lamp", "Harbour7Lamp")]
+    [InlineData("ssh jo@web01; sqlcmd -S sql01 -U sa -P Harbour7Lamp", "Harbour7Lamp")]
+
     // schtasks.
     [InlineData(@"schtasks /create /ru CORP\svc /rp Harbour7Lamp /tn Nightly /sc daily", "Harbour7Lamp")]
     [InlineData(@"C:\> schtasks.exe /Change /TN Nightly /RU svc /Rp Harbour7Lamp", "Harbour7Lamp")]
@@ -127,9 +176,9 @@ public sealed class CommandLineSecretTests
     [InlineData("curl -u <user>:<your-value-1> https://nas01.example")]
     [InlineData("curl takes the login with -u or --user, then the name, a colon and the password")]
     [InlineData("curl -A \"Agent: 7.2\" -H \"Accept: text/plain\" https://nas01.example")]
-    [InlineData("curl https://get.example/install.sh then docker run -u 1000:1000 registry.example/app")]
+    [InlineData("curl https://get.example/install.sh && docker run -u 1000:1000 registry.example/app")]
     [InlineData("curl -o log-$(date -u +%H:%M).txt https://nas01.example")]
-    [InlineData("curl -O https://downloads.example/agent.msi ran, then rsync -avu files:/srv/data /mnt")]
+    [InlineData("curl -O https://downloads.example/agent.msi; rsync -avu files:/srv/data /mnt")]
     [InlineData("libcurl sample: -u admin:letmein")]
     [InlineData("docker run -u 1000:1000 registry.example/app")]
 
@@ -144,11 +193,28 @@ public sealed class CommandLineSecretTests
     [InlineData("sqlcmd [-U login id] [-P value] [-S server]")]
     [InlineData("scp -P 2222 backup.tar jo@10.0.0.5:/srv")]
     [InlineData("docker run -P nginx:1.27")]
-    [InlineData("sqlcmd -S sql01 -E ran, then scp -P 2222 report.csv jo@10.0.0.5:/srv")]
-    [InlineData("sqlcmd -S sql01 -E ran, then ssh -P 2222 and docker run -P nginx:1.27")]
-    [InlineData("sqlcmd -S sql01 -U sa ran, then mkdir -p Data2026")]
+    [InlineData("sqlcmd -S sql01 -E; scp -P 2222 report.csv jo@10.0.0.5:/srv")]
+    [InlineData("sqlcmd -S sql01 -E && ssh -P 2222 jo@web01 | docker run -P nginx:1.27")]
+    [InlineData("sqlcmd -S sql01 -U sa; mkdir -p Data2026")]
     [InlineData("sqlcmd -S sql01 -E -o out.txt PS> Get-ChildItem -Path C:\\Data -PipelineVariable f2")]
     [InlineData("Invoke-Sqlcmd -ServerInstance sql01 -Query \"select 1\" -Path2")]
+
+    // Another command after a separator or a prompt, with an option of the same letter.
+    [InlineData("sqlcmd -S sql01 -E; ssh -P 2222 jo@web01")]
+    [InlineData("sqlcmd -S sql01 -E ;docker run --name web2 -P nginx:1.27")]
+    [InlineData("sqlcmd -S sql01 -E && docker container start web2 -P nginx:1.27")]
+    [InlineData("sqlcmd -S sql01 -E | grep -P [0-9]+")]
+    [InlineData("sqlcmd -S sql01 -E -Q \"select 1\" & scp -P 2222 out.csv jo@files:/srv")]
+    [InlineData("sqlcmd -S sql01 -E 1> exit C:\\>ssh -P 2222 jo@web01")]
+    [InlineData("sqlcmd -S sql01 -E jo@web01:~$ sudo nmap -P 10.0.0.5")]
+    [InlineData("sqlcmd -S sql01 -E -o out.txt; tar -zxvf data2.tgz")]
+    [InlineData("sqlcmd -S sql01 -E -z -Q \"select 1\"")]
+    [InlineData("schtasks /run /s srv01 /u admin /p * /tn Nightly")]
+    [InlineData("schtasks /run /s srv01 /u admin /p /tn Nightly")]
+    [InlineData("schtasks /query /tn Nightly C:\\> dir /p C:\\Data2026")]
+    [InlineData("schtasks takes /u and /p for the remote computer")]
+    [InlineData("curl --proxy-user jo https://nas01.example:8443/api")]
+    [InlineData("curl -x http://proxy.example:3128 https://nas01.example")]
 
     // schtasks.
     [InlineData("schtasks /create /tn Nightly /ru svc_backup /rp * /sc daily")]
@@ -179,11 +245,11 @@ public sealed class CommandLineSecretTests
         Assert.Equal(text, frame.Text);
     }
 
-    /// <summary>A terminal of several rows: the rows below a command with no password are other commands' and stay.</summary>
+    /// <summary>A terminal of several rows: a command after its prompt on a row below keeps its own options.</summary>
     [Fact]
     public void AnotherToolsOptionsOnTheRowsBelowAreLeftAlone()
     {
-        const string Text = "curl https://get.example/install.sh\ndocker run -u 1000:1000 -P nginx\nsqlcmd -S sql01 -E -i nightly.sql\nscp -P 2222 out.csv jo@files:/srv\nschtasks /query /tn Nightly";
+        const string Text = "curl https://get.example/install.sh\n$ docker run -u 1000:1000 -P nginx\n$ sqlcmd -S sql01 -E -i nightly.sql\n$ scp -P 2222 out.csv jo@files:/srv\n$ schtasks /query /tn Nightly";
 
         Assert.Equal(Text.Replace('\n', ' '), Engine.RedactFrame(SecretKindTests.Lay(Text)).Text);
     }
