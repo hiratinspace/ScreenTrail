@@ -24,10 +24,10 @@ public static class Policies
     }
 
     public static Task<Policy> SetAsync(ScreenTrailContext db, Guid tenantId, int retentionDays, bool localOnly, bool localOnlyLocked, bool captureAllWindows, TimeProvider time, CancellationToken ct = default) =>
-        SetAsync(db, tenantId, retentionDays, localOnly, localOnlyLocked, captureAllWindows, null, null, null, time, ct);
+        SetAsync(db, tenantId, retentionDays, localOnly, localOnlyLocked, captureAllWindows, null, null, null, null, time, ct);
 
     public static Task<Policy> SetAsync(ScreenTrailContext db, Guid tenantId, int retentionDays, bool localOnly, bool localOnlyLocked, bool captureAllWindows, UpdateSettings updates, TimeProvider time, CancellationToken ct = default) =>
-        SetAsync(db, tenantId, retentionDays, localOnly, localOnlyLocked, captureAllWindows, updates, null, null, time, ct);
+        SetAsync(db, tenantId, retentionDays, localOnly, localOnlyLocked, captureAllWindows, updates, null, null, null, time, ct);
 
     /// <summary>ST-113's update fields, as an admin sets them. The defaults are the client's own.</summary>
     /// <param name="Channel">"stable" or "pilot"; anything else is refused.</param>
@@ -89,12 +89,19 @@ public static class Policies
         : string.Create(CultureInfo.InvariantCulture, $"The shortest wait before a session is sent for drafting is 0 to {SendHoldMax} seconds. 0 sets none.");
 
     /// <summary>
-    /// Writes a new row from the latest one. <paramref name="updates"/>, <paramref name="timeEntries"/> or
-    /// <paramref name="sendHoldSeconds"/> left null, and every column this method does not take, keep the latest row's values (ST-187), so a
+    /// The masking rules every PC of the tenant keeps on (ST-192), one for each switch the client has. False
+    /// requires nothing and turns nothing off: the rule is then the technician's, and an installed client
+    /// keeps the first four on by itself.
+    /// </summary>
+    public sealed record MaskingSettings(bool Ssn = true, bool Cards = true, bool ApiKeys = true, bool Passwords = true, bool Emails = false);
+
+    /// <summary>
+    /// Writes a new row from the latest one. <paramref name="updates"/>, <paramref name="timeEntries"/>,
+    /// <paramref name="sendHoldSeconds"/> or <paramref name="masking"/> left null, and every column this method does not take, keep the latest row's values (ST-187), so a
     /// caller that knows some of the policy never puts the rest back to its defaults.
     /// </summary>
     /// <exception cref="ArgumentException">An update channel, a rounding or a wait that cannot be set. Nothing is written.</exception>
-    public static async Task<Policy> SetAsync(ScreenTrailContext db, Guid tenantId, int retentionDays, bool localOnly, bool localOnlyLocked, bool captureAllWindows, UpdateSettings? updates, TimeEntrySettings? timeEntries, int? sendHoldSeconds, TimeProvider time, CancellationToken ct = default)
+    public static async Task<Policy> SetAsync(ScreenTrailContext db, Guid tenantId, int retentionDays, bool localOnly, bool localOnlyLocked, bool captureAllWindows, UpdateSettings? updates, TimeEntrySettings? timeEntries, int? sendHoldSeconds, MaskingSettings? masking, TimeProvider time, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(time);
@@ -144,11 +151,11 @@ public static class Policies
                 UpdateChecksUnderLocalOnly = updates?.UnderLocalOnly ?? from.UpdateChecksUnderLocalOnly,
                 TimeIncrementMinutes = timeEntries?.IncrementMinutes ?? from.TimeIncrementMinutes,
                 TimeMinimumMinutes = timeEntries?.MinimumMinutes ?? from.TimeMinimumMinutes,
-                RedactSsnRequired = from.RedactSsnRequired,
-                RedactCardsRequired = from.RedactCardsRequired,
-                RedactApiKeysRequired = from.RedactApiKeysRequired,
-                RedactPasswordsRequired = from.RedactPasswordsRequired,
-                RedactEmailsRequired = from.RedactEmailsRequired,
+                RedactSsnRequired = masking?.Ssn ?? from.RedactSsnRequired,
+                RedactCardsRequired = masking?.Cards ?? from.RedactCardsRequired,
+                RedactApiKeysRequired = masking?.ApiKeys ?? from.RedactApiKeysRequired,
+                RedactPasswordsRequired = masking?.Passwords ?? from.RedactPasswordsRequired,
+                RedactEmailsRequired = masking?.Emails ?? from.RedactEmailsRequired,
                 ReviewBeforeDrafting = from.ReviewBeforeDrafting,
                 SendHoldSeconds = sendHoldSeconds ?? from.SendHoldSeconds,
                 CreatedAt = now,

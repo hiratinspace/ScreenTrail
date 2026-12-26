@@ -405,10 +405,11 @@ public sealed class Policy
     /// </summary>
     public int SendHoldSeconds { get; set; } = 30;
 
-    // ST-180. Stored, and not yet part of the policy: no answer carries these and nothing sets them; a
-    // new row keeps what the latest one holds (Policies.SetAsync). Each joins the policy with the client that enforces it (INV-11).
-
-    /// <summary>The masking switches a technician may not turn off, one for each the client has.</summary>
+    /// <summary>
+    /// ST-192: the masking rules that are on for every technician, one for each switch the client has. False
+    /// leaves a rule to the technician and to the installed client, which keeps the first four on by itself;
+    /// it turns nothing off.
+    /// </summary>
     public bool RedactSsnRequired { get; set; } = true;
 
     public bool RedactCardsRequired { get; set; } = true;
@@ -418,6 +419,9 @@ public sealed class Policy
     public bool RedactPasswordsRequired { get; set; } = true;
 
     public bool RedactEmailsRequired { get; set; }
+
+    // ST-180. Stored, and not yet part of the policy: no answer carries it and nothing sets it; a new row
+    // keeps what the latest one holds (Policies.SetAsync). It joins the policy with the client that enforces it (INV-11).
 
     /// <summary>Whether a technician looks through a session's screenshots before it is sent for drafting.</summary>
     public bool ReviewBeforeDrafting { get; set; }

@@ -453,6 +453,52 @@ public sealed class AdminEndpointsTests(AdminApiFixture api) : IClassFixture<Adm
     }
 
     [Theory]
+    [InlineData(true, true, true, true, true)]
+    [InlineData(false, true, true, true, false)]
+    [InlineData(true, false, true, true, false)]
+    [InlineData(true, true, false, true, false)]
+    [InlineData(true, true, true, false, false)]
+    public async Task TheOwnerSetsEachRequiredMaskingRule(bool ssn, bool cards, bool apiKeys, bool passwords, bool emails)
+    {
+        // ST-192. One differs from the default in each case, so a pair the wrong way round shows.
+        var owner = await api.SeedOwnerAsync();
+        using var client = api.Owner(owner);
+
+        using var put = await client.PutAsJsonAsync(new Uri("/v1/admin/policy", UriKind.Relative), Policy(ssn: ssn, cards: cards, apiKeys: apiKeys, passwords: passwords, emails: emails), TestContext.Current.CancellationToken);
+        var read = await client.GetFromJsonAsync<TenantPolicyResponse>(new Uri("/v1/admin/policy", UriKind.Relative), TestContext.Current.CancellationToken);
+        var row = await api.UseAsync(db => Policies.LatestAsync(db, owner.TenantId));
+
+        Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+        Assert.Equal((ssn, cards, apiKeys, passwords, emails), (read!.RedactSsnRequired, read.RedactCardsRequired, read.RedactApiKeysRequired, read.RedactPasswordsRequired, read.RedactEmailsRequired));
+        Assert.Equal((ssn, cards, apiKeys, passwords, emails), (row!.RedactSsnRequired, row.RedactCardsRequired, row.RedactApiKeysRequired, row.RedactPasswordsRequired, row.RedactEmailsRequired));
+    }
+
+    [Theory]
+    [InlineData("redactSsnRequired")]
+    [InlineData("redactCardsRequired")]
+    [InlineData("redactApiKeysRequired")]
+    [InlineData("redactPasswordsRequired")]
+    [InlineData("redactEmailsRequired")]
+    public async Task APageThatDoesNotSendAMaskingRuleIsToldToReloadAndTheRuleStays(string missing)
+    {
+        // ST-192. Read as off, a page opened before the setting would stop requiring what the owner required.
+        var owner = await api.SeedOwnerAsync();
+        using var client = api.Owner(owner);
+        using var set = await client.PutAsJsonAsync(new Uri("/v1/admin/policy", UriKind.Relative), Policy(emails: true), TestContext.Current.CancellationToken);
+        var body = System.Text.Json.JsonSerializer.SerializeToNode(Policy(retention: 9), System.Text.Json.JsonSerializerOptions.Web)!.AsObject();
+        Assert.True(body.Remove(missing));
+
+        using var older = await client.PutAsJsonAsync(new Uri("/v1/admin/policy", UriKind.Relative), body, TestContext.Current.CancellationToken);
+        var said = await older.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        var kept = await client.GetFromJsonAsync<TenantPolicyResponse>(new Uri("/v1/admin/policy", UriKind.Relative), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, set.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, older.StatusCode);
+        Assert.Contains("Reload the page", said, StringComparison.Ordinal);
+        Assert.Equal((7, true, true), (kept!.RetentionDays, kept.RedactEmailsRequired, kept.RedactPasswordsRequired));
+    }
+
+    [Theory]
     [InlineData(-1)]
     [InlineData(121)]
     public async Task ASendWaitOutsideItsRangeIsRefusedInWordsNotClamped(int seconds)
@@ -664,6 +710,6 @@ public sealed class AdminEndpointsTests(AdminApiFixture api) : IClassFixture<Adm
         Assert.Equal("https://downloads.screentrail.example/ScreenTrail.msi", download!.Url);
     }
 
-    private static UpdatePolicyRequest Policy(int retention = 7, bool localOnly = false, bool locked = false, bool allWindows = false, bool confirm = false, string channel = "stable", int hours = 24, int increment = 15, int minimum = 15, int sendHold = 30) =>
-        new(retention, localOnly, locked, allWindows, confirm, channel, false, hours, false, increment, minimum, sendHold);
+    private static UpdatePolicyRequest Policy(int retention = 7, bool localOnly = false, bool locked = false, bool allWindows = false, bool confirm = false, string channel = "stable", int hours = 24, int increment = 15, int minimum = 15, int sendHold = 30, bool ssn = true, bool cards = true, bool apiKeys = true, bool passwords = true, bool emails = false) =>
+        new(retention, localOnly, locked, allWindows, confirm, channel, false, hours, false, increment, minimum, sendHold, ssn, cards, apiKeys, passwords, emails);
 }

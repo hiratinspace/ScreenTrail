@@ -30,6 +30,7 @@ public sealed class PolicyEndpointTests(ApiFixture api) : IClassFixture<ApiFixtu
         Assert.Equal(15, policy.TimeIncrementMinutes);
         Assert.Equal(15, policy.TimeMinimumMinutes);
         Assert.Equal(30, policy.SendHoldSeconds);
+        Assert.Equal((true, true, true, true, false), Masking(policy));
     }
 
     [Fact]
@@ -65,7 +66,7 @@ public sealed class PolicyEndpointTests(ApiFixture api) : IClassFixture<ApiFixtu
         using var contract = JsonDocument.Parse(Contract("response"));
 
         using var defaults = JsonDocument.Parse(await client.GetStringAsync(new Uri("/v1/policy", UriKind.Relative), TestContext.Current.CancellationToken));
-        _ = await api.UseAsync(db => Policies.SetAsync(db, tenantId, retentionDays: 3, localOnly: true, localOnlyLocked: true, captureAllWindows: true, new Policies.UpdateSettings("pilot", ChannelLocked: true, CheckHours: 6, UnderLocalOnly: true), new Policies.TimeEntrySettings(6, 12), 45, TimeProvider.System));
+        _ = await api.UseAsync(db => Policies.SetAsync(db, tenantId, retentionDays: 3, localOnly: true, localOnlyLocked: true, captureAllWindows: true, new Policies.UpdateSettings("pilot", ChannelLocked: true, CheckHours: 6, UnderLocalOnly: true), new Policies.TimeEntrySettings(6, 12), 45, new Policies.MaskingSettings(Ssn: false, Cards: false, ApiKeys: false, Passwords: false, Emails: true), TimeProvider.System));
         using var set = JsonDocument.Parse(await client.GetStringAsync(new Uri("/v1/policy", UriKind.Relative), TestContext.Current.CancellationToken));
 
         Assert.Equal(Shape(contract.RootElement), Shape(defaults.RootElement));
@@ -144,6 +145,34 @@ public sealed class PolicyEndpointTests(ApiFixture api) : IClassFixture<ApiFixtu
         Assert.Equal((12, 12, 0), (byCommand.TimeMinimumMinutes, byCode.TimeMinimumMinutes, byTime.TimeMinimumMinutes));
     }
 
+    [Theory]
+    [InlineData("mask-ssn", true)]
+    [InlineData("mask-cards", true)]
+    [InlineData("mask-api-keys", true)]
+    [InlineData("mask-passwords", true)]
+    [InlineData("mask-emails", false)]
+    public async Task TheOperatorSetsEachRequiredMaskingRuleAndOnlyThatOne(string key, bool byDefault)
+    {
+        // ST-192. PCs follow these from the first answer, saved policy or not, so the default is no change.
+        var (tenantId, userId, deviceId) = await api.SeedTechnicianAsync();
+        string[] keys = ["mask-ssn", "mask-cards", "mask-api-keys", "mask-passwords", "mask-emails"];
+        var word = byDefault ? "false" : "true";
+
+        var same = await api.UseAsync(db => PolicyArguments.SetAsync(db, tenantId, [$"{key}={(byDefault ? "true" : "false")}"], TimeProvider.System, TestContext.Current.CancellationToken));
+        var set = await api.UseAsync(db => PolicyArguments.SetAsync(db, tenantId, [$"{key}={word}"], TimeProvider.System, TestContext.Current.CancellationToken));
+        _ = await api.UseAsync(db => PolicyArguments.SetAsync(db, tenantId, ["retention=9"], TimeProvider.System, TestContext.Current.CancellationToken));
+        using var client = Client(api.Issuer.ForDevice(tenantId, userId, deviceId).Token);
+        var answered = Masking((await client.GetFromJsonAsync<TenantPolicyResponse>(new Uri("/v1/policy", UriKind.Relative), TestContext.Current.CancellationToken))!);
+
+        Assert.Null(same.Policy);
+        Assert.Equal([new PolicyArguments.Change(key, byDefault ? "true" : "false", word)], set.Changes);
+        bool[] expected = [.. keys.Select(k => (k != "mask-emails") ^ (k == key))];
+        Assert.Equal<IEnumerable<bool>>(expected, [answered.Ssn, answered.Cards, answered.ApiKeys, answered.Passwords, answered.Emails]);
+    }
+
+    private static (bool Ssn, bool Cards, bool ApiKeys, bool Passwords, bool Emails) Masking(TenantPolicyResponse policy) =>
+        (policy.RedactSsnRequired, policy.RedactCardsRequired, policy.RedactApiKeysRequired, policy.RedactPasswordsRequired, policy.RedactEmailsRequired);
+
     [Fact]
     public async Task TheOperatorSetsHowTimeEntriesAreRounded()
     {
@@ -217,6 +246,9 @@ public sealed class PolicyEndpointTests(ApiFixture api) : IClassFixture<ApiFixtu
     [InlineData("update-hours=")]
     [InlineData("retention")]
     [InlineData("retention=3", "retention=4")]
+    [InlineData("mask-emails=yes")]
+    [InlineData("mask-emails=")]
+    [InlineData("mask-names=true")]
     [InlineData("send-wait=-1")]
     [InlineData("send-wait=121")]
     [InlineData("send-wait=")]

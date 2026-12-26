@@ -16,7 +16,7 @@
     "A new field the client must refuse to go without belongs in tenant-policy.v2.json, after every",
     "backend sends it; otherwise every policy from an older backend is refused and sync stops.",
     "",
-    "Every value here differs from the defaults (version \"default\", 7 days, everything false), so a field",
+    "Every value here differs from the defaults (version \"default\", 7 days, no lock and nothing opened), so a field",
     "either side stopped reading or writing shows up as a wrong value, not as a coincidence. Nothing here",
     "is content (INV-10): a policy says what the client does, not what it saw.",
     "",
@@ -33,7 +33,14 @@
     "finished session is sent for drafting. It is a minimum: a technician's own longer wait applies, a",
     "shorter one does not. 0 sets no minimum. It applies from a saved policy only: with the version",
     "\"default\", which is no policy saved, the technician's own wait applies whatever this says. A client",
-    "that reads a value outside the range uses 30, and the rest of the policy still applies."
+    "that reads a value outside the range uses 30, and the rest of the policy still applies.",
+    "",
+    "ST-192 added the masking rules every PC of the tenant keeps on: redactSsnRequired, redactCardsRequired,",
+    "redactApiKeysRequired, redactPasswordsRequired and redactEmailsRequired. True means the rule is on",
+    "whatever the technician chose. False means the tenant asks for nothing: it never turns a rule off, and",
+    "an installed client keeps the first four on by itself. They apply with the version \"default\" too.",
+    "Optional on the client: one that is left out or null keeps what the last policy that said it said, and",
+    "with none, the first four are required and emails are not. Any other type refuses the whole answer."
   ],
   "response": {
     "version": "p20260925140200000",
@@ -47,6 +54,11 @@
     "updateChecksUnderLocalOnly": true,
     "timeIncrementMinutes": 6,
     "timeMinimumMinutes": 12,
-    "sendHoldSeconds": 45
+    "sendHoldSeconds": 45,
+    "redactSsnRequired": false,
+    "redactCardsRequired": false,
+    "redactApiKeysRequired": false,
+    "redactPasswordsRequired": false,
+    "redactEmailsRequired": true
   }
 }
