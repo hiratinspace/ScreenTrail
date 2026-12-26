@@ -2867,6 +2867,189 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** Nothing.
 - **Status:** Built (2026-12-25), draft pull request #495, not merged. Has not run on a deployed server.
 
+### **ST-186 · The vault opens only credentials sealed to their own row**
+- **Why:** Every credential is stored sealed to its tenant, provider and site. That is now the only form the vault opens unless an operator says otherwise, so a new deployment has no setting to remember.
+- **Acceptance criteria:**
+  - AC1 `Vault:AllowLegacyRows` is `false` when nothing sets it.
+  - AC2 GIVEN an empty database and only a master key, WHEN the service starts for the first and the second time, THEN the vault logs no warning and there is no extra step.
+  - AC3 GIVEN a database with a row in the older form, WHEN the service starts without the setting, THEN the row is left as it is, a warning names its row id and tenant id and the page that helps, and the vault is not recorded clear.
+  - AC4 GIVEN the same, WHEN the service starts once with the setting on, THEN the row is sealed again, `--upgrade-vault-rows` prints `upgraded 0` and `legacy rows left: 0`, and the row opens with the setting off again.
+  - AC5 `docs/security/key-rotation.md` gives those steps, and no document tells a new deployment to change the setting.
+- **Blocked By:** Nothing.
+- **Laptop:** Nothing.
+- **Status:** Built (2026-12-25), draft pull request #499, not merged.
+
+### **ST-181 · A PC gets a new sign-in token each time it signs in, and is signed out after long silence**
+- **Why:** Each sign-in hands a PC its next sign-in token, so the token a PC holds is always a recent one, and a PC nobody uses any more is signed out. The rule that shapes it: the token a PC presented stays good until it has presented the next, so a lost answer, a week offline or a ScreenTrail version that does not store the new token never signs an honest PC out.
+- **Acceptance criteria:**
+  - AC1 WHEN a PC signs in with its current token, THEN the answer carries its next token (`refreshToken`) and the one it presented still works. WHEN it presents the next token, THEN that one is its current token and the earlier ones are replaced. There is no time limit on the token it holds.
+  - AC2 `Devices:TokenRotation` is `off`, `report` (the default) or `revoke`. A token the PC had already replaced: under `revoke` the device is revoked with the reason `token_reused`; under `report` it signs in and the device's row records when; under `off` it signs in, nothing is recorded and no new token is issued. A token replaced less than two minutes ago is answered 409 `token_replaced` and changes nothing.
+  - AC3 `Devices:IdleSignOutDays` (0, or 7 to 365; 60 by default): a device that has not signed in for that long is revoked at its next sign-in with the reason `idle`. 0 never does. A PC in local-only mode that is in use is not idle. A PC of a suspended tenant is told of the suspension, gets no new token and counts as seen.
+  - AC4 Both settings are checked when the API starts; a value it cannot read stops the start. The mode can be changed in any direction at any time, and a PC that only ever presents the token it has stored is never signed out and never marked by the change.
+  - AC5 Two sign-ins of one PC at the same moment take turns (the device's row is locked first in one transaction). A sign-in against a revocation, against an offboarding and at the idle limit is decided on what was committed before it; offboarding leaves no row.
+  - AC6 Activation writes the device's first token row. Every revocation records its reason (`owner`, `technician_off`, `token_reused`, `idle`). One device may sign in 12 times in ten minutes; then 429 with `Retry-After`.
+  - AC7 The device's row still names its newest token, so the release before this one signs PCs in on the same database, and a device that release activates gets its first token row at its first sign-in here.
+  - AC8 The device's row records the ScreenTrail version the PC stated at sign-in and at activation, as three parsed numbers; anything else is recorded as nothing, never as text (INV-10). No token and no hash is logged.
+  - AC9 `docs/dev/deploy.md` says what the two settings do, when to move from `report` to `revoke`, and how to go back a release. `docs/security/data-flow.md` says what the backend keeps about a PC, the version included.
+- **Blocked By:** ST-180.
+- **Laptop:** Nothing. No client change: the Windows client already stores the token an answer carries (ST-179).
+- **Status:** Built (2026-12-25), draft pull request #503, not merged. Runs in `report` mode by default. Has not run on a deployed server or against an installed client. The web admin shows the reason, the record and the version with ST-191.
+
+### **ST-191 · The Technicians page shows each PC's version and what happened to its sign-in**
+- **Why:** The server records which ScreenTrail version a PC runs, why it was signed out and when a sign-in it had already replaced was used. The owner is the person who can act on that, so the owner sees it, in plain words.
+- **Acceptance criteria:**
+  - AC1 The owner's device list carries, per PC, `clientVersion`, `revokedReason`, `tokenReuseSeenAt` and `needsUpdate`. Another tenant's owner and a device's token get none of it. No token, hash or header text is in the answer.
+  - AC2 Each PC shows the version it last signed in with, or "Version not reported yet". A signed-out PC with no version shows nothing about it.
+  - AC3 "Needs an update" shows only when `Clients:MinimumVersion` is set and the version last seen is below it, never for a signed-out PC or an unknown version.
+  - AC4 A signed-out PC says why in a sentence. One with no recorded reason, or a reason the page does not know, shows Revoked alone. No code is ever shown.
+  - AC5 GIVEN a replaced sign-in was used, THEN the PC's status has a closed line with the time, which opens to say what it can be (a restore, a snapshot, a copy) and what to do. The words are true with `Devices:TokenRotation` at `off`, `report` and `revoke`.
+  - AC6 An opened line stays open when the list refreshes. The page says when it is loading and when the list could not be read.
+  - AC7 GIVEN an older page or an older API, THEN the page works and says nothing about what it was not given.
+  - AC8 Everything is text, reachable by keyboard, and the page passes the accessibility check. On a narrow window the tables scroll inside their cards.
+  - AC9 `docs/dev/web-admin.md` and `docs/dev/deploy.md` describe it.
+- **Blocked By:** ST-181.
+- **Laptop:** Nothing.
+- **Status:** Built (2026-12-25), draft pull request #506, not merged. Merge after ST-181. Has not run on a deployed server.
+
+### **ST-187 · A company chooses how time entries are rounded**
+- **Why:** Companies bill in different steps, a tenth of an hour or a quarter, and some have a minimum charge. The minutes Review suggests follow the company's own rule.
+- **Acceptance criteria:**
+  - AC1 The policy carries `timeIncrementMinutes` (1 to 60) and `timeMinimumMinutes` (0 to 240, 0 or a multiple of the increment), 15 and 15 by default. The owner's save and `--set-policy` refuse anything else, in words that name the nearest values that fit.
+  - AC2 Review suggests the session's active minutes rounded up to the increment and never less than the shortest entry (INV-11).
+  - AC3 GIVEN a policy without the two fields, from a backend or from the file on the PC, THEN 15 and 15 apply. GIVEN a pair out of range, THEN 15 and 15 apply, Review opens, and the rest of the policy is in force.
+  - AC4 GIVEN an open draft, WHEN another policy arrives, THEN the minutes on screen, edited or not, do not change. The next session opened uses the new policy.
+  - AC5 GIVEN a policy page opened before this setting existed, WHEN it saves, THEN nothing is saved and it says to reload the page.
+  - AC6 A new policy row keeps every column its writer was not asked to change.
+  - AC7 The web admin's Policy page has both fields, with an example that follows the numbers, and passes the browser test's accessibility check.
+  - AC8 The pipe contract and the documents describe it.
+  - AC9 (Windows) With 6 and 12 set in the web admin, a short session opens in Review with 12 minutes and "Rounded up from" its own time.
+- **Blocked By:** ST-180 (it adds the two columns).
+- **Laptop:** AC9
+- **Status:** Built (2026-12-25), draft pull request #500, not merged. Waiting on the Windows checks.
+
+### **ST-190 · A company sets the shortest wait before a session is sent for drafting**
+- **Why:** After a session ends its technician has a moment to discard it with nothing sent. A company can say how long that moment is at the least, and a technician can still take longer.
+- **Acceptance criteria:**
+  - AC1 The policy carries `sendHoldSeconds`, 0 to 120, 30 by default, 0 for no shortest wait. The owner's save and `--set-policy send-wait=` refuse anything else, in words.
+  - AC2 GIVEN a saved policy, WHEN a session ends, THEN it waits the technician's own wait or the company's shortest, whichever is longer (INV-11). Send now still ends the wait for one session.
+  - AC3 GIVEN no saved policy, THEN the technician's own wait applies unchanged, as with retention.
+  - AC4 GIVEN a saved policy without the field or with one out of range, from a backend or from the file on the PC, THEN 30 applies and the rest of the policy is in force. GIVEN no network, THEN the last synced policy applies.
+  - AC5 GIVEN a session that is waiting, WHEN a policy with a shorter or a longer wait arrives, or the service restarts, THEN its wait does not change. The next session uses the new policy.
+  - AC6 Settings, Privacy has the wait. It offers nothing under the company's shortest, says what that is, and shows a technician's shorter choice raised, with the reason. That choice is kept and applies again if the company's allows it.
+  - AC7 A change to the technician's own wait leaves a row in the audit log.
+  - AC8 GIVEN a policy page opened before this setting existed, WHEN it saves, THEN nothing is saved and it says to reload the page. A save that does not name the wait keeps it.
+  - AC9 The web admin's Policy page has the field and passes the browser test's accessibility check.
+  - AC10 The pipe contract (v26) and the documents describe it.
+  - AC11 (Windows) With 60 set in the web admin, a session that ends counts down from 60 on the pill, and Settings, Privacy offers 60, 90 and 120. The picker by keyboard and with Narrator, in both themes.
+- **Blocked By:** ST-187 (both change the policy and the pipe contract), ST-173 (the wait itself).
+- **Laptop:** AC11
+- **Status:** Built (2026-12-25), draft pull request #502, not merged. Merge after ST-187. AC11 needs Windows.
+
+### **ST-192 · A company decides which masking rules are always on**
+- **Why:** An installed copy keeps four masking rules on by itself. Email addresses are each technician's choice. A company that has to mask them everywhere can now say so once, and nobody can switch a required rule off on their PC.
+- **Acceptance criteria:**
+  - AC1 The policy carries the five rules: social security numbers, cards, API keys, passwords, email addresses. The owner's save and `--set-policy mask-ssn|mask-cards|mask-api-keys|mask-passwords|mask-emails=true|false` set them. With nothing set, the first four are required and email addresses are not.
+  - AC2 GIVEN a frame or something said, WHEN the service masks it, THEN a rule applies if the technician switched it on, or the company requires it, or the installed copy keeps it on (INV-11). A policy never turns a rule off.
+  - AC3 GIVEN no network, a failed or refused answer, or an answer that leaves a rule out, THEN the last requirement stands, after a restart too. GIVEN a kept policy that is damaged, or is gone from a PC that is activated, THEN all five are required until the next answer.
+  - AC4 GIVEN a running session, WHEN a policy that requires more arrives, THEN it masks more from then on. WHEN one that requires less arrives, THEN the session goes on as it was, through a pause and until its last frame is read, and the next session follows the new policy.
+  - AC5 Settings, Privacy shows a required rule on and read-only with "Set by your ScreenTrail admin". The technician's own choice is kept and applies again when the company lets go of the rule.
+  - AC6 GIVEN any program on the pipe, WHEN a save turns a required rule from on to off, THEN the service refuses it by name and saves nothing.
+  - AC7 GIVEN a policy page opened before this setting existed, WHEN it saves, THEN nothing is saved and it says to reload the page. A save that does not name a rule keeps it.
+  - AC8 The web admin's Policy page has the one rule an owner decides, email addresses. It says that installed copies always mask the other four, and what a running session does. A save keeps the other four as they were. It passes the browser test's accessibility check.
+  - AC9 The pipe contract (v27) and the documents describe it.
+  - AC10 (Windows) With email addresses required in the web admin, an installed copy shows the switch on and read-only after the next sync, and an address on screen and one said aloud are masked in Review. The five switches by keyboard and with Narrator, in both themes.
+- **Blocked By:** ST-187 and ST-190 (all three change the policy and the pipe contract).
+- **Laptop:** AC10
+- **Status:** Built (2026-12-25), draft pull request #507, not merged. Merge after ST-190. AC10 needs Windows.
+
+### **ST-188 · A record of each publish, for the owner**
+- **Why:** An owner can answer "who posted this to the ticket, and when" from the web admin.
+- **Acceptance criteria:**
+  - AC1 Each publish the backend sends on to the PSA is one row: technician, PC, time, session id, ticket id, note type, destinations, minutes, how many landed and failed. A retry is a row of its own, with the same session id. A request that is refused sends nothing and is no row.
+  - AC2 No text: not the note, the ticket's summary, a company's name or a screenshot (INV-7, INV-10). A test publishes marked text and looks for it in every table.
+  - AC3 A row that cannot be written, or a database that does not answer, changes nothing about the publish: it is sent once and the technician gets its result. The server's log says so, with ids only.
+  - AC4 Every value in the row is checked before anything is sent. A session id that is not an identifier is refused with 400.
+  - AC5 A destination that never answered counts as neither landed nor failed, and the list says "not confirmed". A publish whose caller went away is recorded the same way.
+  - AC6 The owner sees the list on the Integrations page, newest first, a page at a time, with loading, empty and error states. A technician's sign-in cannot read it, and an owner reads only their own company's rows.
+  - AC7 A row is kept for 400 days, then not shown and deleted by a daily task, also for a company that publishes nothing more. Deleting a company deletes its rows.
+  - AC8 The data-flow document, the questionnaire, the threat model and the pilot runbook say what is kept and for how long.
+- **Blocked By:** ST-180 (the table).
+- **Laptop:** Nothing.
+- **Status:** Built (2026-12-25), draft pull request #504, not merged. No database migration.
+
+### **ST-189 · A PC's share of the drafting budget holds across a restart**
+- **Why:** One PC may spend at most its share of the company's daily drafting budget, and that share holds for the whole day.
+- **Acceptance criteria:**
+  - AC1 The cost row of a draft names the device that asked for it, from the moment the budget is claimed.
+  - AC2 The first time a device drafts in a UTC day, what it has already spent that day is read from the rows, so its share holds after a restart. It is read once per device and day, not for each draft.
+  - AC3 A row without a device counts for the company's budget and for no device's share.
+  - AC4 Drafts that arrive together, also as the first after a restart, count the rows once and stay within the share.
+  - AC5 If the rows cannot be read, nothing is claimed and the next draft reads them again.
+  - AC6 A draft that was under way when the service stopped counts at its full estimate until the day ends, for the device as for the company.
+  - AC7 The data-flow document and the pilot runbook say the row names the PC.
+- **Blocked By:** ST-180 (the column).
+- **Laptop:** Nothing.
+- **Status:** Built (2026-12-25), draft pull request #505, not merged. No database migration.
+
+### **ST-182 · The sign-in survives a power loss while it is being written**
+- **Why:** A PC that loses power while its sign-in is saved should come back signed in, not ask for a new invite.
+- **Acceptance criteria:**
+  - AC1 The new file is flushed to the disk before it replaces the old one. The credential it replaces is kept beside it, protected the same way.
+  - AC2 GIVEN a power loss between any two steps of a save, WHEN ScreenTrail starts again, THEN the PC signs in with a credential the backend still accepts.
+  - AC3 A damaged file falls back to the one before it, and the next sign-in mends it. A file that opens always wins. One that another program is holding is waited for, not answered from the backup.
+  - AC4 A file that is missing was removed: the PC is not activated, and the backup is removed as well.
+  - AC5 An activation for another company, device or person removes the earlier backup before it writes anything.
+  - AC6 "Delete everything", the uninstall of a signed-in technician and the uninstall of one who is not signed in all remove the backup, and a start is blocked while an erasure still owes it (INV-12).
+  - AC7 (Windows) The same with real DPAPI and a file held open by another program, and the installer's smoke test finds no backup after the uninstall.
+- **Blocked By:** ST-179.
+- **Laptop:** Nothing. AC7 runs on hosted Windows CI.
+- **Status:** Built (2026-12-25), draft pull request #496, not merged. Waiting on the Windows checks.
+
+### **ST-183 · Say why ScreenTrail will not start as administrator or as another user**
+- **Why:** A person who opens ScreenTrail with "Run as administrator" saw nothing happen. Only the Windows Application log said why.
+- **Acceptance criteria:**
+  - AC1 GIVEN a person opens ScreenTrail as administrator, or as another Windows user, WHEN it will not run that way, THEN one message box says why in one sentence and what to do in another, and closing it ends the process.
+  - AC2 A start nobody asked to see shows nothing: at sign-in, by Restart Manager, or any start with `--background`. Neither does a start in session 0.
+  - AC3 The Application log entry is written in every case.
+  - AC4 While the box is up nothing else has started: no settings read, no tray icon, no pipe, no registration for restart.
+  - AC5 The screenshot harnesses CI starts are never asked.
+  - AC6 The UX specification has the words.
+  - AC7 (Windows) Open it with "Run as administrator" and with "Run as different user", then normally. By keyboard and with Narrator.
+- **Blocked By:** Nothing.
+- **Laptop:** AC7
+- **Status:** Built (2026-12-25), draft pull request #497, not merged. Waiting on the Windows checks.
+
+### **ST-184 · The capture service starts clean when a runtime setting is in the way**
+- **Why:** The installed service does not run with an environment setting that makes .NET load another program's code. A setting left on a PC by a developer's tool would keep capture from ever starting, with nothing said.
+- **Acceptance criteria:**
+  - AC1 GIVEN the installer's build and one of the settings it refuses, WHEN the service starts, THEN it starts one copy of itself without them and with the runtime's diagnostics off, and ends with exit code 0.
+  - AC2 An ordinary start is one process, as before.
+  - AC3 The copy never starts another. One that still finds such a setting refuses with exit code 4, and the mark it carries lifts no refusal.
+  - AC4 The copy gets the same arguments, runs from the program's own folder, and is the one that takes the single-instance name and registers for restart.
+  - AC5 `--capabilities`, `--transcribe`, the installer's two steps and a development build behave as before, exit codes included.
+  - AC6 When no copy can be started, the service refuses as before.
+  - AC7 (Windows) The installer's smoke test starts the installed service with such a setting and finds one running copy.
+- **Blocked By:** Nothing.
+- **Laptop:** Nothing. AC7 runs on hosted Windows CI.
+- **Status:** Built (2026-12-25), draft pull request #498, not merged. Waiting on the Windows checks.
+
+### **ST-185 · The password of a curl, sqlcmd or schtasks command, and a recovery key written with spaces, are masked**
+- **Why:** Technicians type a password on these command lines, and read a BitLocker recovery key from a page that sets its groups apart with spaces.
+- **Acceptance criteria:**
+  - AC1 `curl -u user:password`, `-uuser:password` and `--user user:password`, and the same for a proxy (`-U`, `--proxy-user`), quoted or not and anywhere on the line: the password is masked in the stored text and in the picture. The command and the options stay. In a screenshot the user name goes with the password, since the two are one word there.
+  - AC2 `sqlcmd -P password` and `-Ppassword`, and the new password after `-z` or `-Z`, quoted or not, are masked. A small `-p` is read as `-P` only on a command that names a login.
+  - AC3 `schtasks /rp password`, and `/p password` where the command has `/u`, in any case, quoted or not, are masked. `/rp *` and `/p *` are left alone. For AC2 and AC3 a plain word counts too where the command names the account (`-U`, `/u`, `/ru`); where it names none, the value is masked when it looks like a password.
+  - AC4 Eight groups of six digits with spaces, or spaces and dashes, are masked when at least five different ones are multiples of 11 below 720,896, so a key with up to three groups misread is masked whole.
+  - AC5 Smart quotes, a long dash for a hyphen, wide spaces, a prompt before the command and a command wrapped over two rows do not change AC1 to AC4.
+  - AC5a A quote or an escaped space inside the password does not end it: all of the password is masked, also after `-Password`, `--password` and `ConvertTo-SecureString`.
+  - AC6 Text about these commands, the same options of other tools (`scp -P 2222`, `docker run -P`, `docker run -u 1000:1000`) on a line of their own, after a prompt or after a separator, and tables of ticket numbers, dates, phone and serial numbers are left as they are. Another command's name inside an argument does not stop the masking, and where it is unclear which command an option belongs to its value is masked.
+  - AC7 Text made to be slow for each new rule is searched within the 700 ms a frame may take, and the existing cases stay within it.
+  - AC8 The data-flow document and the security questionnaire say what is masked.
+  - AC9 (Windows) Each form typed in a real console and in a remote session, at 100% and 150% scale: the value is painted over and is not in the stored text. The laptop's masking speed run is no slower than before.
+- **Blocked By:** Nothing.
+- **Laptop:** AC9
+- **Status:** Built (2026-12-25), draft pull request #501, not merged. AC9 needs Windows.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)

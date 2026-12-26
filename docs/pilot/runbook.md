@@ -127,9 +127,11 @@ were doing. Do not send screenshots of a customer's session.
 | "Capture service not running" | Sign out of Windows and in again. If it returns, send a support file |
 
 **What we can see:** your organisation's name, the technicians' names and email addresses, their PCs' names
-and when each last connected, your settings and who changed the connections, how many drafts were written
-and what they cost, and the names of customer companies you matched between ConnectWise and Hudu. When
-telemetry is on, also counts and times for each session. **What the backend does not keep:** your
+and when each last connected, your settings and who changed the connections, how many drafts were written,
+from which PC and what they cost, and the names of customer companies you matched between ConnectWise and Hudu. For each
+publish, also who sent it, from which PC and when, the ticket's number, the note type, what was sent, the
+minutes and whether it landed. That record is kept for 400 days, and your owner sees it in the web admin
+under **Integrations**. When telemetry is on, also counts and times for each session. **What the backend does not keep:** your
 screenshots, transcripts and notes. It handles them only while it writes a draft or publishes.
 
 ## 5. Uninstall
@@ -188,7 +190,7 @@ new invite.
 
 1. Uninstall from every PC (part 5).
 2. Tell us in writing, from the owner's address. We delete everything the backend holds for you: people,
-   PCs, settings, company matches, stored ConnectWise and Hudu credentials, and counts. It cannot be undone. Backups made
+   PCs, settings, company matches, stored ConnectWise and Hudu credentials, the record of publishes, and counts. It cannot be undone. Backups made
    before that day hold a copy until they expire.
 3. Remove ScreenTrail's API keys in ConnectWise and Hudu yourself.
 

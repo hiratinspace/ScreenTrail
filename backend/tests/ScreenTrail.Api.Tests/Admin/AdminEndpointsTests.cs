@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using ScreenTrail.Api.Auth;
 using ScreenTrail.Api.Data;
 using ScreenTrail.Api.Endpoints;
 using ScreenTrail.Api.Tenancy;
@@ -162,6 +163,30 @@ public sealed class AdminEndpointsTests(AdminApiFixture api) : IClassFixture<Adm
         Assert.Equal(HttpStatusCode.NoContent, again.StatusCode);
         Assert.Equal(0, list!.Seats.Used);
         Assert.NotNull(Assert.Single(Assert.Single(list.Technicians).Devices).RevokedAt);
+
+        // The row says who revoked it (ST-181).
+        Assert.Equal(DeviceRevocation.Owner, await api.UseAsync(db => db.Devices.Where(d => d.Id == deviceId).Select(d => d.RevokedReason).SingleAsync()));
+    }
+
+    [Fact]
+    public async Task ADeviceAlreadyRevokedKeepsItsReasonAndItsDate()
+    {
+        // Signed out for idleness last month; the owner then revokes it, and switches its technician off.
+        var owner = await api.SeedOwnerAsync();
+        var (userId, deviceId, _) = await api.SeedDeviceAsync(owner.TenantId);
+        var lastMonth = DateTimeOffset.UtcNow.AddDays(-30);
+        _ = await api.UseAsync(db => db.Devices.Where(d => d.Id == deviceId)
+            .ExecuteUpdateAsync(set => set.SetProperty(d => d.RevokedAt, lastMonth).SetProperty(d => d.RevokedReason, DeviceRevocation.Idle)));
+        using var client = api.Owner(owner);
+
+        using var revoked = await client.PostAsync(new Uri($"/v1/admin/devices/{deviceId}/revoke", UriKind.Relative), null, TestContext.Current.CancellationToken);
+        using var disabled = await client.PostAsync(new Uri($"/v1/admin/technicians/{userId}/disable", UriKind.Relative), null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.NoContent, revoked.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, disabled.StatusCode);
+        var row = await api.UseAsync(db => db.Devices.AsNoTracking().SingleAsync(d => d.Id == deviceId));
+        Assert.Equal(DeviceRevocation.Idle, row.RevokedReason);
+        Assert.Equal(lastMonth.ToUnixTimeMilliseconds(), row.RevokedAt!.Value.ToUnixTimeMilliseconds());
     }
 
     [Fact]
@@ -267,6 +292,7 @@ public sealed class AdminEndpointsTests(AdminApiFixture api) : IClassFixture<Adm
         var gone = Assert.Single(after!.Technicians);
         Assert.NotNull(gone.DisabledAt);
         Assert.NotNull(Assert.Single(gone.Devices).RevokedAt);
+        Assert.Equal(DeviceRevocation.TechnicianOff, await api.UseAsync(db => db.Devices.Where(d => d.Id == bound.DeviceId).Select(d => d.RevokedReason).SingleAsync()));
         Assert.Equal(0, after.Seats.Used);
         Assert.Equal(new[] { someoneElse.Id, first.Id }.Order(), after.Invites.Select(i => i.Id).Order());
         Assert.Contains(after.Invites, i => i.Id == someoneElse.Id && i.Status == "pending");
@@ -376,7 +402,7 @@ public sealed class AdminEndpointsTests(AdminApiFixture api) : IClassFixture<Adm
         using var client = api.Owner(mine);
 
         var defaults = await client.GetFromJsonAsync<TenantPolicyResponse>(new Uri("/v1/admin/policy", UriKind.Relative), TestContext.Current.CancellationToken);
-        using var put = await client.PutAsJsonAsync(new Uri("/v1/admin/policy", UriKind.Relative), Policy(retention: 14, channel: "pilot", hours: 6), TestContext.Current.CancellationToken);
+        using var put = await client.PutAsJsonAsync(new Uri("/v1/admin/policy", UriKind.Relative), Policy(retention: 14, channel: "pilot", hours: 6, increment: 6, minimum: 12, sendHold: 90), TestContext.Current.CancellationToken);
         var read = await client.GetFromJsonAsync<TenantPolicyResponse>(new Uri("/v1/admin/policy", UriKind.Relative), TestContext.Current.CancellationToken);
 
         Assert.Equal(Policies.DefaultVersion, defaults!.Version);
@@ -384,6 +410,8 @@ public sealed class AdminEndpointsTests(AdminApiFixture api) : IClassFixture<Adm
         Assert.Equal(14, read!.RetentionDays);
         Assert.Equal("pilot", read.UpdateChannel);
         Assert.Equal(6, read.UpdateCheckHours);
+        Assert.Equal((6, 12), (read.TimeIncrementMinutes, read.TimeMinimumMinutes));
+        Assert.Equal((30, 90), (defaults.SendHoldSeconds, read.SendHoldSeconds));
         Assert.Equal(30, (await api.UseAsync(db => Policies.LatestAsync(db, theirs.TenantId)))!.RetentionDays);
         Assert.Equal(1, await api.UseAsync(db => db.Policies.CountAsync(p => p.TenantId == theirs.TenantId)));
     }
@@ -404,6 +432,131 @@ public sealed class AdminEndpointsTests(AdminApiFixture api) : IClassFixture<Adm
 
         Assert.Equal(HttpStatusCode.BadRequest, partial.StatusCode);
         Assert.True(kept!.LocalOnlyLocked);
+    }
+
+    [Fact]
+    public async Task APageFromBeforeTheTimeSettingsIsToldToReloadAndChangesNothing()
+    {
+        // ST-187. The page left open sends what it knows. Its owner reads what to do, and the rounding
+        // set since is not put back to 15.
+        var owner = await api.SeedOwnerAsync();
+        using var client = api.Owner(owner);
+        using var set = await client.PutAsJsonAsync(new Uri("/v1/admin/policy", UriKind.Relative), Policy(increment: 6, minimum: 6), TestContext.Current.CancellationToken);
+
+        using var older = await client.PutAsync(
+            new Uri("/v1/admin/policy", UriKind.Relative),
+            new StringContent("""{"retentionDays":9,"localOnly":false,"localOnlyLocked":false,"captureAllWindows":false,"confirmAllWindows":false,"updateChannel":"stable","updateChannelLocked":false,"updateCheckHours":24,"updateChecksUnderLocalOnly":false}""", System.Text.Encoding.UTF8, "application/json"),
+            TestContext.Current.CancellationToken);
+        var said = await older.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        var kept = await client.GetFromJsonAsync<TenantPolicyResponse>(new Uri("/v1/admin/policy", UriKind.Relative), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, set.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, older.StatusCode);
+        Assert.Contains("incomplete_policy", said, StringComparison.Ordinal);
+        Assert.Contains("Reload the page", said, StringComparison.Ordinal);
+        Assert.Equal((7, 6, 6), (kept!.RetentionDays, kept.TimeIncrementMinutes, kept.TimeMinimumMinutes));
+    }
+
+    [Fact]
+    public async Task APageFromBeforeTheSendWaitIsToldToReloadAndChangesNothing()
+    {
+        // ST-190. The page left open sends every setting but this one, and the wait set since stays.
+        var owner = await api.SeedOwnerAsync();
+        using var client = api.Owner(owner);
+        using var set = await client.PutAsJsonAsync(new Uri("/v1/admin/policy", UriKind.Relative), Policy(sendHold: 90), TestContext.Current.CancellationToken);
+
+        using var older = await client.PutAsync(
+            new Uri("/v1/admin/policy", UriKind.Relative),
+            new StringContent("""{"retentionDays":9,"localOnly":false,"localOnlyLocked":false,"captureAllWindows":false,"confirmAllWindows":false,"updateChannel":"stable","updateChannelLocked":false,"updateCheckHours":24,"updateChecksUnderLocalOnly":false,"timeIncrementMinutes":15,"timeMinimumMinutes":15}""", System.Text.Encoding.UTF8, "application/json"),
+            TestContext.Current.CancellationToken);
+        var said = await older.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        var kept = await client.GetFromJsonAsync<TenantPolicyResponse>(new Uri("/v1/admin/policy", UriKind.Relative), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, set.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, older.StatusCode);
+        Assert.Contains("Reload the page", said, StringComparison.Ordinal);
+        Assert.Equal((7, 90), (kept!.RetentionDays, kept.SendHoldSeconds));
+    }
+
+    [Theory]
+    [InlineData(true, true, true, true, true)]
+    [InlineData(false, true, true, true, false)]
+    [InlineData(true, false, true, true, false)]
+    [InlineData(true, true, false, true, false)]
+    [InlineData(true, true, true, false, false)]
+    public async Task TheOwnerSetsEachRequiredMaskingRule(bool ssn, bool cards, bool apiKeys, bool passwords, bool emails)
+    {
+        // ST-192. One differs from the default in each case, so a pair the wrong way round shows.
+        var owner = await api.SeedOwnerAsync();
+        using var client = api.Owner(owner);
+
+        using var put = await client.PutAsJsonAsync(new Uri("/v1/admin/policy", UriKind.Relative), Policy(ssn: ssn, cards: cards, apiKeys: apiKeys, passwords: passwords, emails: emails), TestContext.Current.CancellationToken);
+        var read = await client.GetFromJsonAsync<TenantPolicyResponse>(new Uri("/v1/admin/policy", UriKind.Relative), TestContext.Current.CancellationToken);
+        var row = await api.UseAsync(db => Policies.LatestAsync(db, owner.TenantId));
+
+        Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+        Assert.Equal((ssn, cards, apiKeys, passwords, emails), (read!.RedactSsnRequired, read.RedactCardsRequired, read.RedactApiKeysRequired, read.RedactPasswordsRequired, read.RedactEmailsRequired));
+        Assert.Equal((ssn, cards, apiKeys, passwords, emails), (row!.RedactSsnRequired, row.RedactCardsRequired, row.RedactApiKeysRequired, row.RedactPasswordsRequired, row.RedactEmailsRequired));
+    }
+
+    [Theory]
+    [InlineData("redactSsnRequired")]
+    [InlineData("redactCardsRequired")]
+    [InlineData("redactApiKeysRequired")]
+    [InlineData("redactPasswordsRequired")]
+    [InlineData("redactEmailsRequired")]
+    public async Task APageThatDoesNotSendAMaskingRuleIsToldToReloadAndTheRuleStays(string missing)
+    {
+        // ST-192. Read as off, a page opened before the setting would stop requiring what the owner required.
+        var owner = await api.SeedOwnerAsync();
+        using var client = api.Owner(owner);
+        using var set = await client.PutAsJsonAsync(new Uri("/v1/admin/policy", UriKind.Relative), Policy(emails: true), TestContext.Current.CancellationToken);
+        var body = System.Text.Json.JsonSerializer.SerializeToNode(Policy(retention: 9), System.Text.Json.JsonSerializerOptions.Web)!.AsObject();
+        Assert.True(body.Remove(missing));
+
+        using var older = await client.PutAsJsonAsync(new Uri("/v1/admin/policy", UriKind.Relative), body, TestContext.Current.CancellationToken);
+        var said = await older.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        var kept = await client.GetFromJsonAsync<TenantPolicyResponse>(new Uri("/v1/admin/policy", UriKind.Relative), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, set.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, older.StatusCode);
+        Assert.Contains("Reload the page", said, StringComparison.Ordinal);
+        Assert.Equal((7, true, true), (kept!.RetentionDays, kept.RedactEmailsRequired, kept.RedactPasswordsRequired));
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(121)]
+    public async Task ASendWaitOutsideItsRangeIsRefusedInWordsNotClamped(int seconds)
+    {
+        var owner = await api.SeedOwnerAsync();
+        using var client = api.Owner(owner);
+
+        using var response = await client.PutAsJsonAsync(new Uri("/v1/admin/policy", UriKind.Relative), Policy(sendHold: seconds), TestContext.Current.CancellationToken);
+        var said = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("bad_send_wait", said, StringComparison.Ordinal);
+        Assert.Contains("0 to 120 seconds", said, StringComparison.Ordinal);
+        Assert.Equal(0, await api.UseAsync(db => db.Policies.CountAsync(p => p.TenantId == owner.TenantId)));
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(61, 0)]
+    [InlineData(15, -15)]
+    [InlineData(15, 255)]
+    [InlineData(6, 15)]
+    public async Task ARoundingOutsideItsRangesIsRefusedNotClamped(int increment, int minimum)
+    {
+        var owner = await api.SeedOwnerAsync();
+        using var client = api.Owner(owner);
+
+        using var response = await client.PutAsJsonAsync(new Uri("/v1/admin/policy", UriKind.Relative), Policy(increment: increment, minimum: minimum), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("bad_time_rounding", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        Assert.Equal(0, await api.UseAsync(db => db.Policies.CountAsync(p => p.TenantId == owner.TenantId)));
     }
 
     [Theory]
@@ -583,6 +736,6 @@ public sealed class AdminEndpointsTests(AdminApiFixture api) : IClassFixture<Adm
         Assert.Equal("https://downloads.screentrail.example/ScreenTrail.msi", download!.Url);
     }
 
-    private static UpdatePolicyRequest Policy(int retention = 7, bool localOnly = false, bool locked = false, bool allWindows = false, bool confirm = false, string channel = "stable", int hours = 24) =>
-        new(retention, localOnly, locked, allWindows, confirm, channel, false, hours, false);
+    private static UpdatePolicyRequest Policy(int retention = 7, bool localOnly = false, bool locked = false, bool allWindows = false, bool confirm = false, string channel = "stable", int hours = 24, int increment = 15, int minimum = 15, int sendHold = 30, bool ssn = true, bool cards = true, bool apiKeys = true, bool passwords = true, bool emails = false) =>
+        new(retention, localOnly, locked, allWindows, confirm, channel, false, hours, false, increment, minimum, sendHold, ssn, cards, apiKeys, passwords, emails);
 }

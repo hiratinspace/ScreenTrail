@@ -94,7 +94,11 @@ later version. Moving up is a decision for the owner once there is revenue.
   test program with `EnableDiagnostics=0` in its runtime configuration still opened the diagnostics
   channel; `DOTNET_EnableDiagnostics=0` in the environment closed it. The runtime reads that switch and
   the profiler variables from the environment only, before any managed code runs. `RunningHonestly`
-  stays the check at the top of `Main`. Closing this fully would need Native AOT, which WPF does not
+  stays the check at the top of `Main`. Where it would refuse the installed service, the service starts
+  one copy of itself without those settings and with diagnostics off, and ends (ST-184, `CleanCopy`), so
+  a setting left on the PC does not keep capture from running. The copy is marked `--clean-copy`, which
+  only keeps it from starting another: one that still finds such a setting refuses, exit code 4. The
+  `--capabilities` and `--transcribe` modes refuse as before, and the UI does. Closing this fully would need Native AOT, which WPF does not
   support.
 - **The installed service is a Windows program, not a console program**, so starting at sign-in opens
   no console window. Its `--capabilities` and `--transcribe` modes still write to redirected output.
@@ -176,7 +180,8 @@ install or upgrade; the service starts at the next sign-in, which is what the ti
   refuses. **A refusal is recorded** in the Application log (source `ScreenTrail`, event 1100 and up for
   the service, 1200 and up for the UI, the fixed sentence as its only text), written with
   `RegisterEventSource`, which needs no administrator rights and no registered source; standard error
-  goes nowhere in an installed build. Not yet seen: the laptop check, an elevated third-party installer
+  goes nowhere in an installed build. **The UI also tells a person who opened it** (ST-183): one message
+  box with why and what to do, only for a start without `--background`, decided in `UiStart`. Not yet seen: the laptop check, an elevated third-party installer
   closing the service with UAC on, and Restart Manager's restarted copy at Medium or exited and recorded.
 - **Windows Installer removes what it installed**: the files, the machine Run value, the shortcut.
 - **On uninstall, and never during an upgrade**, the installed service runs once in an uninstall mode,
@@ -186,8 +191,8 @@ install or upgrade; the service starts at the next sign-in, which is what the ti
     the store's key and the device's credentials first (Delete everything's order), so the delete has
     no more rights than the folder's owner. If that fails, the next rule applies.
   - **A technician who is not signed in** (an RMM uninstall at night): the system account never deletes
-    a folder in somebody else's profile. It removes **only the store's key, the device's refresh token
-    and its temporary file, and the pipe token**, one file at a time: the profile folder is opened
+    a folder in somebody else's profile. It removes **only the store's key, the device's refresh token,
+    its backup and its temporary file, and the pipe token**, one file at a time: the profile folder is opened
     without following a link, each folder below it and then each file is opened by name relative to the
     folder above with links refused, checked through its handle (not a link, the expected kind, the
     same volume, a file with one name) and deleted through that handle. **The encrypted store stays and

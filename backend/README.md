@@ -7,7 +7,9 @@ that drafts a session note (ST-008 onward).
 
 **INV-7: no capture is ever persisted here.** There is no table for a frame, a transcript, an OCR string
 or a note. `session_metrics` holds counts and durations and is shaped so there is nowhere to put one by
-accident. A summarization request holds its bundle in memory for the length of one call and lets it go,
+accident. `publish_events` holds one row for each publish sent on (ST-188): ids, a time, the ticket's id, the
+note type, the destinations, the minutes and two counts, kept 400 days and then deleted by a daily task
+(`PublishRecordSweep`). The owner reads it at `GET /v1/admin/publishes`. A summarization request holds its bundle in memory for the length of one call and lets it go,
 and `SummarizationPersistsNothingTests` counts every row in every table before and after a request to
 prove it.
 
@@ -181,7 +183,7 @@ With one, a session gets exactly one model call, and:
 - **Only an outage falls over to a fallback.** A rejected payload is rejected twice, and a revoked key is
   not fixed by spending money somewhere else.
 - **Nothing is stored.** The bundle lives for one call; what is written is a `draft_costs` row holding a
-  tenant, a session id, a provider name and a number.
+  tenant, a device, a session id, a provider name and a number.
 
 `DraftValidator` refuses a draft before it is returned: an invented frame reference, a quotation nobody
 uttered, a credential written back out, or a note that reads as an instruction. That last one is the
@@ -198,6 +200,8 @@ read them in process through `IIntegrationVault`. A credential is stored only fo
 with no user name or password in the address: the site is where the credential is sent, and the vault
 itself refuses anything else, not only the endpoint. Each secret is bound to its row (tenant, provider
 and site host as associated data), so a sealed secret moved to another row does not open.
+`Vault:AllowLegacyRows` (default `false`) lets an operator upgrade rows stored before the binding; a new
+deployment leaves it out (`docs/security/key-rotation.md`).
 
 Only the tenant's owner stores, replaces or removes a credential, from the web admin
 (`PUT`/`DELETE /v1/admin/integrations/{provider}`, plus `POST .../check`), for `connectwise` and `hudu`
@@ -229,8 +233,14 @@ Development.
 
 ## Authentication
 
-A device is activated once and holds a long-lived refresh token; the database keeps only its SHA-256. It
-exchanges that for short-lived access tokens. Tokens are pinned to HS256 (a token that names its own
+A device is activated once and holds a refresh token; the database keeps only its SHA-256. It
+exchanges that for short-lived access tokens, and each exchange answers with the device's next refresh
+token (ST-181, `DeviceTokenExchange`). The one presented stays good until the next has been presented, so
+a lost answer costs nothing; a token the device had already replaced is what `Devices:TokenRotation`
+(`off`, `report`, `revoke`) decides about, and `Devices:IdleSignOutDays` signs out a device that has not
+exchanged for that long (`docs/dev/deploy.md`, "How PCs sign in"). Every exchange of one device runs
+under that device's row lock, and the device's row keeps the hash of the newest token for a build from
+before the token table. Tokens are pinned to HS256 (a token that names its own
 algorithm is a token that can name `none`), with issuer, audience, lifetime and signature all validated
 and no clock skew allowed.
 

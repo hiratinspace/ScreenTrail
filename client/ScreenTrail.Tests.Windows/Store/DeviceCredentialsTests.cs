@@ -27,11 +27,67 @@ public sealed class DeviceCredentialsTests : IDisposable
         Assert.False(File.Exists(_path));
     }
 
+    [Fact]
+    public void ADamagedFileFallsBackToTheCredentialBeforeItWhichIsNotPlainOnDiskEither()
+    {
+        // Real DPAPI: bytes it did not make are what a power loss leaves (ST-182).
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only.");
+        var credentials = new DpapiDeviceCredentials(_path);
+        var before = new DeviceCredential("refresh-secret-1", "Acme IT", Guid.NewGuid(), DateTimeOffset.UnixEpoch);
+        credentials.Save(before);
+        credentials.Save(before with { RefreshToken = "refresh-secret-2" });
+        Assert.Equal("refresh-secret-2", credentials.Load()!.RefreshToken);
+        Assert.DoesNotContain("refresh-secret", System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(_path + ".bak")), StringComparison.Ordinal);
+
+        File.WriteAllBytes(_path, new byte[File.ReadAllBytes(_path).Length]);
+        Assert.Equal(before, credentials.Load());
+
+        File.WriteAllBytes(_path, []);
+        Assert.Equal(before, credentials.Load());
+    }
+
+    [Fact]
+    public void AFileAnotherProgramHoldsIsNotAnsweredFromTheBackup()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only.");
+        var credentials = new DpapiDeviceCredentials(_path);
+        var before = new DeviceCredential("refresh-secret-1", "Acme IT", Guid.NewGuid(), DateTimeOffset.UnixEpoch);
+        credentials.Save(before);
+        credentials.Save(before with { RefreshToken = "refresh-secret-2" });
+
+        using (File.Open(_path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.Null(credentials.Load());
+        }
+
+        Assert.Equal("refresh-secret-2", credentials.Load()!.RefreshToken);
+    }
+
+    [Fact]
+    public void AnActivationThatCannotRemoveTheEarlierBackupIsNotSaved()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only.");
+        var credentials = new DpapiDeviceCredentials(_path);
+        var before = new DeviceCredential("refresh-secret-1", "Acme IT", Guid.NewGuid(), DateTimeOffset.UnixEpoch);
+        credentials.Save(before);
+        credentials.Save(before);
+
+        using (File.Open(_path + ".bak", FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.ThrowsAny<IOException>(() => credentials.Save(new DeviceCredential("refresh-other", "Other IT", Guid.NewGuid(), DateTimeOffset.UnixEpoch)));
+        }
+
+        Assert.Equal(before, credentials.Load());
+    }
+
     public void Dispose()
     {
-        if (File.Exists(_path))
+        foreach (var file in (string[])[_path, _path + ".bak", _path + ".tmp"])
         {
-            File.Delete(_path);
+            if (File.Exists(file))
+            {
+                File.Delete(file);
+            }
         }
     }
 }

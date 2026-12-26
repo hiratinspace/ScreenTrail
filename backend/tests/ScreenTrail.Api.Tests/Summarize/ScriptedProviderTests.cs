@@ -172,7 +172,10 @@ public sealed class ScriptedProviderTests(ApiFixture api) : IClassFixture<ApiFix
     {
         public Task<decimal> SpentTodayAsync(Guid tenantId, CancellationToken ct = default) => Task.FromResult(0m);
 
-        public Task<Guid?> ReserveAsync(Guid tenantId, string sessionId, string provider, decimal estimateUsd, CancellationToken ct = default) =>
+        public Task<decimal> SpentByDeviceAsync(Guid tenantId, Guid deviceId, DateTimeOffset since, CancellationToken ct = default) =>
+            Task.FromResult(0m);
+
+        public Task<Guid?> ReserveAsync(Guid tenantId, Guid? deviceId, string sessionId, string provider, decimal estimateUsd, CancellationToken ct = default) =>
             Task.FromResult<Guid?>(Guid.NewGuid());
 
         public Task SettleAsync(Guid reservationId, decimal costUsd, CancellationToken ct = default) => Task.CompletedTask;

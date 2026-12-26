@@ -1028,7 +1028,32 @@ public sealed class IpcServerTests : IAsyncDisposable
 
         var reply = await RawHandshakeAsync(new HelloCommand { RequestId = 1, ContractVersion = 23, Token = IpcToken.Encode(_token), ClientName = "v23-ui" });
 
-        Assert.Equal(24, IpcContract.Version);
+        // v25 (ST-187): the session gains how its time entry is rounded.
+        Assert.True(IpcContract.Version >= 25);
+        Assert.Equal(RejectReasons.ContractMismatch, Assert.IsType<Rejected>(reply).Reason);
+    }
+
+    [Fact]
+    public async Task AVersionTwentyFiveUiIsTurnedAwayByAVersionTwentySixService()
+    {
+        // Contract v26 (ST-190): the settings gain the company's shortest wait, which a v25 UI would fail to read.
+        await StartServerAsync();
+
+        var reply = await RawHandshakeAsync(new HelloCommand { RequestId = 1, ContractVersion = 25, Token = IpcToken.Encode(_token), ClientName = "v25-ui" });
+
+        Assert.True(IpcContract.Version >= 26);
+        Assert.Equal(RejectReasons.ContractMismatch, Assert.IsType<Rejected>(reply).Reason);
+    }
+
+    [Fact]
+    public async Task AVersionTwentySixUiIsTurnedAwayByAVersionTwentySevenService()
+    {
+        // Contract v27 (ST-192): the settings gain the rules the company requires, which a v26 UI would fail to read.
+        await StartServerAsync();
+
+        var reply = await RawHandshakeAsync(new HelloCommand { RequestId = 1, ContractVersion = 26, Token = IpcToken.Encode(_token), ClientName = "v26-ui" });
+
+        Assert.Equal(27, IpcContract.Version);
         Assert.Equal(RejectReasons.ContractMismatch, Assert.IsType<Rejected>(reply).Reason);
     }
 

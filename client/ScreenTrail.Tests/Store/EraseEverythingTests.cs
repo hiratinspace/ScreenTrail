@@ -57,7 +57,7 @@ public sealed class EraseEverythingTests : IDisposable
 
         var deleted = LocalDataEraser.Erase(_directory).Deleted.Select(Path.GetFileName).ToArray();
 
-        Assert.Equal(["store.key", "device.cred", "device.cred.tmp"], deleted[..3]);
+        Assert.Equal(["store.key", "device.cred", "device.cred.bak", "device.cred.tmp"], deleted[..4]);
     }
 
     [Fact]
@@ -75,7 +75,8 @@ public sealed class EraseEverythingTests : IDisposable
             "store.db-shm",               // SQLite, WAL mode
             "store.db-journal",           // SQLite, rollback journal where WAL is refused
             "device.cred",                // DpapiDeviceCredentials.DefaultPath: the refresh token
-            "device.cred.tmp",            // DpapiDeviceCredentials.Save writes this, then moves it
+            "device.cred.bak",            // DeviceCredentialFile.Save: the one before it
+            "device.cred.tmp",            // DeviceCredentialFile.Save writes this, then moves it
             "ipc.token",                  // IpcTokenFile.DefaultPath
             "ipc.token.tmp",              // IpcTokenFile.Write
             "settings.json",              // CaptureHost, ClientSettingsStore
@@ -392,6 +393,7 @@ public sealed class EraseEverythingTests : IDisposable
     [InlineData("store.db-wal\nend\n", true)]
     [InlineData("device.cred\nend\n", true)]
     [InlineData("crashes\nDEVICE.CRED.TMP\nend\n", true)]
+    [InlineData("device.cred.bak\nend\n", true)]
     [InlineData("ipc.token\nend\n", true)]
     [InlineData("crashes\n", true)]
     [InlineData("crashes\nmodels\nend\n", true)]
@@ -541,7 +543,7 @@ public sealed class EraseEverythingTests : IDisposable
     /// </summary>
     private void Populate()
     {
-        foreach (var name in (string[])["store.key", "store.db", "store.db-wal", "device.cred", "device.cred.tmp", "ipc.token", "settings.json", "policy.json", "shell.json"])
+        foreach (var name in (string[])["store.key", "store.db", "store.db-wal", "device.cred", "device.cred.bak", "device.cred.tmp", "ipc.token", "settings.json", "policy.json", "shell.json"])
         {
             File.WriteAllText(Path.Combine(_directory, name), "a customer's session");
         }

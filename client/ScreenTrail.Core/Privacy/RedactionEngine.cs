@@ -34,7 +34,8 @@ public sealed record FrameRedaction(
 /// </summary>
 public sealed class RedactionEngine
 {
-    private RedactionPolicy _policy;
+    // Swapped whole on a policy or settings thread and read on the capture ones, which must see it at once (ST-192).
+    private volatile RedactionPolicy _policy;
     private readonly Func<string, RedactionPolicy, Action, IEnumerable<PatternMatch>> _find;
 
     public RedactionEngine(RedactionPolicy? policy = null)
@@ -61,7 +62,7 @@ public sealed class RedactionEngine
     /// </summary>
     internal bool UnreadValues { get; init; } = true;
 
-    /// <summary>The technician's settings arriving (ST-081): every frame and segment after this one is scrubbed under the new policy.</summary>
+    /// <summary>The technician's settings or the company's policy arriving (ST-081, ST-192): every frame and segment after this one is scrubbed under the new policy.</summary>
     public void Apply(RedactionPolicy policy) => _policy = policy ?? throw new ArgumentNullException(nameof(policy));
 
     public ScrubResult ScrubText(string text)

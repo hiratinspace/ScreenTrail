@@ -574,7 +574,9 @@ before. **Neither process runs elevated**: started with "Run as administrator", 
 elevated installer, run as a user who is not the one signed in, or in session 0, the service or the UI
 exits with 0 and starts normally at the next sign-in (or, for the UI, from the Start menu). Each refusal
 leaves a warning in the Windows Application log, source `ScreenTrail`, event 1100 to 1103 for the service
-and 1200 to 1203 for the UI, with a fixed sentence and nothing about the user. Run the service from a
+and 1200 to 1203 for the UI, with a fixed sentence and nothing about the user. A person who opened the UI
+as administrator or as another user is also told in one message box; a start with `--background` (sign-in,
+Restart Manager) never shows it. Start the UI with `--background` in anything unattended. Run the service from a
 normal, not elevated, prompt on a developer's machine too, unless UAC is off.
 
 **The stop time in the middle of a recording is measured automatically** (ST-112). The Windows test

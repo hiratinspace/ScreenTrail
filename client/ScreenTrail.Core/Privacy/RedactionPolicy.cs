@@ -4,9 +4,9 @@ using ScreenTrail.Shared.Schema;
 namespace ScreenTrail.Core.Privacy;
 
 /// <summary>
-/// Which patterns the engine looks for (Spec S6 toggles), plus the technician's own. The tenant's policy has
-/// no redaction fields yet; until it does, an installed build keeps the four built-in rules on whatever the
-/// settings say (DEC-06, <c>PolicyApplier</c>), and a save over the pipe that changes a switch needs a token.
+/// Which patterns the engine looks for (Spec S6 toggles), plus the technician's own. The company
+/// can require any of the five (ST-192), and an installed build keeps the four built-in rules on whatever the
+/// settings say (DEC-06); <c>PolicyApplier</c> adds both up. A save over the pipe that changes a switch needs a token.
 /// </summary>
 public sealed record RedactionPolicy
 {

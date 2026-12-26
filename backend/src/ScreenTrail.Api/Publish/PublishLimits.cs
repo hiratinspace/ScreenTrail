@@ -93,9 +93,17 @@ public static partial class PublishLimits
             return "The request had no publish in it.";
         }
 
-        if (string.IsNullOrWhiteSpace(bundle.SessionId) || bundle.SessionId.Length > BundleLimits.MaxSessionIdLength)
+        if (string.IsNullOrWhiteSpace(bundle.SessionId))
         {
             return "A session id is required.";
+        }
+
+        // Drafting's rule and the metrics route's. The id is written with the publish's record once the
+        // publish has been sent (PublishRecords), so it is one the database takes before anything goes;
+        // the ticket id, note type, minutes and destinations below are held to their columns likewise.
+        if (!BundleLimits.IsSessionId(bundle.SessionId))
+        {
+            return "That session id is not an identifier.";
         }
 
         if (string.IsNullOrWhiteSpace(bundle.TicketId)

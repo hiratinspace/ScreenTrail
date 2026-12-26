@@ -158,7 +158,7 @@ public sealed class SettingsPolishTests
 
     /// <summary>
     /// Review finding B-47: a locked setting says it was decided, with a 12 px lock in text.secondary and a
-    /// Caption, under each of the four controls a policy can set; it was a muted line like any hint.
+    /// Caption, under each control a policy can set; it was a muted line like any hint.
     /// </summary>
     [Fact]
     public void ALockedSettingSaysItWasDecided()
@@ -171,8 +171,9 @@ public sealed class SettingsPolishTests
         Assert.Equal("{DynamicResource Brush.text.secondary}", (string?)glyph.Attribute("Foreground"));
         Assert.Equal("{StaticResource Text.Caption}", (string?)locked.Descendants(Wpf + "TextBlock").Single().Attribute("Style"));
 
-        // Privacy has three since DEC-06: local-only, retention, and the built-in rules in an installed build.
-        var uses = new[] { ("Settings/Privacy", "PrivacyPane.xaml", 3), ("Settings/Capture", "CapturePane.xaml", 1), ("Update", "UpdatesPane.xaml", 1) };
+        // Privacy has five: local-only, retention, the built-in rules in an installed build (DEC-06), and the
+        // built-in rules and email addresses when the company requires them (ST-192).
+        var uses = new[] { ("Settings/Privacy", "PrivacyPane.xaml", 5), ("Settings/Capture", "CapturePane.xaml", 1), ("Update", "UpdatesPane.xaml", 1) };
         foreach (var (folder, file, count) in uses)
         {
             var view = EmptyStateTests.View(folder, file);

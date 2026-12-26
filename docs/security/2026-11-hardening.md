@@ -22,7 +22,8 @@ security lead (ST-114).
 ConnectWise and Hudu, from the web admin; a technician's Settings show the connection read-only and can
 still test it. No route returns any part of a secret, the owner's included (true since 2026-11-28: until
 then a technician's device was sent a credential's last four characters). A stored secret is bound to
-its tenant, provider and site, so it does not open anywhere else. Every credential change, and every
+its tenant, provider and site, so it does not open anywhere else, and the vault opens no other kind
+unless an operator switches that on for an upgrade (`key-rotation.md`). Every credential change, and every
 company mapping a person makes, is recorded and shown to the owner on the Integrations page with who
 made it.
 
@@ -75,8 +76,6 @@ sandbox.
 
 ## Still owed
 
-- **On the first deployment:** run the vault upgrade, then set `Vault:AllowLegacyRows=false` once it
-  reports no legacy rows (`key-rotation.md`).
 - **On the laptop runner:** a drafting key with its own spend cap, a database credential that reaches
   only the test databases, and the runner under a standard Windows account that holds none of the demo's
   secrets (`docs/dev/windows-test-loop.md`).

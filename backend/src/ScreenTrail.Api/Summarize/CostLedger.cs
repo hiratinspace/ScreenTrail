@@ -38,6 +38,12 @@ public sealed class CostLedger(ScreenTrailContext db, TimeProvider time, Summari
             .ConfigureAwait(false);
     }
 
+    public async Task<decimal> SpentByDeviceAsync(Guid tenantId, Guid deviceId, DateTimeOffset since, CancellationToken ct = default) =>
+        await db.DraftCosts
+            .Where(cost => cost.TenantId == tenantId && cost.DeviceId == deviceId && cost.At >= since)
+            .SumAsync(cost => cost.CostUsd, ct)
+            .ConfigureAwait(false);
+
     /// <summary>
     /// Writes the claim, then looks. Whoever pushed the total over the cap takes their own row back.
     ///
@@ -50,12 +56,13 @@ public sealed class CostLedger(ScreenTrailContext db, TimeProvider time, Summari
     /// claim stands at the full estimate until UTC midnight. That is the conservative direction, and the
     /// alternative is a lease with an expiry, which is a background job to clean up after.
     /// </summary>
-    public async Task<Guid?> ReserveAsync(Guid tenantId, string sessionId, string provider, decimal estimateUsd, CancellationToken ct = default)
+    public async Task<Guid?> ReserveAsync(Guid tenantId, Guid? deviceId, string sessionId, string provider, decimal estimateUsd, CancellationToken ct = default)
     {
         var reservation = new DraftCost
         {
             Id = Guid.NewGuid(),
             TenantId = tenantId,
+            DeviceId = deviceId,
             SessionId = sessionId,
             Provider = provider,
             CostUsd = estimateUsd,

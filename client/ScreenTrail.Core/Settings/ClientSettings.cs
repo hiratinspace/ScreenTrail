@@ -9,7 +9,7 @@ public static class ClientSettingsRules
 {
     /// <summary>
     /// Why a save was refused in an installed build that would switch one of the four built-in rules off
-    /// (DEC-06). Until the tenant's policy carries a floor that only a tenant admin can lower, they stay on.
+    /// (DEC-06). They stay on whatever the tenant's policy says.
     /// </summary>
     public const string BuiltInRulesLockedLine = "In this copy of ScreenTrail, masking of social security numbers, card numbers, API keys and passwords stays on.";
 
@@ -87,11 +87,48 @@ public static class ClientSettingsRules
         };
     }
 
-    /// <summary>The four built-in rules on, whatever the document says: an installed build until the tenant floor (DEC-06).</summary>
+    /// <summary>The four built-in rules on, whatever the document says: an installed build (DEC-06).</summary>
     public static ClientSettings WithBuiltInRulesOn(this ClientSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
         return settings with { Ssn = true, Cards = true, ApiKeys = true, Passwords = true };
+    }
+
+    /// <summary>The rules the company requires on, and every other as the document has it (ST-192).</summary>
+    public static ClientSettings WithRequired(this ClientSettings settings, RequiredMasking required)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(required);
+        return settings with
+        {
+            Ssn = settings.Ssn || required.Ssn,
+            Cards = settings.Cards || required.Cards,
+            ApiKeys = settings.ApiKeys || required.ApiKeys,
+            Passwords = settings.Passwords || required.Passwords,
+            Emails = settings.Emails || required.Emails,
+        };
+    }
+
+    /// <summary>
+    /// Why a save that switches a rule the company requires from on to off is refused, naming each (ST-192),
+    /// or null. One that was already off on disk may stay so: it is the technician's choice for when the
+    /// company lets go of the rule, and the rule is on meanwhile.
+    /// </summary>
+    public static string? RequiredRuleTurnedOff(ClientSettings before, ClientSettings after, RequiredMasking required)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(after);
+        ArgumentNullException.ThrowIfNull(required);
+        (bool Off, string Name)[] rules =
+        [
+            (required.Ssn && before.Ssn && !after.Ssn, "social security numbers"),
+            (required.Cards && before.Cards && !after.Cards, "card numbers"),
+            (required.ApiKeys && before.ApiKeys && !after.ApiKeys, "API keys"),
+            (required.Passwords && before.Passwords && !after.Passwords, "passwords"),
+            (required.Emails && before.Emails && !after.Emails, "email addresses"),
+        ];
+        var off = rules.Where(r => r.Off).Select(r => r.Name).ToList();
+        return off.Count == 0 ? null : $"Your ScreenTrail admin keeps masking on for: {string.Join(", ", off)}. Nothing was saved.";
     }
 
     /// <summary>Whether this document has any of the four built-in rules off.</summary>

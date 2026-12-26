@@ -43,6 +43,12 @@ public static partial class ClientVersionFloor
     /// <summary>Endpoint metadata: this route is called by the Windows client, so the floor applies.</summary>
     public sealed class Applies;
 
+    /// <summary>
+    /// Endpoint metadata: this route applies the floor itself, because it has something to write first. The
+    /// token exchange, which records that the device was seen.
+    /// </summary>
+    public sealed class AppliedByTheRoute;
+
     /// <summary>Three numbers and nothing else, compared as numbers; null for anything else.</summary>
     public static Version? Read(string? text)
     {
@@ -81,7 +87,8 @@ public static partial class ClientVersionFloor
         return app.Use(async (context, next) =>
         {
             var sent = Read(context.Request.Headers[Header]);
-            if (context.GetEndpoint()?.Metadata.GetMetadata<Applies>() is null || (sent is not null && sent >= floor))
+            var route = context.GetEndpoint()?.Metadata;
+            if (route?.GetMetadata<Applies>() is null || route.GetMetadata<AppliedByTheRoute>() is not null || (sent is not null && sent >= floor))
             {
                 await next(context).ConfigureAwait(false);
                 return;
@@ -94,14 +101,22 @@ public static partial class ClientVersionFloor
                 return;
             }
 
-            // Both shapes the client reads: drafting's status and reason, and every other route's error and
-            // message, so an installation from before this check shows the sentence too.
-            await Results.Json(
-                new { error = Code, message = Message, minimum = floor.ToString(), status = Code, reason = Message },
-                statusCode: StatusCodes.Status426UpgradeRequired).ExecuteAsync(context).ConfigureAwait(false);
+            await Answer(floor).ExecuteAsync(context).ConfigureAwait(false);
         });
     }
 
+    /// <summary>
+    /// The 426. Both shapes the client reads: drafting's status and reason, and every other route's error
+    /// and message, so an installation from before this check shows the sentence too.
+    /// </summary>
+    public static IResult Answer(Version floor)
+    {
+        ArgumentNullException.ThrowIfNull(floor);
+        return Results.Json(
+            new { error = Code, message = Message, minimum = floor.ToString(), status = Code, reason = Message },
+            statusCode: StatusCodes.Status426UpgradeRequired);
+    }
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Refused device {DeviceId}: client version {ClientVersion} is below the minimum.")]
-    private static partial void Refused(ILogger logger, Guid? deviceId, Version? clientVersion);
+    internal static partial void Refused(ILogger logger, Guid? deviceId, Version? clientVersion);
 }

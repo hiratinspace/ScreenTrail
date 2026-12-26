@@ -133,7 +133,11 @@ public sealed class Device
     [MaxLength(200)]
     public required string Name { get; set; }
 
-    /// <summary>SHA-256 of the refresh token, hex. Comparing hashes means a database leak is not a key ring.</summary>
+    /// <summary>
+    /// SHA-256 of a refresh token, hex. Comparing hashes means a database leak is not a key ring. Since
+    /// ST-181 the device's tokens are rows of <see cref="DeviceToken"/> and this holds the hash of the
+    /// newest one issued, for a build from before that table.
+    /// </summary>
     [MaxLength(64)]
     public required string TokenHash { get; set; }
 
@@ -144,7 +148,7 @@ public sealed class Device
     /// <summary>Set when a technician leaves or a machine is lost. Checked on every request.</summary>
     public DateTimeOffset? RevokedAt { get; set; }
 
-    /// <summary>Why the device was revoked, as a short code. Null for one revoked before ST-180.</summary>
+    /// <summary>Why the device was revoked, as a short code (<c>DeviceRevocation</c>). Null for one revoked before ST-181.</summary>
     [MaxLength(32)]
     public string? RevokedReason { get; set; }
 
@@ -161,8 +165,9 @@ public sealed class Device
 /// set, <see cref="RetiredAt"/> null; a unique index allows no second), may have tokens issued and not yet
 /// presented, and keeps the ones it has replaced for a while. The token itself is never here, only its hash.
 ///
-/// Nothing reads this table yet: sign-in still goes by <see cref="Device.TokenHash"/>. A device activated
-/// since the migration has no row here, which says that its <see cref="Device.TokenHash"/> is its one token.
+/// The exchange reads and writes these rows (ST-181, <c>DeviceTokenExchange</c>). A device with no row here
+/// was activated by a build that wrote only <see cref="Device.TokenHash"/>, which is then its one token;
+/// its first exchange gives it a row.
 /// </summary>
 public sealed class DeviceToken
 {
@@ -338,8 +343,8 @@ public sealed class Integration
     /// <summary>
     /// How the secret is bound to this row (2026-11-15 review): 0 for a row sealed before the binding
     /// existed, <see cref="Vault.Envelope.BindingVersion"/> for one sealed with the tenant, provider and
-    /// site host as associated data. A bound row is only ever opened bound. A legacy row is opened
-    /// without it and sealed again in the bound form on that first open.
+    /// site host as associated data. A bound row is only ever opened bound. A legacy row is opened,
+    /// and sealed again in the bound form, only while <c>Vault:AllowLegacyRows</c> is on.
     /// </summary>
     public int BindingVersion { get; set; }
 
@@ -393,10 +398,23 @@ public sealed class Policy
     /// <summary>Whether update checks may leave a device that is in local-only mode. Off unless the admin says so.</summary>
     public bool UpdateChecksUnderLocalOnly { get; set; }
 
-    // ST-180. Stored, and not yet part of the policy: no answer carries these and nothing sets them, so
-    // every row holds the defaults. Each joins the policy with the client that enforces it (INV-11).
+    /// <summary>ST-187: time entries are rounded up to a whole number of these, in minutes.</summary>
+    public int TimeIncrementMinutes { get; set; } = 15;
 
-    /// <summary>The masking switches a technician may not turn off, one for each the client has.</summary>
+    /// <summary>The shortest time entry, in minutes: 0 for none, or a whole number of increments.</summary>
+    public int TimeMinimumMinutes { get; set; } = 15;
+
+    /// <summary>
+    /// ST-190: the shortest wait, in seconds, before a finished session is sent for drafting. A technician
+    /// may choose a longer one. 0 for none.
+    /// </summary>
+    public int SendHoldSeconds { get; set; } = 30;
+
+    /// <summary>
+    /// ST-192: the masking rules that are on for every technician, one for each switch the client has. False
+    /// leaves a rule to the technician and to the installed client, which keeps the first four on by itself;
+    /// it turns nothing off.
+    /// </summary>
     public bool RedactSsnRequired { get; set; } = true;
 
     public bool RedactCardsRequired { get; set; } = true;
@@ -407,17 +425,11 @@ public sealed class Policy
 
     public bool RedactEmailsRequired { get; set; }
 
+    // ST-180. Stored, and not yet part of the policy: no answer carries it and nothing sets it; a new row
+    // keeps what the latest one holds (Policies.SetAsync). It joins the policy with the client that enforces it (INV-11).
+
     /// <summary>Whether a technician looks through a session's screenshots before it is sent for drafting.</summary>
     public bool ReviewBeforeDrafting { get; set; }
-
-    /// <summary>The shortest wait, in seconds, before a session is sent for drafting.</summary>
-    public int SendHoldSeconds { get; set; } = 30;
-
-    /// <summary>What a time entry is rounded to, in minutes.</summary>
-    public int TimeIncrementMinutes { get; set; } = 15;
-
-    /// <summary>The shortest time entry, in minutes.</summary>
-    public int TimeMinimumMinutes { get; set; } = 15;
 
     public DateTimeOffset CreatedAt { get; set; }
 }
@@ -460,7 +472,7 @@ public sealed class SessionMetric
 /// <summary>
 /// What one drafting call cost (ST-063).
 ///
-/// A tenant, a session id, a provider name and a number. No prompt, no draft, no frame: INV-7 holds
+/// A tenant, a device, a session id, a provider name and a number. No prompt, no draft, no frame: INV-7 holds
 /// here as everywhere, and the daily cap is computed by summing this rather than by trusting a counter
 /// that a restart would reset.
 /// </summary>
@@ -478,7 +490,7 @@ public sealed class DraftCost
     [MaxLength(50)]
     public required string Provider { get; set; }
 
-    /// <summary>The device that asked for the draft (ST-180). Null on a row that does not name one.</summary>
+    /// <summary>The device that asked for the draft (ST-180, ST-189). Null on a row that does not name one.</summary>
     public Guid? DeviceId { get; set; }
 
     /// <summary>US dollars. Stored exact rather than as a float, because it is money.</summary>
@@ -489,8 +501,8 @@ public sealed class DraftCost
 
 /// <summary>
 /// One publish (ST-180): who, when, to which ticket, and what became of it. Ids, times and counts only:
-/// there is no column for a note, a ticket's summary or a company's name (INV-7, INV-10). Nothing writes
-/// one yet.
+/// there is no column for a note, a ticket's summary or a company's name (INV-7, INV-10). Written as the
+/// publish ends and kept 400 days (<see cref="Publish.PublishRecords"/>, ST-188).
 /// </summary>
 public sealed class PublishEvent
 {
@@ -526,6 +538,6 @@ public sealed class PublishEvent
     /// <summary>How many destinations took it.</summary>
     public int Landed { get; set; }
 
-    /// <summary>How many did not.</summary>
+    /// <summary>How many did not. One that never answered is in neither count: it may be on the ticket.</summary>
     public int Failed { get; set; }
 }

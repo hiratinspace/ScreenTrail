@@ -796,6 +796,36 @@ Check 'Restart Manager can restart the UI: it registered for restart' (@($closed
 Test-ClosedByItself "Restart Manager's request to the UI" $closed
 Get-Process -Name 'ScreenTrail.UI' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
+# ST-184: the installed service does not run with a setting that makes .NET load another program's code. It
+# starts one clean copy of itself instead and ends. The name used here does nothing by itself (it is read only
+# with the profiler's switch, which stays off), and it is taken out of this process again at once.
+Write-Step 'The service started with a setting it does not run with starts one clean copy'
+Get-InstalledProcesses | Stop-Process -Force -ErrorAction SilentlyContinue
+for ($i = 0; $i -lt 20 -and (Get-InstalledProcesses).Count -gt 0; $i++) {
+    Start-Sleep -Milliseconds 500
+}
+$cleanToken = Join-Path $dataDir 'ipc.token'
+Remove-Item $cleanToken -Force -ErrorAction SilentlyContinue
+$env:CORECLR_PROFILER_PATH = 'screentrail-smoke'
+try {
+    $first = Start-Process -FilePath $serviceExe -WorkingDirectory $installDir -PassThru
+    $null = $first.Handle
+} finally {
+    Remove-Item Env:\CORECLR_PROFILER_PATH -ErrorAction SilentlyContinue
+}
+$ended = $first.WaitForExit(30000)
+Check 'the first process ended by itself with exit code 0' ($ended -and $first.ExitCode -eq 0) $(if ($ended) { "exit $($first.ExitCode)" } else { 'still running' })
+for ($i = 0; $i -lt 60 -and -not (Test-Path $cleanToken); $i++) {
+    Start-Sleep -Seconds 1
+}
+Check 'and its copy runs as the service: it wrote its pipe token' (Test-Path $cleanToken)
+$copies = @(Get-InstalledProcesses | Where-Object { $_.Name -eq 'ScreenTrail.Service' })
+Check 'one copy, and not the first process' ($copies.Count -eq 1 -and $copies[0].Id -ne $first.Id) "running $($copies.Count)"
+Get-InstalledProcesses | Stop-Process -Force -ErrorAction SilentlyContinue
+for ($i = 0; $i -lt 20 -and (Get-InstalledProcesses).Count -gt 0; $i++) {
+    Start-Sleep -Milliseconds 500
+}
+
 Check 'the installed service starts again for the uninstall' (Start-InstalledService)
 
 # --- An uninstall that names another install folder runs nothing from there ----------------------------
@@ -848,7 +878,7 @@ Check 'a profile exists for a second technician who has never signed in' ($hr -e
 $otherData = Join-Path $otherProfile 'AppData\Local\ScreenTrail'
 $outside = Join-Path $env:SystemDrive 'ScreenTrailSmokeOutside'
 New-Item -ItemType Directory -Force -Path $otherData, $outside | Out-Null
-foreach ($name in @('store.key', 'device.cred', 'store.db')) {
+foreach ($name in @('store.key', 'device.cred', 'device.cred.bak', 'store.db')) {
     Set-Content -Path (Join-Path $otherData $name) -Value 'smoke'
 }
 Set-Content -Path (Join-Path $outside 'target.txt') -Value 'must survive the uninstall'
@@ -899,6 +929,7 @@ if (Test-Path $dataDir) {
 
 Check "the signed-out technician's store key is gone" (-not (Test-Path (Join-Path $otherData 'store.key')))
 Check "the signed-out technician's device credential is gone" (-not (Test-Path (Join-Path $otherData 'device.cred')))
+Check "and so is the one kept before it" (-not (Test-Path (Join-Path $otherData 'device.cred.bak')))
 Check "the signed-out technician's store stays, unreadable without the key" (Test-Path (Join-Path $otherData 'store.db'))
 $link = Get-Item -LiteralPath (Join-Path $otherData 'device.cred.tmp') -Force -ErrorAction SilentlyContinue
 Check 'the planted link is left as it was' ($null -ne $link -and ($link.Attributes -band [IO.FileAttributes]::ReparsePoint))

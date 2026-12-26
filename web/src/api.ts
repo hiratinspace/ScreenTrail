@@ -42,6 +42,15 @@ export interface Device {
   activatedAt: string;
   lastSeenAt: string | null;
   revokedAt: string | null;
+  // ST-191. Optional: a backend from before it leaves these out, and the page then says nothing about them.
+  /** Why it was revoked, as the backend's code. The page puts it in words and never shows it. */
+  revokedReason?: string | null;
+  /** When a sign-in the PC had already replaced was last used. */
+  tokenReuseSeenAt?: string | null;
+  /** The ScreenTrail version it last signed in with; null when it stated none. */
+  clientVersion?: string | null;
+  /** The backend's minimum version is above the version last seen. */
+  needsUpdate?: boolean;
 }
 
 export interface Technician {
@@ -86,6 +95,18 @@ export interface Policy {
   updateChannelLocked: boolean;
   updateCheckHours: number;
   updateChecksUnderLocalOnly: boolean;
+  /** Time entries are rounded up to a multiple of this, 1 to 60. */
+  timeIncrementMinutes: number;
+  /** The shortest time entry: 0 for none, or a multiple of the increment up to 240. */
+  timeMinimumMinutes: number;
+  /** The shortest wait before a session is sent for drafting, in seconds: 0 for none, up to 120. */
+  sendHoldSeconds: number;
+  /** The masking rules every PC keeps on. False turns nothing off: installed copies keep the first four on by themselves. */
+  redactSsnRequired: boolean;
+  redactCardsRequired: boolean;
+  redactApiKeysRequired: boolean;
+  redactPasswordsRequired: boolean;
+  redactEmailsRequired: boolean;
 }
 
 export type PolicyChange = Omit<Policy, 'version'> & { confirmAllWindows: boolean };
@@ -158,6 +179,29 @@ export interface CompanyMappingNow {
   setBy: IntegrationActor | null;
 }
 
+/** One recorded publish. Ids, times and counts: there is no note, ticket summary or company name in it. */
+export interface PublishRecord {
+  at: string;
+  technician: string;
+  device: string;
+  ticketId: string;
+  noteType: 'internal' | 'discussion';
+  destinations: ('ticket_note' | 'time_entry' | 'kb_article')[];
+  /** The time entry's minutes, 0 when there was none. */
+  minutes: number;
+  landed: number;
+  failed: number;
+  /** Destinations that had not answered when the publish ended, so they may be on the ticket. */
+  unconfirmed: number;
+}
+
+export interface PublishRecordPage {
+  /** Newest first. */
+  publishes: PublishRecord[];
+  /** Ask with this for the publishes before these; null when there are none. */
+  next: string | null;
+}
+
 /** The result of testing the stored credential. A refused credential is ok false, not an error. */
 export interface IntegrationCheck {
   ok: boolean;
@@ -210,6 +254,8 @@ export interface AdminApi {
   connectIntegration(provider: IntegrationProvider, siteUrl: string, secret: string): Promise<void>;
   disconnectIntegration(provider: IntegrationProvider): Promise<void>;
   checkIntegration(provider: IntegrationProvider): Promise<IntegrationCheck>;
+  /** The tenant's publishes, newest first: the first page, or the one before a page's `next`. */
+  publishes(before?: string): Promise<PublishRecordPage>;
   download(): Promise<Download>;
 }
 
@@ -316,6 +362,8 @@ export function httpApi(): AdminApi {
       call<void>('PUT', `/v1/admin/integrations/${encodeURIComponent(provider)}`, { siteUrl, secret }),
     disconnectIntegration: (provider) => call<void>('DELETE', `/v1/admin/integrations/${encodeURIComponent(provider)}`),
     checkIntegration: (provider) => call<IntegrationCheck>('POST', `/v1/admin/integrations/${encodeURIComponent(provider)}/check`),
+    publishes: (before) =>
+      call<PublishRecordPage>('GET', before === undefined ? '/v1/admin/publishes' : `/v1/admin/publishes?before=${encodeURIComponent(before)}`),
     download: () => call<Download>('GET', '/v1/admin/download'),
   };
 }

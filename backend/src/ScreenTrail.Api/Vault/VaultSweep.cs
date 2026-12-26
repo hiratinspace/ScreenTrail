@@ -11,14 +11,15 @@ namespace ScreenTrail.Api.Vault;
 public sealed record VaultSweepResult(int Upgraded, IReadOnlyList<Guid> Suspect, IReadOnlyList<Guid> Refused, IReadOnlyList<Guid> NotOpened);
 
 /// <summary>
-/// The startup sweep (2026-11-15 review): once, when the service starts, every integration row sealed
-/// before secrets were bound to their row is sealed again in the bound form, and the first time none is
-/// left that is recorded (<see cref="VaultState.LegacyRowsClearedAt"/>). Legacy rows only exist from
+/// The startup sweep (2026-11-15 review): once, when the service starts, it looks for integration rows
+/// sealed before secrets were bound to their row. While <c>Vault:AllowLegacyRows</c> is on each is sealed
+/// again in the bound form; with it off, the default (ST-186), each is left as it is and named in a
+/// warning. The first time none is left, which on a new database is the first start, that is recorded (<see cref="VaultState.LegacyRowsClearedAt"/>). Legacy rows only exist from
 /// before this change, so a legacy row seen after that was written since, by something other than this
 /// service: it is left as it is and named in a warning by row and tenant id, nothing more (INV-10).
 ///
 /// Switched off with <c>Vault:UpgradeOnStart=false</c>. A failure is logged and the service carries on:
-/// each legacy row is also upgraded the first time it is opened.
+/// the next start sweeps again.
 /// </summary>
 public sealed partial class VaultSweep(IServiceScopeFactory scopes, VaultOptions options, TimeProvider time, ILogger<VaultSweep> logger) : BackgroundService
 {
@@ -109,12 +110,12 @@ public sealed partial class VaultSweep(IServiceScopeFactory scopes, VaultOptions
     [LoggerMessage(Level = LogLevel.Warning, Message = "Vault sweep: integration row {RowId} of tenant {TenantId} is marked as sealed before secrets were bound to their row, but every such row was already upgraded, so it was written since. It was not changed. Ask the owner to connect that integration again.")]
     private static partial void LegacyAfterClear(ILogger logger, Guid rowId, Guid tenantId);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Vault sweep: integration row {RowId} of tenant {TenantId} was sealed before secrets were bound to their row and Vault:AllowLegacyRows is off, so it was not changed or opened.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Vault sweep: integration row {RowId} of tenant {TenantId} was sealed before secrets were bound to their row and Vault:AllowLegacyRows is off, so it was not changed or opened. docs/security/key-rotation.md says how to upgrade it; or ask the owner to connect that integration again.")]
     private static partial void LegacyRefused(ILogger logger, Guid rowId, Guid tenantId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Vault sweep: integration row {RowId} of tenant {TenantId} was sealed before secrets were bound to their row and does not open under the keys this deployment holds, so it was left as it is. Ask the owner to connect that integration again.")]
     private static partial void LegacyNotOpened(ILogger logger, Guid rowId, Guid tenantId);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Vault sweep did not finish ({ExceptionType}). Legacy rows are still upgraded as they are opened.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Vault sweep did not finish ({ExceptionType}). The next start runs it again.")]
     private static partial void SweepFailed(ILogger logger, string exceptionType);
 }

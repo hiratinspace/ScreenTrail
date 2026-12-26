@@ -25,14 +25,18 @@ public sealed class VaultOptions
     public string PreviousMasterKey { get; set; } = string.Empty;
 
     /// <summary>
-    /// Whether a row sealed before secrets were bound to their row may still be opened (2026-11-15
-    /// review). On by default so nothing stored before then stops working; the first start's sweep seals
-    /// every such row again bound. After that first start, turn it off, and a row marked legacy is
-    /// refused rather than opened, by reads, the sweep and the rotation alike. docs/security/key-rotation.md.
+    /// Whether a row in the older form, sealed without a binding to its row, may be opened. Off by default
+    /// (ST-186): the vault opens only credentials sealed to their own row, and reads, the sweep and the
+    /// rotation alike leave any other as it is. An operator whose database holds rows in the older form
+    /// switches it on for one start, which seals them again bound, and then takes it off.
+    /// docs/security/key-rotation.md.
     /// </summary>
-    public bool AllowLegacyRows { get; set; } = true;
+    public bool AllowLegacyRows { get; set; }
 
-    /// <summary>Whether the service upgrades legacy rows once at startup (<see cref="VaultSweep"/>). On by default.</summary>
+    /// <summary>
+    /// Whether the service looks for legacy rows once at startup (<see cref="VaultSweep"/>), and upgrades
+    /// them while <see cref="AllowLegacyRows"/> is on. On by default; a database with none is left as it is.
+    /// </summary>
     public bool UpgradeOnStart { get; set; } = true;
 
     public bool IsConfigured => !string.IsNullOrWhiteSpace(MasterKey);

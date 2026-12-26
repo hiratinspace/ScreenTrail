@@ -2,7 +2,9 @@ using ScreenTrail.Core.Capture;
 using ScreenTrail.Core.Detection;
 using ScreenTrail.Core.Net;
 using ScreenTrail.Core.Privacy;
+using ScreenTrail.Core.Sessions;
 using ScreenTrail.Core.Store;
+using ScreenTrail.Shared.Ipc;
 using ScreenTrail.Shared.Settings;
 
 namespace ScreenTrail.Core.Settings;
@@ -12,6 +14,10 @@ namespace ScreenTrail.Core.Settings;
 /// ST-081): local-only and its lock on the egress guard (INV-8, INV-11), retention on the purge job
 /// (INV-12), exclusions and all-windows on the scope (INV-5, INV-6), the grace on the trigger, the
 /// sensitivity on the scene sampler and the patterns on the redaction engine.
+///
+/// <b>Masking only adds up</b> (ST-192). A rule is on when the technician switched it on, or the company
+/// requires it, or an installed build keeps it on. A requirement that arrives during a session masks from
+/// then on; one that is lifted during a session stays until that session has ended.
 ///
 /// It used to be a local function in the service's composition root, so the one place those invariants
 /// turn from a setting into behaviour could not be run by any test (2026-10-12 review). As plain Core the
@@ -39,6 +45,8 @@ public sealed class PolicyApplier
     private readonly RedactionEngine _redaction;
     private readonly ExclusionList? _exclusions;
     private readonly bool _builtInRulesLocked;
+    private readonly Func<bool>? _sessionRunning;
+    private RequiredMasking _required = RequiredMasking.None;
     private ClientSettings _settings;
     private CaptureSettings _capture;
     private AppliedPolicy? _last;
@@ -51,9 +59,10 @@ public sealed class PolicyApplier
     /// could drop would stop excluding password managers until the next restart (INV-6).
     /// </param>
     /// <param name="builtInRulesLocked">
-    /// An installed build (DEC-06): the four built-in rules reach the engine on, whatever the settings say,
-    /// until the tenant's policy carries a floor that only a tenant admin can lower.
+    /// An installed build (DEC-06): the four built-in rules reach the engine on, whatever the settings
+    /// and the tenant's policy say.
     /// </param>
+    /// <param name="sessionRunning">Whether a session is being captured or finished now (<see cref="SessionRunning"/>). Left out, none ever is.</param>
     public PolicyApplier(
         PolicySync policy,
         ClientSettings settings,
@@ -64,7 +73,8 @@ public sealed class PolicyApplier
         SessionTrigger trigger,
         SceneSampler sampler,
         RedactionEngine redaction,
-        bool builtInRulesLocked = false)
+        bool builtInRulesLocked = false,
+        Func<bool>? sessionRunning = null)
     {
         _policy = policy ?? throw new ArgumentNullException(nameof(policy));
         // A list read as null (a file or a peer) is applied as empty, not as an exception at start (F-06).
@@ -78,6 +88,7 @@ public sealed class PolicyApplier
         _redaction = redaction ?? throw new ArgumentNullException(nameof(redaction));
         _exclusions = scope.Options.Exclusions;
         _builtInRulesLocked = builtInRulesLocked;
+        _sessionRunning = sessionRunning;
 
         // The argument is ignored on purpose: Current is already the new policy when this is raised, and
         // reading it under the lock is what keeps two applies in order.
@@ -106,6 +117,33 @@ public sealed class PolicyApplier
     /// </summary>
     public (bool LocalOnly, string PolicyVersion) ForNewSession() =>
         Volatile.Read(ref _last) is { } last ? (last.LocalOnly, last.Version) : (true, _policy.Current.Version);
+
+    /// <summary>
+    /// Whether a session in <paramref name="state"/> still has something to mask: until its last frame is
+    /// read and its last words are scrubbed, which finalizing waits for.
+    /// </summary>
+    public static bool SessionRunning(SessionState state) =>
+        state is not (SessionState.Idle or SessionState.DraftReady or SessionState.DraftFailed or SessionState.DraftPending);
+
+    /// <summary>
+    /// The session machine moved. Once no session runs, a requirement lifted during one is let go of
+    /// (ST-192), so the next session follows the policy as it is.
+    /// </summary>
+    public void SessionChanged(CaptureStateSnapshot snapshot)
+    {
+        lock (_gate)
+        {
+            ApplyMasking();
+        }
+    }
+
+    /// <summary>Under the lock.</summary>
+    private void ApplyMasking()
+    {
+        var required = PolicyApplication.RequiredMasking(_policy.Current);
+        _required = _sessionRunning?.Invoke() == true ? required.Union(_required) : required;
+        _redaction.Apply((_builtInRulesLocked ? _settings.WithBuiltInRulesOn() : _settings).WithRequired(_required).ToRedactionPolicy());
+    }
 
     /// <summary>Applies the policy in force and the settings last handed over. The host calls it once at start.</summary>
     public AppliedPolicy Apply() => Apply(null, null);
@@ -151,7 +189,7 @@ public sealed class PolicyApplier
             });
             _trigger.Apply(_capture.GraceSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : _scope.Registry.Grace);
             _sampler.Apply(_capture.ToSceneOptions());
-            _redaction.Apply((_builtInRulesLocked ? _settings.WithBuiltInRulesOn() : _settings).ToRedactionPolicy());
+            ApplyMasking();
 
             // Inside the lock, so reports come out in the order the applies took effect and the last line
             // the host logs is what the guard enforces. The one subscriber writes a log line.

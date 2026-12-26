@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
+using ScreenTrail.Core.Intel;
 using ScreenTrail.Core.Privacy;
 using ScreenTrail.Core.Store;
 using ScreenTrail.Shared.Ipc;
@@ -29,7 +30,10 @@ namespace ScreenTrail.Core.Review;
 /// Where the sizes of a refusal go (review finding E-12): the technician reads what happened and what to
 /// do, and the byte counts are for whoever reads the service's log.
 /// </param>
-public sealed partial class ReviewCommands(ISessionStore store, IFrameMasker masker, FrameEditGate? edits = null, ILogger? logger = null)
+/// <param name="timeEntries">
+/// How the tenant rounds a time entry now (ST-187), asked each time a session is opened. Without it, 15 and 15.
+/// </param>
+public sealed partial class ReviewCommands(ISessionStore store, IFrameMasker masker, FrameEditGate? edits = null, ILogger? logger = null, Func<TimeEntryOptions>? timeEntries = null)
 {
     private readonly ISessionStore _store = store ?? throw new ArgumentNullException(nameof(store));
     private readonly IFrameMasker _masker = masker ?? throw new ArgumentNullException(nameof(masker));
@@ -271,6 +275,7 @@ public sealed partial class ReviewCommands(ISessionStore store, IFrameMasker mas
         }
 
         var pending = await _store.ListSessionsInStatesAsync([Sessions.SessionStateNames.DraftPending], ct).ConfigureAwait(false);
+        var rounding = timeEntries?.Invoke() ?? new TimeEntryOptions();
         var reply = new SessionLoaded
         {
             RequestId = get.RequestId,
@@ -279,6 +284,8 @@ public sealed partial class ReviewCommands(ISessionStore store, IFrameMasker mas
             DraftFailure = session.Draft is null ? await _store.DraftFailureReasonAsync(get.SessionId, ct).ConfigureAwait(false) : null,
             PublishOutcomes = await PublishOutcomesAsync(get.SessionId, ct).ConfigureAwait(false),
             Sent = await SentAsync(get.SessionId, ct).ConfigureAwait(false),
+            TimeIncrementMinutes = rounding.IncrementMinutes,
+            TimeMinimumMinutes = rounding.MinimumMinutes,
         };
         return (reply, IpcFraming.MeasureBytes<IpcEvent>(reply));
     }

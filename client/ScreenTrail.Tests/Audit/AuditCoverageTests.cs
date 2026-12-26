@@ -203,6 +203,18 @@ public sealed class AuditCoverageTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task ALostPolicyFileRecordsNoPolicyAtStart()
+    {
+        // ST-192: every masking rule is required until the next answer, but no policy took effect.
+        var store = await OpenAsync();
+        var sync = new PolicySync(new HttpClient(new Replies(new { })) { BaseAddress = new Uri("https://api.screentrail.example/") }, () => "token", new FilePolicyCache(Path.Combine(_dir, "policy.json")), audit: store, activated: () => true);
+
+        await sync.RecordInForceAtStartAsync(Ct);
+
+        Assert.DoesNotContain(await store.GetAuditRecordsAsync(ct: Ct), r => r.Type == "policy_applied");
+    }
+
+    [Fact]
     public async Task APolicyVersionThatIsNotALabelIsLeftOutOfItsRow()
     {
         // The version is the backend's text, not an enum: the row is still written, without it.

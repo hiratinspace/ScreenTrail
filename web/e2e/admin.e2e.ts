@@ -108,7 +108,10 @@ test('an owner signs up, invites a technician, sees the device, revokes it, sets
   await test.step('the technician activates a device with the code, and cannot change integrations from it', async () => {
     const device = await http.newContext({ baseURL: world.api });
     try {
-      const activated = await device.post('/v1/devices/activate', { data: { code, deviceName } });
+      const activated = await device.post('/v1/devices/activate', {
+        headers: { 'X-ScreenTrail-Client-Version': '0.1.1800' },
+        data: { code, deviceName },
+      });
       expect(activated.status()).toBe(200);
       const { accessToken } = (await activated.json()) as { accessToken: string };
       // Integration credentials can only be changed by the tenant owner.
@@ -125,6 +128,7 @@ test('an owner signs up, invites a technician, sees the device, revokes it, sets
     await page.getByRole('button', { name: 'Refresh' }).click();
     const row = page.getByRole('row', { name: new RegExp(deviceName) });
     await expect(row).toContainText('Active');
+    await expect(row).toContainText('ScreenTrail 0.1.1800');
     await expect(page.locator('.seats')).toHaveText(/1 of 3\s+seats in use/);
     await expect(page.getByRole('row', { name: new RegExp(technician.email) }).last()).toBeVisible();
   });
@@ -152,7 +156,7 @@ test('an owner signs up, invites a technician, sees the device, revokes it, sets
 
     await row.getByRole('button', { name: `Revoke ${deviceName} (${technician.name})` }).click();
     await confirm.click();
-    await expect(row).toContainText('Revoked');
+    await expect(row).toContainText('Revoked by the owner.');
     expect(revokes).toBe(1);
     await expect(page.locator('.seats')).toHaveText(/0 of 3\s+seats in use/);
   });
@@ -179,6 +183,21 @@ test('an owner signs up, invites a technician, sees the device, revokes it, sets
 
     await retention.fill('14');
     await page.getByLabel('Lock this setting so technicians cannot change it').check();
+
+    // ST-187: how time entries are rounded, with the example following what is typed.
+    await page.getByLabel('Round time entries up to a multiple of (minutes)').fill('6');
+    await expect(page.getByText('Enter 0, 12 or 18: entries are rounded up to a multiple of 6 minutes.')).toBeVisible();
+    await expectAccessible(page, 'policy, a shortest time entry that does not fit');
+    await page.getByLabel('Shortest time entry (minutes)').fill('12');
+    await expect(page.getByText('A 7-minute session is entered as 12 minutes, and a 40-minute session as 42 minutes.')).toBeVisible();
+
+    // ST-190: the shortest wait before a session is sent for drafting.
+    await page.getByLabel('Shortest wait before a session is sent for drafting (seconds)').fill('60');
+
+    // ST-192: the masking rules every PC keeps on.
+    await expect(page.getByLabel('Always mask email addresses')).not.toBeChecked();
+    await page.getByLabel('Always mask email addresses').check();
+    await expectAccessible(page, 'policy, masking');
     const saved = page.waitForResponse((r) => r.url().endsWith('/v1/admin/policy') && r.request().method() === 'PUT');
     await page.getByRole('button', { name: 'Save policy' }).click();
     expect((await saved).status()).toBe(200);
@@ -202,14 +221,22 @@ test('an owner signs up, invites a technician, sees the device, revokes it, sets
     expect(unconfirmed.status()).toBe(400);
     expect(((await unconfirmed.json()) as { error: string }).error).toBe('all_windows_unconfirmed');
 
+    // Nor does a page opened before the masking rules reset them: it is told to reload.
+    const older = await page.request.put(`${world.configured}/v1/admin/policy`, {
+      headers: { [csrfHeader]: csrf },
+      data: { ...current, version: undefined, redactEmailsRequired: undefined, confirmAllWindows: false },
+    });
+    expect(older.status()).toBe(400);
+    expect(((await older.json()) as { error: string }).error).toBe('incomplete_policy');
+
     await confirmation.check();
     const allWindows = page.waitForResponse((r) => r.url().endsWith('/v1/admin/policy') && r.request().method() === 'PUT');
     await page.getByRole('button', { name: 'Save policy' }).click();
     expect((await allWindows).status()).toBe(200);
     await expect(page.getByRole('status').filter({ hasText: /Policy saved as version/ })).toBeVisible();
 
-    const policy = (await (await page.request.get(`${world.configured}/v1/admin/policy`)).json()) as { retentionDays: number; localOnlyLocked: boolean; captureAllWindows: boolean };
-    expect(policy).toMatchObject({ retentionDays: 14, localOnlyLocked: true, captureAllWindows: true });
+    const policy = (await (await page.request.get(`${world.configured}/v1/admin/policy`)).json()) as Record<string, unknown>;
+    expect(policy).toMatchObject({ retentionDays: 14, localOnlyLocked: true, captureAllWindows: true, timeIncrementMinutes: 6, timeMinimumMinutes: 12, sendHoldSeconds: 60, redactCardsRequired: true, redactEmailsRequired: true });
   });
 
   await test.step('integrations: the owner connects ConnectWise, and no credential is anywhere on the page or in what it read', async () => {
@@ -219,6 +246,8 @@ test('an owner signs up, invites a technician, sees the device, revokes it, sets
     const connectWise = page.getByRole('region', { name: 'ConnectWise Manage' });
     await expect(connectWise).toContainText('Not connected');
     await expect(page.getByRole('region', { name: 'Hudu' })).toContainText('Not connected');
+    const publishes = page.getByRole('region', { name: 'Publishes' });
+    await expect(publishes).toContainText('No publishes yet.');
     await expectAccessible(page, 'integrations, nothing connected');
 
     await connectWise.getByRole('button', { name: 'Connect' }).click();

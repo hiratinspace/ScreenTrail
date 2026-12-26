@@ -11,16 +11,32 @@ public enum TimeRounding
 
 /// <summary>
 /// Per-tenant time-entry policy (Scope FR-6, Settings S7). ConnectWise shops normally bill in 6- or
-/// 15-minute increments with a minimum charge; ST-047 syncs these from the tenant.
+/// 15-minute increments with a minimum charge. The tenant's policy carries both numbers (ST-187); 15 and
+/// 15 are what applies without one.
 /// </summary>
 public sealed record TimeEntryOptions
 {
+    /// <summary>The longest increment the policy allows (shared/contracts/tenant-policy.v1.json).</summary>
+    public const int MaxIncrementMinutes = 60;
+
+    /// <summary>The longest shortest entry the policy allows.</summary>
+    public const int MaxMinimumMinutes = 240;
+
     public int IncrementMinutes { get; init; } = 15;
 
     /// <summary>Shortest billable entry. Applied before rounding, so the result is always a whole number of increments.</summary>
     public int MinimumMinutes { get; init; } = 15;
 
     public TimeRounding Rounding { get; init; } = TimeRounding.Up;
+
+    /// <summary>
+    /// The options for two numbers read from a backend, a file or the pipe (ST-187). Outside what the
+    /// policy allows, both are the defaults, never one from each, and never a reason Review does not open.
+    /// </summary>
+    public static TimeEntryOptions OrDefault(int incrementMinutes, int minimumMinutes) =>
+        incrementMinutes is >= 1 and <= MaxIncrementMinutes && minimumMinutes is >= 0 and <= MaxMinimumMinutes
+            ? new TimeEntryOptions { IncrementMinutes = incrementMinutes, MinimumMinutes = minimumMinutes }
+            : new TimeEntryOptions();
 }
 
 /// <summary>

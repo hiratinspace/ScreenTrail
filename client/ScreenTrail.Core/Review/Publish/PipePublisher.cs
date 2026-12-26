@@ -1,3 +1,4 @@
+using ScreenTrail.Core.Intel;
 using ScreenTrail.Core.Shell;
 using ScreenTrail.Shared.Ipc;
 
@@ -107,6 +108,16 @@ public sealed class PipePublisher(CaptureConnection connection)
         Destination.TimeEntry => "The connection to the capture service dropped before it answered, so the time entry may already be on the ticket. Check the ticket before you publish the time entry again.",
         _ => "The connection to the capture service dropped before it answered, so the article may already be written. Check the knowledge base before you publish the article again.",
     };
+
+    /// <summary>
+    /// The session reply's rounding as the pane's (ST-187). The pane keeps what it opened with, so a policy
+    /// that arrives while a draft is open does not move the minutes on screen.
+    /// </summary>
+    public static TimeEntryOptions Rounding(SessionLoaded loaded)
+    {
+        ArgumentNullException.ThrowIfNull(loaded);
+        return TimeEntryOptions.OrDefault(loaded.TimeIncrementMinutes, loaded.TimeMinimumMinutes);
+    }
 
     /// <summary>
     /// The session reply's <c>publish_outcomes</c> as the pane's (O3). A destination or an outcome this

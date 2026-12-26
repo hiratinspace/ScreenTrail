@@ -10,6 +10,28 @@ namespace ScreenTrail.Tests.Intel;
 public sealed class TimeEntryCalculatorTests
 {
     [Theory]
+    [InlineData(6, 12, 7, 12)]
+    [InlineData(6, 0, 7, 12)]
+    [InlineData(6, 0, 1, 6)]
+    [InlineData(1, 0, 7, 7)]
+    [InlineData(15, 30, 7, 30)]
+    [InlineData(15, 30, 40, 45)]
+    [InlineData(60, 240, 7, 240)]
+    public void ACompanysRoundingIsUsed(int increment, int minimum, double active, int suggested) =>
+        Assert.Equal(suggested, TimeEntryCalculator.SuggestMinutes(TimeSpan.FromMinutes(active), TimeEntryOptions.OrDefault(increment, minimum)));
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(-15, 15)]
+    [InlineData(61, 0)]
+    [InlineData(int.MaxValue, 0)]
+    [InlineData(6, -6)]
+    [InlineData(6, 246)]
+    [InlineData(6, int.MinValue)]
+    public void ARoundingOutOfRangeIsTheProductsOwnForBoth(int increment, int minimum) =>
+        Assert.Equal(new TimeEntryOptions(), TimeEntryOptions.OrDefault(increment, minimum));
+
+    [Theory]
     // The ticket's example: 23 active minutes on 15-minute increments bills half an hour.
     [InlineData(23, 15, 30)]
     [InlineData(1, 15, 15)]

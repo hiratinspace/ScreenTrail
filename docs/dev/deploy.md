@@ -116,6 +116,9 @@ The operator's command line works through the same image:
 docker compose run --rm api --invite new:Acme:5 tech@acme.example   # prints the code once
 docker compose run --rm api --set-seats <tenant-id> 8               # prints the old number, the new one and the seats in use
 docker compose run --rm api --set-policy <tenant-id> retention=7
+docker compose run --rm api --set-policy <tenant-id> time-increment=6 time-minimum=12   # how time entries are rounded
+docker compose run --rm api --set-policy <tenant-id> send-wait=60   # the shortest wait before a session is sent for drafting
+docker compose run --rm api --set-policy <tenant-id> mask-emails=true   # every PC masks email addresses
 docker compose run --rm api --suspend-tenant <tenant-id> --confirm "<tenant name>"  # pauses it, deletes nothing
 docker compose run --rm api --resume-tenant <tenant-id>                              # ends the pause
 docker compose run --rm api --offboard-tenant <tenant-id>                          # shows what it holds, deletes nothing
@@ -145,7 +148,17 @@ sign-in after the pause ends. Both exit 0 when done or already so, 1 for an unkn
 `--set-policy` changes only the fields it names and keeps the rest of the tenant's latest policy; it
 prints each field it changed, before and after, and writes nothing when nothing differs. An unknown key or
 a malformed value is refused. Turning `locked` or `local-only` off where it is on also needs
-`--confirm-unlock`, because the tenant's devices then leave local-only within the hour.
+`--confirm-unlock`, because the tenant's devices then leave local-only within the hour. `time-increment`
+(1 to 60 minutes) is what a session's time is rounded up to a multiple of, and `time-minimum` (0 to 240) the
+shortest time entry; the shortest entry is a multiple of the increment, so changing one often means giving
+both. Without them a tenant's PCs use 15 and 15. `send-wait` (0 to 120 seconds, 0 for none) is the shortest
+wait before a finished session is sent for drafting; a technician may choose a longer one. It holds from the
+first policy saved for the tenant, at 30 unless another was named; before that a technician's own applies.
+`mask-ssn`, `mask-cards`, `mask-api-keys`, `mask-passwords` and `mask-emails` (`true` or `false`) say which
+masking rules every PC keeps on. The first four are `true` and `mask-emails` is `false` unless set, with or
+without a saved policy. `false` turns nothing off: it leaves the rule to the technician, and an installed
+copy masks the first four whatever is set. A session being recorded only ever gets more masking; less waits
+until it has ended.
 
 ## 7. Updating
 
@@ -209,13 +222,76 @@ Clients__MinimumVersion=0.1.1700
 A PC below it, or one that sends no version, is answered 426 and tells the technician: "This version of
 ScreenTrail is too old to connect. Ask your ScreenTrail admin to install the current version." It keeps
 its enrolment. Sessions stay on the PC under the usual retention, drafts wait, and both go on after the
-update with no new invite. The web admin and `/health` are not affected.
+update with no new invite. The web admin and `/health` are not affected; under Technicians and devices the
+owner sees "Needs an update" beside each PC last seen on a version below it (ST-191).
 
 Builds made before ST-162 send no version and count as too old for any floor. Tell the customer and
 give them the new installer first: until a PC is updated it cannot draft, search tickets or publish. To
 undo it, delete the line and run `docker compose up -d` again; a PC picks up within the hour.
 
 The API's log has one line for each refused call, with the device's id and the version.
+
+### How PCs sign in: a new token each time, and sign-out after long silence
+
+A PC signs in about once an hour with its refresh token (ST-181). Each answer carries its next refresh
+token; the PC stores it and presents it the next time. The token it presented stays good until the next
+one has been presented, with no time limit, so an answer that never arrived, a PC that was offline for
+weeks and a ScreenTrail version that does not store the new token all keep working. What a PC that keeps
+up never presents is a token it has already replaced. Two settings in `api.env` decide the rest; both are
+read when the API starts, so a change is `docker compose up -d` and nothing else, in either direction, at
+any time. A value the API cannot read stops it from starting and the log names the setting.
+
+```
+Devices__TokenRotation=report
+Devices__IdleSignOutDays=60
+```
+
+`Devices__TokenRotation`:
+
+| Value | A new token at each sign-in | A PC presents a token it had already replaced |
+|---|---|---|
+| `off` | no | It signs in. Nothing is recorded. |
+| `report` (the default) | yes | It signs in, and its row records when (`TokenReuseSeenAt`), which the owner sees in the web admin. Nobody is signed out. |
+| `revoke` | yes | The device is revoked with the reason `token_reused`, and needs a new invite. |
+
+Run `report` first. Move to `revoke` once the PCs have been signing in for some weeks and this prints 0, or
+only rows you can explain (a PC restored from a disk image or a virtual machine put back to a snapshot
+presents an old token, and is such a row):
+
+```bash
+docker compose exec -T postgres psql -U screentail -d screentail -c \
+    'SELECT "Id", "TokenReuseSeenAt" FROM devices WHERE "RevokedAt" IS NULL AND "TokenReuseSeenAt" IS NOT NULL'
+```
+
+Each owner sees the same for their own PCs under Technicians and devices, with what it can mean and what to
+do, and why a PC was signed out ([web-admin.md, section 3](web-admin.md#3-run-it-locally)).
+
+To go back, set `report` again. A device already revoked stays revoked. A replaced token is kept for 90
+days, as a hash; after that it is a token nobody issued and is refused in every mode. A token replaced
+less than two minutes ago is answered 409 `token_replaced` and changes nothing, so a request that was
+still on its way while the PC signed in again is not taken for a copy. One device may sign in 12 times in
+ten minutes; the call past that is answered 429 with `Retry-After`, and the PC tries again by itself.
+
+`Devices__IdleSignOutDays`: a device that has not signed in for this many days is revoked at its next
+sign-in, with the reason `idle`; its seat is free and the technician needs a new invite. 60 by default; 7
+to 365; `0` never signs a device out for this, which is the setting for a test or demo server left alone
+for months. Before the first start with this release, query 4 of `deploy/checks/pre-migration.sql`
+(`not_seen_for_60_days`) says how many devices the default would sign out at their next sign-in. A PC in
+local-only mode still signs in when ScreenTrail starts and for its hourly policy check, so a PC in use is
+not idle. While a tenant is suspended its PCs are told so, get no new token, and
+each call still counts as a sign-in, so the suspension is not later read as silence.
+
+The API's log has one line when a replaced token is presented and one when a device is signed out for
+silence, each with the device's and the tenant's id and never a token.
+
+**Going back to the release before ST-181.** The database keeps what that release reads: each device's
+row still names its newest token. So the earlier release signs in every PC that stored its last answer,
+and devices it activates sign in after the update with nothing to do. To make it hold for every PC, the
+ones whose last answer was lost included: set `Devices__TokenRotation=off`, `docker compose up -d`, wait
+two hours (each running PC signs in once, and its row then names the token it holds), then start the
+earlier release. Leave the database as it is. A PC that was switched off for those two hours and holds an
+older token says its access was revoked while the earlier release runs, keeps its token, and signs in by
+itself once the current release is back.
 
 ## 8. Backups, restore and the health check
 

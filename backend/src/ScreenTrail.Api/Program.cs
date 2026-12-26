@@ -12,6 +12,7 @@ using ScreenTrail.Api.Providers.ConnectWise;
 using ScreenTrail.Api.Providers.Demo;
 using ScreenTrail.Api.Providers.Hudu;
 using ScreenTrail.Api.Providers.Llm;
+using ScreenTrail.Api.Publish;
 using ScreenTrail.Api.Summarize;
 using ScreenTrail.Api.Tenancy;
 using ScreenTrail.Api.Vault;
@@ -134,6 +135,13 @@ builder.Services.AddAnonymousRateLimit(rateLimits);
 // ST-162. The oldest Windows client this deployment serves; empty serves them all.
 var clients = builder.Configuration.GetSection(ClientOptions.Section).Get<ClientOptions>() ?? new ClientOptions();
 clients.Validate();
+builder.Services.AddSingleton(clients);
+
+// ST-181. What the exchange does with a device's refresh tokens, and how long without one signs a
+// device out. Checked here, so a mistyped mode stops the start and is not read as another mode.
+var devices = builder.Configuration.GetSection(DeviceOptions.Section).Get<DeviceOptions>() ?? new DeviceOptions();
+devices.Validate();
+builder.Services.AddSingleton(devices);
 
 // ST-010 follow-up (ADR-0009 decision 16). Activations refused for their code are counted across every
 // address, and the operator is warned, in a line with two numbers in it, when they pass a threshold.
@@ -229,8 +237,11 @@ builder.Services.AddSingleton(vault);
 builder.Services.AddScoped<IIntegrationVault, IntegrationVault>();
 
 // 2026-11-15 review. Once at startup, credentials stored before secrets were bound to their row are sealed
-// again bound (Vault:UpgradeOnStart, on by default). docs/security/key-rotation.md.
+// again bound, if Vault:AllowLegacyRows (off by default) is on. docs/security/key-rotation.md.
 builder.Services.AddHostedService<VaultSweep>();
+
+// ST-188. Publish records are kept 400 days; this deletes the older ones, once a day.
+builder.Services.AddHostedService<PublishRecordSweep>();
 
 // Security check 2026-10-14. A tenant chooses its provider's site, so the PSA and documentation clients
 // connect only to public addresses, checked at connect time (PublicNetwork). The option that lifts this
@@ -324,6 +335,9 @@ if (Array.IndexOf(args, "--invite") is var inviteAt and >= 0)
 
 // ST-047: --set-policy <tenant-id> [retention=<days>] [local-only=true|false] [locked=true|false] [all-windows=true|false]
 // ST-113: [update-channel=stable|pilot] [update-channel-locked=true|false] [update-hours=0-168] [update-local-only=true|false]
+// ST-187: [time-increment=1-60] [time-minimum=0-240]
+// ST-190: [send-wait=0-120]
+// ST-192: [mask-ssn=true|false] [mask-cards=true|false] [mask-api-keys=true|false] [mask-passwords=true|false] [mask-emails=true|false]
 // A new policy row each time a field changes, from the latest one: a field left out keeps its value (D-02).
 // Turning a local-only lock off also takes --confirm-unlock. Devices pick it up within the hour.
 if (Array.IndexOf(args, "--set-policy") is var policyAt and >= 0)
@@ -357,7 +371,7 @@ if (Array.IndexOf(args, "--set-policy") is var policyAt and >= 0)
         Console.WriteLine($"        {change.Field}: {change.Before} -> {change.After}");
     }
 
-    Console.WriteLine($"policy  {set.Version}  retention {set.RetentionDays} d  local-only {set.LocalOnly} (locked {set.LocalOnlyLocked})  all-windows {set.CaptureAllWindows}  updates {set.UpdateChannel} (locked {set.UpdateChannelLocked}) every {set.UpdateCheckHours} h, under local-only {set.UpdateChecksUnderLocalOnly}");
+    Console.WriteLine($"policy  {set.Version}  retention {set.RetentionDays} d  local-only {set.LocalOnly} (locked {set.LocalOnlyLocked})  all-windows {set.CaptureAllWindows}  updates {set.UpdateChannel} (locked {set.UpdateChannelLocked}) every {set.UpdateCheckHours} h, under local-only {set.UpdateChecksUnderLocalOnly}  time entries up to a multiple of {set.TimeIncrementMinutes} min, at least {set.TimeMinimumMinutes} min  wait before sending for drafting at least {set.SendHoldSeconds} s  masking required: social security numbers {set.RedactSsnRequired}, cards {set.RedactCardsRequired}, API keys {set.RedactApiKeysRequired}, passwords {set.RedactPasswordsRequired}, emails {set.RedactEmailsRequired}");
     return;
 }
 
@@ -445,8 +459,8 @@ if (args.Contains("--rotate-vault-keys", StringComparer.Ordinal))
 }
 
 // 2026-11-15 review. Seals every credential stored before secrets were bound to their row again, in the
-// bound form, and exits without listening. Each such row is also upgraded the first time it is opened;
-// this does the rest at once. A second run prints 0. docs/security/key-rotation.md.
+// bound form, and exits without listening. It needs Vault:AllowLegacyRows on, and names each row it leaves
+// while that is off. A second run prints 0. docs/security/key-rotation.md.
 if (args.Contains("--upgrade-vault-rows", StringComparer.Ordinal))
 {
     await using var scope = app.Services.CreateAsyncScope();
@@ -534,7 +548,7 @@ _ = app.MapGroup("/v1/admin").AllowAnonymous().WithMetadata(new RequestSizeLimit
 // Every body these two groups read is a few fields, so each route reads at most 16 KB unless it says
 // otherwise: drafting and publishing declare their own, larger limits, which win over the group's
 // (D-01). Without it a route was left on the server's 30 MB default.
-_ = app.MapGroup("/v1/admin").RequireAuthorization(OwnerPolicy.Name).WithMetadata(new RequestSizeLimitAttribute(BodyLimits.Default)).MapAdmin().MapAdminIntegrations();
+_ = app.MapGroup("/v1/admin").RequireAuthorization(OwnerPolicy.Name).WithMetadata(new RequestSizeLimitAttribute(BodyLimits.Default)).MapAdmin().MapAdminIntegrations().MapAdminPublishes();
 
 var v1 = app.MapGroup("/v1").RequireAuthorization(CallerPolicy.Name).WithMetadata(new RequestSizeLimitAttribute(BodyLimits.Default), new CallerLimits.Spends(CallerLimits.Requests), new ClientVersionFloor.Applies());
 _ = v1.MapMe();

@@ -14,16 +14,30 @@ public sealed record ActivatedDevice(string TenantName, Guid DeviceId, string Re
 
 public sealed record RefreshRequest(string RefreshToken);
 
-public sealed record AccessTokenResponse(string AccessToken, DateTimeOffset ExpiresAt);
+/// <param name="RefreshToken">
+/// The device's next refresh token (ST-181), which it stores before using the access token. The one it
+/// presented keeps working until this one has been presented. Left out when none was issued.
+/// </param>
+public sealed record AccessTokenResponse(
+    string AccessToken,
+    DateTimeOffset ExpiresAt,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? RefreshToken = null);
 
 /// <summary>
 /// The two calls a device makes before it has an access token (ST-010): activation with an invite's
 /// code (Spec §5 S8 step 2), and the exchange of its refresh token for an access token, an hour at a
 /// time. Anonymous by nature, so each says as little as it can: a code that is wrong, used or expired
 /// is a 400 with a sentence, a token that is wrong or revoked is a 401 with none.
+///
+/// The exchange also hands the device its next refresh token (ST-181, <see cref="DeviceTokenExchange"/>).
 /// </summary>
 public static class DevicesEndpoint
 {
+    /// <summary>The code of the 409 a token replaced moments ago is answered with (<see cref="DeviceTokenExchange.JustReplacedGrace"/>).</summary>
+    public const string TokenReplacedCode = "token_replaced";
+
+    public const string TokenReplacedMessage = "This PC signed in with a newer token a moment ago. Nothing changed; it signs in again by itself.";
+
     public const string SeatLimitMessage = "Seat limit reached. Ask your ScreenTrail owner for another seat.";
 
     /// <summary>The answer to any code that is not one we issued, malformed or well-formed: it names no tenant and says nothing about which.</summary>
@@ -44,7 +58,7 @@ public static class DevicesEndpoint
         // added here later has it too.
         _ = group.WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(AdminSession.AnonymousBodyLimit));
 
-        group.MapPost("/activate", async (ActivateDeviceRequest request, ScreenTrailContext db, TokenIssuer issuer, ActivationWatch watch, TimeProvider time, CancellationToken ct) =>
+        group.MapPost("/activate", async (ActivateDeviceRequest request, HttpContext http, ScreenTrailContext db, TokenIssuer issuer, ActivationWatch watch, TimeProvider time, CancellationToken ct) =>
         {
             if (string.IsNullOrWhiteSpace(request.DeviceName) || request.DeviceName.Length > 200)
             {
@@ -158,8 +172,15 @@ public static class DevicesEndpoint
                 TokenHash = DeviceTokens.Hash(refresh),
                 ActivatedAt = now,
                 LastSeenAt = now,
+
+                // The parsed version, never the header's own text (ST-181).
+                ClientVersion = ClientVersionFloor.Read(http.Request.Headers[ClientVersionFloor.Header])?.ToString(3),
             };
             db.Devices.Add(device);
+
+            // Its first refresh token is its current one: the device holds it, or the activation's answer
+            // was lost and nobody does (ST-181).
+            db.DeviceTokens.Add(new DeviceToken { Id = Guid.NewGuid(), TenantId = tenant.Id, DeviceId = device.Id, TokenHash = device.TokenHash, IssuedAt = now, FirstUsedAt = now });
 
             // AcceptedAt is already written by the claim; this records which device the code went to.
             invite.AcceptedAt = now;
@@ -177,43 +198,50 @@ public static class DevicesEndpoint
         .WithName("ActivateDevice")
 
         // Counted per client address with the admin's sign-in (ADR-0009): a guess at a 99-bit code is
-        // hopeless, but each still costs a lookup. The token exchange is not, as its secret is 256 bits.
+        // hopeless, but each still costs a lookup. The token exchange is not, as its secret is 256 bits;
+        // it is counted per device once the token names one (DeviceTokenExchange.Budget).
         .RequireRateLimiting(AnonymousRateLimit.ActivationPolicy)
         .WithSummary("Activates this device with an invite's code and binds it to the tenant.");
 
-        group.MapPost("/token", async (RefreshRequest request, ScreenTrailContext db, TokenIssuer issuer, TimeProvider time, CancellationToken ct) =>
+        group.MapPost("/token", async (RefreshRequest request, HttpContext http, ScreenTrailContext db, TokenIssuer issuer, DeviceOptions options, ClientOptions clients, CallerLimits limits, TimeProvider time, ILoggerFactory loggers, CancellationToken ct) =>
         {
+            // The version is the parsed one, three numbers, or nothing: never the header's own text.
+            var version = ClientVersionFloor.Read(http.Request.Headers[ClientVersionFloor.Header]);
+            var floor = clients.Floor;
+
             // A token that could not be one we issued (the wrong length, a character outside base64url)
             // gets the same 401 as one nobody holds, without hashing it or a lookup.
+            // From a version below the floor it gets the floor's answer, as every other call does.
             if (!DeviceTokens.IsWellFormed(request.RefreshToken))
             {
-                return Results.Unauthorized();
+                return floor is not null && (version is null || version < floor) ? ClientVersionFloor.Answer(floor) : Results.Unauthorized();
             }
 
-            var hash = DeviceTokens.Hash(request.RefreshToken);
-            var device = await db.Devices
-                .Where(d => d.TokenHash == hash && d.RevokedAt == null)
-                .Select(d => new { d.Id, d.TenantId, d.UserId, TenantDisabled = db.Tenants.Any(t => t.Id == d.TenantId && t.DisabledAt != null), TechnicianDisabled = d.User!.DisabledAt != null })
-                .SingleOrDefaultAsync(ct)
-                .ConfigureAwait(false);
-            if (device is null || (device.TenantDisabled && device.TechnicianDisabled))
+            var log = loggers.CreateLogger(typeof(DeviceTokenExchange).FullName!);
+            var outcome = await DeviceTokenExchange.RunAsync(
+                db, options, limits, time, log, request.RefreshToken, version, floor, ct).ConfigureAwait(false);
+            switch (outcome.Result)
             {
-                return Results.Unauthorized();
+                case ExchangeResult.SignedIn:
+                    var (access, expires) = issuer.ForDevice(outcome.TenantId, outcome.UserId, outcome.DeviceId, time);
+                    return Results.Ok(new AccessTokenResponse(access, expires, outcome.RefreshToken));
+                case ExchangeResult.TooOld:
+                    ClientVersionFloor.Refused(log, outcome.DeviceId, version);
+                    return ClientVersionFloor.Answer(floor!);
+                case ExchangeResult.Paused:
+                    return TenantPaused.Answer();
+                case ExchangeResult.Limited:
+                    http.Response.Headers.RetryAfter = ((long)Math.Ceiling(outcome.RetryAfter.TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    return Results.Json(new { error = "too_many_requests", message = DeviceTokenExchange.Budget.Refusal(outcome.RetryAfter) }, statusCode: StatusCodes.Status429TooManyRequests);
+                case ExchangeResult.JustReplaced:
+                    return Results.Json(new { error = TokenReplacedCode, message = TokenReplacedMessage }, statusCode: StatusCodes.Status409Conflict);
+                default:
+                    return Results.Unauthorized();
             }
-
-            // The holder of a good refresh token in a paused tenant is told so and keeps it (ST-171).
-            if (device.TenantDisabled)
-            {
-                return TenantPaused.Answer();
-            }
-
-            var now = time.GetUtcNow();
-            _ = await db.Devices.Where(d => d.Id == device.Id).ExecuteUpdateAsync(set => set.SetProperty(d => d.LastSeenAt, now), ct).ConfigureAwait(false);
-            var (access, expires) = issuer.ForDevice(device.TenantId, device.UserId, device.Id, time);
-            return Results.Ok(new AccessTokenResponse(access, expires));
         })
         .WithName("RefreshDeviceToken")
-        .WithSummary("Exchanges a device's refresh token for an access token.");
+        .WithMetadata(new ClientVersionFloor.AppliedByTheRoute())
+        .WithSummary("Exchanges a device's refresh token for an access token and the device's next refresh token.");
 
         return group;
     }

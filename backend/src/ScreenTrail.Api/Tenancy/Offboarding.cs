@@ -28,6 +28,11 @@ public static class Offboarding
             return new Offboarded(tenantId, 0, Found: false);
         }
 
+        // Then every device's row, before its tokens are deleted: the order a token exchange takes them in
+        // (DeviceLock), so an exchange in flight finishes first and one that starts now waits and finds
+        // no device.
+        await DeviceLock.TakeAllAsync(db, tenantId, ct).ConfigureAwait(false);
+
         var rows = 0;
         rows += await db.PublishEvents.Where(p => p.TenantId == tenantId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
         rows += await db.DraftCosts.Where(c => c.TenantId == tenantId).ExecuteDeleteAsync(ct).ConfigureAwait(false);

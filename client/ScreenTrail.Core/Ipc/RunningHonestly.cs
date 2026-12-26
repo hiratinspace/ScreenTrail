@@ -21,7 +21,8 @@ namespace ScreenTrail.Core.Ipc;
 /// or tool it loaded has already run by the time this reads them, and one that removes its own variables
 /// from the process before then is not seen at all. The refusal stops a process that was started this way
 /// from going on as ScreenTrail; it is not what keeps such code out (ADR-0003). <see cref="StartClean"/> is
-/// the part that runs ahead of the runtime, for a process ScreenTrail itself starts.
+/// the part that runs ahead of the runtime, for a process ScreenTrail itself starts: the service the window
+/// starts, and the one copy the installed service starts in place of refusing (ST-184).
 /// </summary>
 public static class RunningHonestly
 {

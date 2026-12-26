@@ -230,8 +230,8 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
 
         // ST-081: the technician's own settings, on disk beside the store; the admin's policy sits on top.
         // A file that breaks the pipe's rules or cannot be read is taken at its strictest (DEC-06). In an
-        // installed build the four built-in redaction rules stay on until the tenant's policy can set a
-        // floor (DEC-06), whatever the file or a save says.
+        // installed build the four built-in redaction rules stay on (DEC-06), whatever the file,
+        // a save or the tenant's policy says.
         var settingsStore = new ClientSettingsStore(Path.Combine(paths.DataDirectory, "settings.json"));
         Action<ClientSettings> applySettings = _ => { };
 
@@ -274,6 +274,12 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
         // its timer (INV-8): a publish and the hourly policy fetch each sign in when they need to.
         var tokenReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var policyFetched = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var askForPolicy = new SemaphoreSlim(0);
+
+        // ST-192: an activation puts the PC under its company's rules at once. What applies while the
+        // policy is unknown is applied, and the policy is asked for now, not at the renewal's next turn.
+        // The applier is built further down, before the pipe that brings an activation is open.
+        Action applyPolicy = () => { };
         _ = Task.Run(
             () => StartupOrder.RenewDeviceAsync(
                 device,
@@ -289,7 +295,7 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
         // row it could not write by the fault's type alone (ST-045, INV-10).
         var sender = new DraftSender(draftHttp, store, () => device.CurrentToken, styleHints: style.Hints, logger: logger);
         var psa = SigningInPsaGateway.For(new PsaGateway(draftHttp, () => device.CurrentToken, audit: store, logger: logger), device);
-        var policySync = new PolicySync(draftHttp, () => device.CurrentToken, new FilePolicyCache(Path.Combine(paths.DataDirectory, "policy.json")), TimeProvider.System, audit: store);
+        var policySync = new PolicySync(draftHttp, () => device.CurrentToken, new FilePolicyCache(Path.Combine(paths.DataDirectory, "policy.json")), TimeProvider.System, audit: store, activated: () => device.Activated);
         _policySync = policySync;
 
         // ST-098: metrics ride the same queue, so an offline afternoon queues them rather than losing
@@ -331,7 +337,7 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
             logger,
             outbox,
             canSend: () => backend is not null && egressPolicy.Decide(EgressPurpose.Summarisation, backend).Allowed,
-            hold: () => TimeSpan.FromSeconds(settingsStore.Load().SendHoldSeconds));
+            hold: () => PolicyApplication.SendHold(policySync.Current, settingsStore.Load()));
         // One engine for what is seen and what is said. Two would drift the day a tenant's own patterns
         // are loaded into one of them, and speech would go on being checked against the defaults.
         var redactionEngine = new RedactionEngine();
@@ -515,11 +521,21 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
             // requests do not each install and remove a global mouse hook.
             new CachedCapabilityProbe(new WindowsCapabilityProbe()),
             store,
-            new ReviewCommands(store, new WindowsFrameMasker(), frameEdits, logger),
+            new ReviewCommands(store, new WindowsFrameMasker(), frameEdits, logger, () => PolicyApplication.TimeEntries(policySync.Current)),
             // The logger, so a publish whose metrics or style bookkeeping failed says so in the service's
             // log, by the fault's type alone (INV-10). Without it the fault was kept and nobody was told.
             new PublishCommands(store, psa, metrics, new StyleLearner(style, store), logger, machine.PublishedAsync, frameEdits, machine.PublishOutcomesChangedAsync),
-            new DeviceCommands(device, reportDraftsWait),
+            new DeviceCommands(device, () =>
+            {
+                reportDraftsWait();
+                applyPolicy();
+                if (device.CurrentToken is not null)
+                {
+                    _ = tokenReady.TrySetResult();
+                }
+
+                _ = askForPolicy.Release();
+            }),
             new SettingsCommands(
                 settingsStore,
                 () => policySync.Current,
@@ -651,9 +667,10 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
             LogSettingsRefused(logger, settingsRead.Refused, captureRefused);
         }
 
-        var applier = new PolicyApplier(policySync, settingsRead.Settings, captureSettings, egressPolicy, retentionOptions, policy, trigger, sampler, redactionEngine, builtInRulesLocked: installed);
+        var applier = new PolicyApplier(policySync, settingsRead.Settings, captureSettings, egressPolicy, retentionOptions, policy, trigger, sampler, redactionEngine, builtInRulesLocked: installed, sessionRunning: () => PolicyApplier.SessionRunning(machine.State));
         applier.Applied += applied => LogPolicy(logger, applied.Version, (int)applied.Retention.TotalDays, applied.LocalOnly, applied.Enforced, applied.CaptureAllWindows);
         applySettings = settings => applier.Apply(settings);
+        applyPolicy = () => applier.Apply();
         appliedPolicy = () => applier.ForNewSession();
         applyCapture = capture =>
         {
@@ -661,6 +678,9 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
             return Task.CompletedTask;
         };
         _ = applier.Apply();
+
+        // ST-192: a masking rule the company lets go of during a session is let go of once it has ended.
+        machine.StateChanged += applier.SessionChanged;
         technicianLocalOnly = () => applier.TechnicianLocalOnly;
 
         // A-03 (c): a change made to either file while the service was not running is in the audit log
@@ -693,7 +713,8 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
                 TimeProvider.System,
                 stoppingToken,
                 ex => LogLoopFailed(logger, "policy", ex.GetType().Name),
-                signIn: ct => device.EnsureTokenAsync(EgressPurpose.Policy, ct)),
+                signIn: ct => device.EnsureTokenAsync(EgressPurpose.Policy, ct),
+                askNow: askForPolicy),
             stoppingToken);
         foreground.Changed += coordinator.Observe;
         retryForeground = () => _ = coordinator.Retry(foreground.Current, WindowsForegroundWatcher.Exists);

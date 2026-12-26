@@ -4,6 +4,7 @@ using System.Text;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using ScreenTrail.Api.Data;
 using ScreenTrail.Api.Vault;
@@ -177,7 +178,7 @@ public sealed class VaultBindingTests : IAsyncDisposable
         await SeedLegacyAsync(db, tenant, "connectwise", "https://na.myconnectwise.net", Secret, _key);
         await SeedLegacyAsync(db, tenant, "hudu", "https://acme.huducloud.com", "hudu-key-0002", _key);
         await Vault(db).StoreAsync(await db.NewTenantAsync(), "hudu", "https://other.huducloud.com", "hudu-key-0003", TestContext.Current.CancellationToken);
-        var options = new VaultOptions { MasterKey = Convert.ToBase64String(_key) };
+        var options = new VaultOptions { MasterKey = Convert.ToBase64String(_key), AllowLegacyRows = true };
 
         var upgraded = await KeyRotation.UpgradeLegacyAsync(db, options, ct: TestContext.Current.CancellationToken);
         var again = await KeyRotation.UpgradeLegacyAsync(db, options, ct: TestContext.Current.CancellationToken);
@@ -199,7 +200,7 @@ public sealed class VaultBindingTests : IAsyncDisposable
         await using var db = await OpenAsync();
         await db.AddTenantsAsync(tenant);
         await SeedLegacyAsync(db, tenant, "connectwise", "https://na.myconnectwise.net", Secret, _key);
-        var options = new VaultOptions { MasterKey = Convert.ToBase64String(_key) };
+        var options = new VaultOptions { MasterKey = Convert.ToBase64String(_key), AllowLegacyRows = true };
         var log = new RecordingLogger();
 
         var first = await VaultSweep.SweepAsync(db, options, TimeProvider.System, log, TestContext.Current.CancellationToken);
@@ -242,6 +243,74 @@ public sealed class VaultBindingTests : IAsyncDisposable
     }
 
     [Fact]
+    public void OnlyBoundRowsOpenUnlessTheSettingSaysOtherwise()
+    {
+        // ST-186. The default is the rule; an operator who needs the older form says so by name.
+        Assert.False(new VaultOptions().AllowLegacyRows);
+        Assert.False(FromSettings(("Vault:MasterKey", Convert.ToBase64String(_key))).AllowLegacyRows);
+        Assert.True(FromSettings(("Vault:AllowLegacyRows", "true")).AllowLegacyRows);
+    }
+
+    [Fact]
+    public async Task AFirstStartOnAnEmptyDatabaseIsQuietAndRecordsTheVaultClear()
+    {
+        // ST-186. An ordinary deployment sets a master key and nothing else about the vault.
+        var tenant = Guid.NewGuid();
+        await using var db = await OpenAsync();
+        await db.AddTenantsAsync(tenant);
+        var options = FromSettings(("Vault:MasterKey", Convert.ToBase64String(_key)));
+        var vault = new IntegrationVault(db, options, TimeProvider.System);
+        var log = new RecordingLogger();
+
+        var first = await VaultSweep.SweepAsync(db, options, TimeProvider.System, log, TestContext.Current.CancellationToken);
+        await vault.StoreAsync(tenant, "connectwise", "https://na.myconnectwise.net", Secret, TestContext.Current.CancellationToken);
+        var second = await VaultSweep.SweepAsync(db, options, TimeProvider.System, log, TestContext.Current.CancellationToken);
+
+        Assert.All([first, second], swept =>
+        {
+            Assert.Equal(0, swept.Upgraded);
+            Assert.Empty(swept.Suspect);
+            Assert.Empty(swept.Refused);
+            Assert.Empty(swept.NotOpened);
+        });
+        Assert.Empty(log.Lines);
+        Assert.NotNull((await db.VaultStates.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken)).LegacyRowsClearedAt);
+        Assert.Equal(Secret, (await vault.RevealAsync(tenant, "connectwise", TestContext.Current.CancellationToken))?.Secret);
+    }
+
+    [Fact]
+    public async Task ADatabaseWithTheOlderFormIsUpgradedByOneStartWithTheSettingOn()
+    {
+        // ST-186, the operator's path in docs/security/key-rotation.md: a start with the default leaves
+        // the row, names it and says which page helps; one start with the setting on seals it again; with
+        // the setting off again it opens. The first start must not close the way by recording it clear.
+        var tenant = Guid.NewGuid();
+        await using var db = await OpenAsync();
+        await db.AddTenantsAsync(tenant);
+        await SeedLegacyAsync(db, tenant, "connectwise", "https://na.myconnectwise.net", Secret, _key);
+        var key = ("Vault:MasterKey", Convert.ToBase64String(_key));
+        var usual = FromSettings(key);
+        var once = FromSettings(key, ("Vault:AllowLegacyRows", "true"));
+        var log = new RecordingLogger();
+
+        var refused = await VaultSweep.SweepAsync(db, usual, TimeProvider.System, log, TestContext.Current.CancellationToken);
+        _ = await Assert.ThrowsAsync<VaultRowRefusedException>(() => new IntegrationVault(db, usual, TimeProvider.System).RevealAsync(tenant, "connectwise", TestContext.Current.CancellationToken));
+        var warning = Assert.Single(log.Lines);
+        log.Lines.Clear();
+        var upgraded = await VaultSweep.SweepAsync(db, once, TimeProvider.System, log, TestContext.Current.CancellationToken);
+        var after = await VaultSweep.SweepAsync(db, usual, TimeProvider.System, log, TestContext.Current.CancellationToken);
+
+        Assert.Single(refused.Refused);
+        Assert.Equal(LogLevel.Warning, warning.Level);
+        Assert.Contains("docs/security/key-rotation.md", warning.Text, StringComparison.Ordinal);
+        Assert.Equal(1, upgraded.Upgraded);
+        Assert.Empty(after.Refused);
+        Assert.Empty(after.Suspect);
+        Assert.Empty(log.Lines);
+        Assert.Equal(Secret, (await new IntegrationVault(db, usual, TimeProvider.System).RevealAsync(tenant, "connectwise", TestContext.Current.CancellationToken))?.Secret);
+    }
+
+    [Fact]
     public async Task ListingNeverReadsTheSealedColumns()
     {
         // The list shows the last four and the dates. The ciphertext, nonces and wrapped key stay in the
@@ -276,7 +345,7 @@ public sealed class VaultBindingTests : IAsyncDisposable
         var flipped = damaged.SecretCiphertext!.ToArray();
         flipped[0] ^= 0xFF;
         _ = await db.Integrations.Where(i => i.Id == damaged.Id).ExecuteUpdateAsync(set => set.SetProperty(i => i.SecretCiphertext, flipped), TestContext.Current.CancellationToken);
-        var options = new VaultOptions { MasterKey = Convert.ToBase64String(_key) };
+        var options = new VaultOptions { MasterKey = Convert.ToBase64String(_key), AllowLegacyRows = true };
         var log = new RecordingLogger();
 
         var first = await VaultSweep.SweepAsync(db, options, TimeProvider.System, log, TestContext.Current.CancellationToken);
@@ -306,7 +375,7 @@ public sealed class VaultBindingTests : IAsyncDisposable
         var row = await db.Integrations.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
         var log = new RecordingLogger();
 
-        var swept = await VaultSweep.SweepAsync(db, new VaultOptions { MasterKey = Convert.ToBase64String(_key) }, TimeProvider.System, log, TestContext.Current.CancellationToken);
+        var swept = await VaultSweep.SweepAsync(db, new VaultOptions { MasterKey = Convert.ToBase64String(_key), AllowLegacyRows = true }, TimeProvider.System, log, TestContext.Current.CancellationToken);
 
         Assert.Equal(0, swept.Upgraded);
         Assert.Equal([row.Id], swept.NotOpened);
@@ -324,7 +393,7 @@ public sealed class VaultBindingTests : IAsyncDisposable
         await using var db = await OpenAsync(meanwhile);
         await db.AddTenantsAsync(tenant);
         await SeedLegacyAsync(db, tenant, "connectwise", "https://na.myconnectwise.net", Secret, _key);
-        var options = new VaultOptions { MasterKey = Convert.ToBase64String(_key) };
+        var options = new VaultOptions { MasterKey = Convert.ToBase64String(_key), AllowLegacyRows = true };
         meanwhile.Armed = true;
 
         var rewrite = await KeyRotation.UpgradeLegacyAsync(db, options, TimeProvider.System, TestContext.Current.CancellationToken);
@@ -373,6 +442,14 @@ public sealed class VaultBindingTests : IAsyncDisposable
         _ = await db.SaveChangesAsync(TestContext.Current.CancellationToken);
         db.ChangeTracker.Clear();
     }
+
+    /// <summary>The options as the service reads them from its configuration, with only these settings made.</summary>
+    private static VaultOptions FromSettings(params (string Name, string Value)[] settings) =>
+        new ConfigurationBuilder()
+            .AddInMemoryCollection(settings.Select(s => new KeyValuePair<string, string?>(s.Name, s.Value)))
+            .Build()
+            .GetSection(VaultOptions.Section)
+            .Get<VaultOptions>() ?? new VaultOptions();
 
     private static Sealed SealedOf(Integration row) => new(row.SecretCiphertext!, row.SecretNonce!, row.DataKeyWrapped!, row.DataKeyNonce!, row.KeyId!);
 

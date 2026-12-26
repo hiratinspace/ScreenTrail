@@ -655,6 +655,7 @@ public sealed class LiveShell : IAsyncDisposable
             integrations,
             publisher.SearchAsync,
             publisher.PublishAsync,
+            rounding: PipePublisher.Rounding(loaded),
             mapping: new CompanyMapping(publisher.CompaniesAsync, publisher.MapRefusedAsync),
             draftPending: draftPending,
             draftFailure: draftFailure,

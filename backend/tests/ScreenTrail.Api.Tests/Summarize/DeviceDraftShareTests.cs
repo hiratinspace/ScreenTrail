@@ -5,6 +5,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using ScreenTrail.Api.Auth;
 using ScreenTrail.Api.Data;
@@ -64,6 +65,62 @@ public sealed class DeviceDraftShareTests(ApiFixture api) : IClassFixture<ApiFix
         }
 
         Assert.Equal([.. Enumerable.Repeat(HttpStatusCode.OK, 10), HttpStatusCode.PaymentRequired], answers);
+    }
+
+    [Fact]
+    public async Task ADevicesShareHoldsAcrossARestart()
+    {
+        // Two devices, half a dollar each. The service is started again over the same database, and the
+        // rows are all it has to go on (ST-189).
+        var (tenantId, devices) = await SeedAsync(2);
+        using (var before = Host())
+        {
+            using var client = Client(before, tenantId, devices[0]);
+            for (var i = 0; i < 4; i++)
+            {
+                using var response = await client.PostAsJsonAsync(Summarize, Bundle($"s-{i}"), TestContext.Current.CancellationToken);
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            }
+        }
+
+        using var after = Host();
+        using var same = Client(after, tenantId, devices[0]);
+        using var other = Client(after, tenantId, devices[1]);
+        using var fifth = await same.PostAsJsonAsync(Summarize, Bundle("s-4"), TestContext.Current.CancellationToken);
+        using var sixth = await same.PostAsJsonAsync(Summarize, Bundle("s-5"), TestContext.Current.CancellationToken);
+        using var others = await other.PostAsJsonAsync(Summarize, Bundle("s-6"), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, fifth.StatusCode);
+        Assert.Equal(HttpStatusCode.PaymentRequired, sixth.StatusCode);
+        Assert.Contains("This PC", await sixth.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.OK, others.StatusCode);
+        Assert.Equal(5, await RowsAsync(devices[0].DeviceId));
+        Assert.Equal(1, await RowsAsync(devices[1].DeviceId));
+
+        Task<int> RowsAsync(Guid deviceId) => api.UseAsync(db => db.DraftCosts.CountAsync(c => c.TenantId == tenantId && c.DeviceId == deviceId));
+    }
+
+    [Fact]
+    public async Task ARowWithoutADeviceCountsForTheCompanyAndForNoDevice()
+    {
+        // Ninety cents of the dollar on a row that names no device: neither device's half is touched, and
+        // the company has room for one more draft.
+        var (tenantId, devices) = await SeedAsync(2);
+        _ = await api.UseAsync(async db =>
+        {
+            db.DraftCosts.Add(new DraftCost { Id = Guid.NewGuid(), TenantId = tenantId, SessionId = "s-old", Provider = "ten-cent", CostUsd = 0.90m, At = DateTimeOffset.UtcNow });
+            return await db.SaveChangesAsync();
+        });
+        using var host = Host();
+        using var first = Client(host, tenantId, devices[0]);
+        using var second = Client(host, tenantId, devices[1]);
+
+        using var fits = await first.PostAsJsonAsync(Summarize, Bundle("s-1"), TestContext.Current.CancellationToken);
+        using var over = await second.PostAsJsonAsync(Summarize, Bundle("s-2"), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, fits.StatusCode);
+        Assert.Equal(HttpStatusCode.PaymentRequired, over.StatusCode);
+        Assert.Contains("This tenant", await over.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
     }
 
     private static SummarizeBundle Bundle(string sessionId) => new()

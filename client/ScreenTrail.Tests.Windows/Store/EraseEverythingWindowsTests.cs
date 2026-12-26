@@ -25,6 +25,7 @@ public sealed class EraseEverythingWindowsTests : IDisposable
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only.");
         var path = Path.Combine(_directory, Path.GetFileName(DpapiDeviceCredentials.DefaultPath));
         new DpapiDeviceCredentials(path).Save(new DeviceCredential("refresh-secret-1234", "Acme IT", Guid.NewGuid(), DateTimeOffset.UnixEpoch));
+        File.Copy(path, path + ".bak"); // the one before, which a save keeps
         File.WriteAllBytes(path + ".tmp", [0x01, 0x02, 0x03]); // what an interrupted save leaves
         Assert.NotNull(new DpapiDeviceCredentials(path).Load());
 
@@ -32,6 +33,7 @@ public sealed class EraseEverythingWindowsTests : IDisposable
 
         Assert.True(result.Complete);
         Assert.Null(new DpapiDeviceCredentials(path).Load());
+        Assert.False(File.Exists(path + ".bak"));
         Assert.False(File.Exists(path + ".tmp"));
     }
 
@@ -42,29 +44,33 @@ public sealed class EraseEverythingWindowsTests : IDisposable
         var path = Path.Combine(_directory, "device.cred");
         var credentials = new DpapiDeviceCredentials(path);
         credentials.Save(new DeviceCredential("refresh-secret-1234", "Acme IT", Guid.NewGuid(), DateTimeOffset.UnixEpoch));
+        File.Copy(path, path + ".bak");
         File.Copy(path, path + ".tmp");
 
         credentials.Clear();
 
         Assert.Null(credentials.Load());
         Assert.False(File.Exists(path));
+        Assert.False(File.Exists(path + ".bak"));
         Assert.False(File.Exists(path + ".tmp"));
     }
 
     [Fact]
     public void ClearingTheCredentialStillTakesTheCopyWhenTheTokenIsHeldOpen()
     {
-        // Both files hold the token. One that will not go is no reason to leave the other behind; the
+        // All three files hold a token. One that will not go is no reason to leave the others behind; the
         // failure is still reported, so the caller knows the erasure is owed.
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only.");
         var path = Path.Combine(_directory, "device.cred");
         var credentials = new DpapiDeviceCredentials(path);
         credentials.Save(new DeviceCredential("refresh-secret-1234", "Acme IT", Guid.NewGuid(), DateTimeOffset.UnixEpoch));
+        File.Copy(path, path + ".bak");
         File.Copy(path, path + ".tmp");
 
         using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None))
         {
             Assert.ThrowsAny<IOException>(credentials.Clear);
+            Assert.False(File.Exists(path + ".bak"));
             Assert.False(File.Exists(path + ".tmp"));
         }
 

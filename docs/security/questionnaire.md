@@ -100,11 +100,13 @@ numbers and ITINs, API keys and tokens, private key blocks, BitLocker recovery k
 setup key and `otpauth://` secret, password fields, passwords beside a password label (in English and in
 the other languages the sign-in check knows), every cell of a table's Password column, a password in a
 web address, a Wi-Fi key as Windows lists it, the password on a `net use`, `net user`, `psexec -p`,
-`cmdkey`, `-Password`, `--password` or `ConvertTo-SecureString` command line (after `net use`, `net
-user` and `psexec -p` only when it looks like a password), and any patterns the technician adds in
+`cmdkey`, `-Password`, `--password`, `ConvertTo-SecureString`, `curl -u` (or `--proxy-user`),
+`sqlcmd -P` (or `-z`) or `schtasks /rp` (or `/p`) command line (after `net use`, `net user` and `psexec
+-p`, and unquoted on a `sqlcmd` or `schtasks` line that names no account, only when it looks like a password), and any patterns the technician adds in
 Settings (the tenant's policy does not carry patterns yet). In an installed copy the four built-in
-switches (cards, social security numbers, API keys, passwords) cannot be switched off; until the
-tenant's policy can set which rules are required, that is the rule for every installed device. Built and
+switches (cards, social security numbers, API keys, passwords) cannot be switched off, whatever the
+tenant's policy says. Email addresses are masked when the technician switches that on, or for every
+technician when the tenant's policy requires it (ST-192). Built and
 not switched on until measured on real screens: Medicare, passport, driver's licence, bank routing and
 bank account numbers beside their label. Not recognised: names, addresses, dates of birth, phone numbers
 and other free-form personal data, other countries' national ID numbers (a UK National Insurance number,
@@ -143,7 +145,7 @@ EVERYTHING"), and it removes the device's tokens as well as its data: everything
 settings, the cached policy and the crash reports. Only the downloaded speech models stay, since they
 hold nothing about anybody, and the program's own files if it was installed inside that folder. The
 device has to be activated again afterwards; its seat stays counted on the backend until an admin revokes
-it. The same screen exports the audit log with its chain verification.
+it, or until it has not signed in for the deployment's idle limit (60 days by default, ST-181). The same screen exports the audit log with its chain verification.
 
 **2.9 Is deleted data recoverable?**
 Not through ScreenTrail, and not from the database file once SQLite has written the change into it.
@@ -203,8 +205,17 @@ of the technician's reach, but it does not by itself stop the fetch being interc
 `--set-policy` until the web admin is switched on (ST-099). It changes only the fields it names, and lifting a
 locked local-only takes an explicit `--confirm-unlock` *(security review D-02, 2026-11-28)*.
 
-⚠ The policy has no redaction fields yet: it cannot require a rule on or add a pattern. In the meantime an
-installed copy keeps the four built-in rules on whatever its settings say; a change to any redaction
+The policy says which of the five masking rules (social security numbers, cards, API keys, passwords,
+email addresses) are required on every PC (ST-192). It can only add masking: a rule is on when the
+technician switched it on, or the policy requires it, or it is one of the four an installed copy keeps on
+whatever its settings and the policy say. The service applies it to screenshots and speech, shows it
+read-only in Settings and refuses a save that turns a required rule off. A requirement that arrives during
+a session masks from then on; one that is lifted during a session stays until that session has ended.
+Screenshots and transcripts already stored are not masked again. A PC that is offline, or gets an answer
+it cannot read, keeps the last requirement, and one whose kept policy is lost or damaged requires all five
+until the next answer. ⚠ The policy cannot add a pattern of its own yet.
+
+A change to any redaction
 switch, or one that takes a pattern, an excluded app or local-only away, is refused by the service
 unless it comes with a one-use confirmation from the same window; and a settings file that breaks the
 rules or cannot be read is applied at its strictest (local-only on, every rule on), never as the defaults.
@@ -212,7 +223,8 @@ rules or cannot be read is applied at its strictest (local-only on, every rule o
 
 **3.5 ⚠ Does the backend store screenshots?**
 No. There is no table that could hold a frame, a transcript or a note; a bundle is held in memory for one
-request and let go, and the backend's tests count every row in every table before and after a draft.
+request and let go, and the backend's tests count every row in every table before and after a draft and a
+publish. What it writes about a publish is a record with no text in it (5.6).
 *(INV-7. The backend is built and runs locally; it is not yet deployed: ST-007.)*
 
 **3.6 What is the hosted model provider?**
@@ -232,7 +244,7 @@ ids and timings. Nothing unredacted is ever in the bundle to send (INV-1). With 
 its safety checks decline may be run again on a second Anthropic model (Claude Opus 5 or Opus 4.8, chosen by Anthropic) inside the same
 call, and after such a fallback Anthropic keeps a content-hash routing record, not the content, for about
 an hour so the conversation stays on that model (not kept for zero-data-retention organizations). The pictures are sent inline
-rather than uploaded, so none is left in the provider's file storage, and the backend keeps nothing
+rather than uploaded, so none is left in the provider's file storage, and the backend keeps none of it
 (INV-7). A per-tenant daily spending cap is checked before the call. OpenAI could be added behind the same
 interface. *(ST-063; Claude added 2026-10-28.)*
 
@@ -330,6 +342,16 @@ written) and how many rows are missing from the end, so a reader can compare the
 The service writes the JSON export to a file in the same pass that verifies the chain, and the
 technician chooses where to keep it, anywhere outside ScreenTrail's own folder. A copy the UI did not collect is removed by the next export, and by "Delete
 everything".
+
+**5.6 Is there a record of publishes outside the PC?**
+Yes, on the backend, for the company's owner. One row for each publish or retry that is sent on: the
+technician and the PC, the time, the session's id, the ticket's id, the note type, which of the note, the
+time entry and the article were sent, the time entry's minutes, and how many landed and failed. No note
+text, ticket summary, customer name or screenshot; there is no column for them. The owner sees it in the web
+admin (Integrations, Publishes); a technician's sign-in cannot read it, and an owner sees only their own
+company's. Rows are kept for 400 days, then no longer shown and deleted by a daily task. Offboarding the
+company deletes them at once. Backups made earlier hold a copy until they expire. If the row cannot be
+written, the publish still stands and the server's log says a record is missing. *(INV-7, INV-10; ST-188.)*
 
 ---
 

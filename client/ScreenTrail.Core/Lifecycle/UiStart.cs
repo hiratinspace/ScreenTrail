@@ -49,6 +49,31 @@ public static class UiStart
         return !args.Contains(BackgroundFlag, StringComparer.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// What a person who started ScreenTrail is told when it will not run as this process (ST-183): why, and
+    /// what to do. Null when nothing is shown, which is every start nobody asked to see (sign-in, Restart
+    /// Manager) and session 0, which has no screen. The Application log entry is written either way.
+    /// </summary>
+    public static string? RefusalToSay(StartRefusal refusal, IReadOnlyList<string> args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        if (!OpensWindow(args) || args.Contains(MachineSignInFlag, StringComparer.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        return refusal switch
+        {
+            StartRefusal.Elevated =>
+                "ScreenTrail was opened as administrator, and it only runs as an ordinary app, so that it can keep admin windows out of your screenshots."
+                + "\n\nOpen ScreenTrail from the Start menu, without \"Run as administrator\".",
+            StartRefusal.NotTheSessionsUser =>
+                "ScreenTrail was opened as another Windows user, and it only runs as the person who is signed in."
+                + "\n\nOpen ScreenTrail from the Start menu, without \"Run as different user\".",
+            _ => null,
+        };
+    }
+
     /// <summary>The Run value that starts the UI at sign-in.</summary>
     public static string SignInCommand(string executable)
     {
