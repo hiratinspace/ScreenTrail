@@ -305,7 +305,9 @@ public sealed class LiveShell : IAsyncDisposable
             return;
         }
 
-        if (_state.Snapshot.KnownCapture is { State: CaptureStates.DraftReady or CaptureStates.DraftFailed, SessionId: { Length: > 0 } session })
+        // A session that waits for its review (ST-193) is what there is to open, too.
+        if (_state.Snapshot.KnownCapture is { SessionId: { Length: > 0 } session } known
+            && (known.State is CaptureStates.DraftReady or CaptureStates.DraftFailed || ReviewFirstWords.Rests(known)))
         {
             _state.OpenSession(session);
         }
@@ -660,7 +662,8 @@ public sealed class LiveShell : IAsyncDisposable
             draftPending: draftPending,
             draftFailure: draftFailure,
             earlierOutcomes: PipePublisher.Earlier(loaded.PublishOutcomes),
-            reloadEarlier: c => publisher.EarlierAsync(sessionId, c));
+            reloadEarlier: c => publisher.EarlierAsync(sessionId, c),
+            reviewFirst: loaded.ReviewFirst);
         publish.SendEnded = answered => PublishEnded(publish, sessionId, answered);
 
         // ST-077: the ticket number the coordinator read off the window when the session started. The
@@ -702,7 +705,12 @@ public sealed class LiveShell : IAsyncDisposable
             openSettings: () => _state.NavigateToSettings("Integrations"),
             sent: sent,
             retryDraft: c => DraftAgainAsync(id => new RetryDraftCommand { RequestId = id, SessionId = sessionId }, c),
-            draftHere: c => DraftAgainAsync(id => new DraftHereCommand { RequestId = id, SessionId = sessionId }, c));
+            draftHere: c => DraftAgainAsync(id => new DraftHereCommand { RequestId = id, SessionId = sessionId }, c),
+
+            // ST-193: the service holds it until this. Sent, the state says so and the pane is read again.
+            sendForDrafting: loaded.ReviewFirst ? (shown, c) => SendForDraftingAsync(sessionId, shown, c) : null,
+            draftOnItsWay: () => draftPending
+                && (_state.Snapshot.KnownCapture is not { } known || (!known.WaitsForReview(sessionId) && known.HeldSessionId != sessionId)));
         if (session.SuggestedTicket is { } hinted)
         {
             _ = review.Publish.LookUpSuggestedAsync(
@@ -712,6 +720,15 @@ public sealed class LiveShell : IAsyncDisposable
         }
 
         return review;
+    }
+
+    private async Task SendForDraftingAsync(string sessionId, IReadOnlyList<string> shown, CancellationToken ct)
+    {
+        var result = await _connection.SendAsync(id => new SendForDraftingCommand { RequestId = id, SessionId = sessionId, FrameIds = shown }, ct).ConfigureAwait(true);
+        if (!result.Ok)
+        {
+            throw new IOException(string.IsNullOrWhiteSpace(result.Error) ? ConfirmedAction.NotConnected : result.Error);
+        }
     }
 
     /// <summary>A failed draft's two ways on (ST-174). Taken, the pane is read again; refused, it says the service's words.</summary>

@@ -38,6 +38,11 @@ public sealed class ReviewViewModel : IAsyncDisposable
     /// <param name="draftHere">Writes the plain note on this PC instead, the same way.</param>
     /// <param name="draftsWait">Why no draft can be sent now (ST-175), said where the note will be.</param>
     /// <param name="sent">What left this PC for this session (ST-166). Null says it could not be read.</param>
+    /// <param name="sendForDrafting">
+    /// Sends the session for drafting with the screenshots the technician left in (ST-193); throws with the
+    /// service's words when it refuses. Null when the session does not wait for a review.
+    /// </param>
+    /// <param name="draftOnItsWay">Whether its draft is owed now and nothing holds it, asked as a screenshot is changed.</param>
     public ReviewViewModel(
         Session session,
         IReviewFrames? frames,
@@ -55,16 +60,18 @@ public sealed class ReviewViewModel : IAsyncDisposable
         SentViewModel? sent = null,
         Func<CancellationToken, Task>? retryDraft = null,
         Func<CancellationToken, Task>? draftHere = null,
-        string? draftsWait = null)
+        string? draftsWait = null,
+        Func<IReadOnlyList<string>, CancellationToken, Task>? sendForDrafting = null,
+        Func<bool>? draftOnItsWay = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         SessionId = session.SessionId;
         // The envelope's subject line (Spec v0.6.0 §5 S3): the note's own title once there is one.
         Title = string.IsNullOrWhiteSpace(session.Draft?.SuggestedTitle) ? "Review" : session.Draft.SuggestedTitle;
-        Strip = new FilmstripViewModel(session, frames);
+        Strip = new FilmstripViewModel(session, frames, alreadySent: () => SentLine.AlreadySent(SentLine.WentForDrafting(Sent?.Sent, session, draftOnItsWay?.Invoke() ?? false)));
         // The note carries each step's frame (Spec v0.6.0 §5 S3), the strip's own items, so a blur or an
         // exclusion there is what the step's row shows; pressing one opens it enlarged.
-        Note = new NoteEditorViewModel(session, write, confirm, discard, showFrame: OpenFrame, draftPending: draftPending, discardBlocked: discardBlocked, strip: Strip, draftFailure: draftFailure, retryDraft: retryDraft, draftHere: draftHere, draftsWait: draftsWait);
+        Note = new NoteEditorViewModel(session, write, confirm, discard, showFrame: OpenFrame, draftPending: draftPending, discardBlocked: discardBlocked, strip: Strip, draftFailure: draftFailure, retryDraft: retryDraft, draftHere: draftHere, draftsWait: draftsWait, sendForDrafting: sendForDrafting is null ? null : c => SendForDraftingAsync(sendForDrafting, c), sentBefore: sent?.Sent?.Drafting is not null);
 
         // These two lambdas are all that keep the note as it arrived, an excluded frame and a frame inside
         // its undo window out of a publish, and the service trusts the list (T-172).
@@ -143,6 +150,17 @@ public sealed class ReviewViewModel : IAsyncDisposable
         {
             _ = Strip.EnlargeCommand.ExecuteAsync(item);
         }
+    }
+
+    /// <summary>What is sent is what is on screen: a pending delete is made first, and a blur is waited for (ST-193).</summary>
+    private async Task SendForDraftingAsync(Func<IReadOnlyList<string>, CancellationToken, Task> send, CancellationToken ct)
+    {
+        if (await Strip.SettleAsync().ConfigureAwait(true) is { } notYet)
+        {
+            throw new InvalidOperationException(notYet);
+        }
+
+        await send(Strip.IncludedFrameIds, ct).ConfigureAwait(true);
     }
 
     private void OnNoteChanged(object? sender, PropertyChangedEventArgs e)

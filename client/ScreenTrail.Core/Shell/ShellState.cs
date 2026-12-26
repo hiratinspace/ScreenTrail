@@ -28,7 +28,7 @@ public enum ServiceConnection
 /// <param name="Banner">What to show across the top, or null when there is nothing wrong.</param>
 /// <param name="Reviewing">
 /// The session the Review pane shows, or null when there is nothing to review yet. Set by a draft
-/// becoming ready or failing, and by the technician opening a row in History.
+/// becoming ready or failing, by a finished session that waits for its review (ST-193), and by the technician opening a row in History.
 /// </param>
 public sealed record ShellSnapshot(
     ServiceConnection Connection,
@@ -114,8 +114,9 @@ public sealed class ShellState
             // An event arriving while the UI thought it was disconnected means it was wrong, and the
             // service is the authority. Reconnecting on evidence beats waiting for a retry timer.
             _connection = ServiceConnection.Connected;
+            var before = _capture;
             _capture = state;
-            NoticeDraft(state);
+            NoticeDraft(state, before);
         });
     }
 
@@ -140,9 +141,14 @@ public sealed class ShellState
     /// A draft that is ready, or failed, is the session to review, over whatever was open before. The
     /// notification says "Draft ready" and opens the window, and it has to open on that draft.
     /// </summary>
-    private void NoticeDraft(CaptureStateSnapshot state)
+    /// <remarks>
+    /// A session that has just finished and waits for its review (ST-193) is the one to review too, once:
+    /// it can wait for days, and must not take the place of another session opened meanwhile.
+    /// </remarks>
+    private void NoticeDraft(CaptureStateSnapshot state, CaptureStateSnapshot? before)
     {
-        if (state.SessionId is { } id && state.State is CaptureStates.DraftReady or CaptureStates.DraftFailed)
+        var newlyWaiting = ReviewFirstWords.Rests(state) && !(ReviewFirstWords.Rests(before) && before!.SessionId == state.SessionId);
+        if (state.SessionId is { } id && (newlyWaiting || state.State is CaptureStates.DraftReady or CaptureStates.DraftFailed))
         {
             _reviewing = id;
         }

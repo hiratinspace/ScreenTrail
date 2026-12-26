@@ -47,7 +47,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     private int _loads;
 
     /// <summary>What the rail last read the list for, so a snapshot that changes nothing it shows does not read it again.</summary>
-    private (ServiceConnection, string?, string?, ShellView, string?)? _railRead;
+    private (ServiceConnection, string?, string?, ShellView, string?, string)? _railRead;
 
     public ShellViewModel()
         : this(new ShellState())
@@ -280,12 +280,12 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
     /// <summary>
     /// The rail's tab follows the session the pane shows, and the list is read again when something it
     /// shows may have moved: the service answering or going, capture changing state or session, a session
-    /// opened, or another view. Not on a snapshot that changes none of those.
+    /// opened, another view, or a session that starts or stops waiting for a review. Not on a snapshot that changes none of those.
     /// </summary>
     private void ShowRail(ShellSnapshot snapshot)
     {
         Rail.Sync(snapshot.View == ShellView.Review ? snapshot.Reviewing : null);
-        var read = (snapshot.Connection, snapshot.Capture?.State, snapshot.Capture?.SessionId, snapshot.View, snapshot.Reviewing);
+        var read = (snapshot.Connection, snapshot.Capture?.State, snapshot.Capture?.SessionId, snapshot.View, snapshot.Reviewing, ShellPanes.WaitingForReview(snapshot));
         if (_railRead == read)
         {
             return;

@@ -4,6 +4,7 @@ using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ScreenTrail.Core.Review;
+using ScreenTrail.Core.Shell;
 using ScreenTrail.Shared.Schema;
 
 namespace ScreenTrail.UI.Review;
@@ -189,17 +190,21 @@ public sealed partial class FilmstripViewModel : ObservableObject, IDisposable, 
     /// application that is the service, over the pipe; the harness passes nothing and shows no images.</param>
     /// <param name="answerWait">How long leaving Review waits for the service to answer a permanent delete.
     /// Three seconds unless a test says otherwise.</param>
+    /// <param name="alreadySent">What to say when a screenshot is changed after the session went for drafting
+    /// (ST-193), or null when it has not gone. Asked at the change: it can go while the pane is open.</param>
     public FilmstripViewModel(
         Session session,
         IReviewFrames? frames = null,
         TimeProvider? time = null,
-        TimeSpan? answerWait = null)
+        TimeSpan? answerWait = null,
+        Func<string?>? alreadySent = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         _strip = new Filmstrip(session);
         _frames = frames;
         _time = time ?? TimeProvider.System;
         _answerWait = answerWait ?? TimeSpan.FromSeconds(3);
+        _alreadySent = alreadySent ?? (() => null);
         _blur = frames is not null ? new FrameBlur(frames) : null;
 
         _deletes = new UndoWindow<FrameItem>(
@@ -425,6 +430,39 @@ public sealed partial class FilmstripViewModel : ObservableObject, IDisposable, 
 
     public bool HasEditError => EditError is not null;
 
+    private readonly Func<string?> _alreadySent;
+
+    /// <summary>
+    /// Said after a screenshot that was included is left out, deleted or blurred in a session that already
+    /// went for drafting (ST-193): the change takes nothing back. Null otherwise.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSentNotice))]
+    private string? _sentNotice;
+
+    public bool HasSentNotice => SentNotice is not null;
+
+    /// <summary>
+    /// Before the session is sent for drafting (ST-193): a delete still in its undo window is made now, and
+    /// its answer waited for. Returns why it cannot be sent yet, or null.
+    /// </summary>
+    public async Task<string?> SettleAsync()
+    {
+        _deletes.Close();
+        OnPropertyChanged(nameof(UndoToast));
+        OnPropertyChanged(nameof(HasUndoToast));
+        try
+        {
+            await Task.WhenAll([.. _committing]).WaitAsync(_answerWait, _time).ConfigureAwait(true);
+        }
+        catch (TimeoutException)
+        {
+            // Already left out, so it is not sent whatever the answer turns out to be.
+        }
+
+        return _pending.Count > 0 ? ReviewFirstWords.BlurStillRunning : null;
+    }
+
     /// <summary>`Space`. Persisted immediately: the usual reason to exclude is that it must not go out.</summary>
     [RelayCommand]
     private async Task ToggleIncludeAsync(FrameItem? item)
@@ -437,6 +475,7 @@ public sealed partial class FilmstripViewModel : ObservableObject, IDisposable, 
 
         item.Refresh(_strip.Frames.First(cell => cell.Frame.Id == item.Id));
         OnPropertyChanged(nameof(Header));
+        SentNotice = included ? null : _alreadySent();
         if (_frames is null)
         {
             return;
@@ -504,6 +543,11 @@ public sealed partial class FilmstripViewModel : ObservableObject, IDisposable, 
         OnPropertyChanged(nameof(UndoToast));
         OnPropertyChanged(nameof(HasUndoToast));
 
+        if (wasIncluded)
+        {
+            SentNotice = _alreadySent();
+        }
+
         // A frame that was already out has nothing to write. A refusal is said as a refused Space is: if the
         // delete does not land either, the frame is back, included, the next time the session opens.
         if (wasIncluded && _frames is not null)
@@ -532,6 +576,7 @@ public sealed partial class FilmstripViewModel : ObservableObject, IDisposable, 
             return;
         }
 
+        SentNotice = null;
         OnPropertyChanged(nameof(UndoToast));
         OnPropertyChanged(nameof(HasUndoToast));
         if (_frames is null)
@@ -798,6 +843,11 @@ public sealed partial class FilmstripViewModel : ObservableObject, IDisposable, 
 
             // The text panel would otherwise stay open over the text the blur has just withdrawn.
             ShowOcrText = false;
+            if (item.Included)
+            {
+                SentNotice = _alreadySent();
+            }
+
             askAgain = blurred.Image is null;
             return blurred.Image is null ? BlurOutcome.BlurredNotShown : BlurOutcome.Blurred;
         }

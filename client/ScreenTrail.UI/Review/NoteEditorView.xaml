@@ -4,6 +4,7 @@
              xmlns:theme="clr-namespace:ScreenTrail.UI.Theme"
              xmlns:controls="clr-namespace:ScreenTrail.UI.Controls"
              xmlns:review="clr-namespace:ScreenTrail.UI.Review"
+             xmlns:shell="clr-namespace:ScreenTrail.Core.Shell;assembly=ScreenTrail.Core"
              Background="Transparent"
              PreviewKeyDown="OnNoteKeyDown"
              AutomationProperties.Name="Note">
@@ -127,6 +128,54 @@
                        controls:LiveRegion.Setting="Polite"
                        Text="{Binding DraftAgainError}"
                        Visibility="{Binding HasDraftAgainError, Converter={StaticResource Visible}}" />
+        </StackPanel>
+
+        <!-- ST-193: the company asks for a look before the session is sent for drafting. In the note's place,
+             since there is no note until it is sent. The words are ReviewFirstWords'. -->
+        <StackPanel x:Name="ReviewFirstPane"
+                    Grid.Row="2"
+                    Margin="32,0"
+                    VerticalAlignment="Center"
+                    Visibility="{Binding ReviewFirst, Converter={StaticResource Visible}}">
+            <TextBlock Style="{StaticResource Text.SectionHeading}"
+                       HorizontalAlignment="Center"
+                       TextAlignment="Center"
+                       TextWrapping="Wrap"
+                       Text="{x:Static shell:ReviewFirstWords.Heading}" />
+            <TextBlock Margin="0,8,0,0"
+                       Style="{StaticResource Text.Body}"
+                       HorizontalAlignment="Center"
+                       TextAlignment="Center"
+                       TextWrapping="Wrap"
+                       Text="{Binding ReviewFirstState}" />
+            <TextBlock Margin="0,8,0,0"
+                       MaxWidth="560"
+                       Style="{StaticResource Text.Secondary}"
+                       HorizontalAlignment="Center"
+                       TextAlignment="Center"
+                       TextWrapping="Wrap"
+                       Text="{x:Static shell:ReviewFirstWords.WhatIsUsed}" />
+            <WrapPanel Margin="0,8,0,0" HorizontalAlignment="Center">
+                <Button x:Name="LookAtScreenshots"
+                        Margin="4,8,4,0"
+                        Style="{StaticResource Button.Secondary}"
+                        Content="{x:Static shell:ReviewFirstWords.LookButton}"
+                        Command="{Binding ShowAllScreenshotsCommand}"
+                        Visibility="{Binding HasStrip, Converter={StaticResource Visible}}" />
+                <Button x:Name="SendForDrafting"
+                        Margin="4,8,4,0"
+                        Style="{StaticResource Button.Primary}"
+                        Content="{x:Static shell:ReviewFirstWords.SendButton}"
+                        Command="{Binding SendForDraftingCommand}" />
+            </WrapPanel>
+            <TextBlock Margin="0,8,0,0"
+                       Style="{StaticResource Text.Secondary}"
+                       HorizontalAlignment="Center"
+                       TextAlignment="Center"
+                       TextWrapping="Wrap"
+                       controls:LiveRegion.Setting="Polite"
+                       Text="{Binding SendError}"
+                       Visibility="{Binding HasSendError, Converter={StaticResource Visible}}" />
         </StackPanel>
 
         <!-- ST-013: a draft queued for the backend is on its way, not failed, so there is no Retry. Review

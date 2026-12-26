@@ -634,11 +634,11 @@ public sealed partial class HistoryViewModel : ObservableObject
             // The rail's and the receipt's format, not "21:00", which beside a time of day read as another (E-08).
             Durations.InWords(row.DurationMs),
             // The status in the rail's words, glyph and hue (spec v0.6.9 S4): "Partial capture", not "Partial".
-            row.Status.Length == 0 ? row.Status : StatusBadges.Of(row.Status).Word,
+            row.Status.Length == 0 ? row.Status : StatusBadges.Of(row).Word,
             ToolNames.Display(row.Tool),
             row.Frames.ToString(CultureInfo.InvariantCulture),
             SessionHistory.MayMarkPublished(row),
-            row.Status.Length == 0 ? null : StatusBadges.Of(row.Status),
+            row.Status.Length == 0 ? null : StatusBadges.Of(row),
             // Which session it is, from the rail's own fields (review finding R-03).
             InboxRail.SessionLine(row),
             // "Left out", the note's words for the same screenshots, not "purged" (review finding E-05); a

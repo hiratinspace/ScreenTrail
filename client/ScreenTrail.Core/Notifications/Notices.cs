@@ -93,6 +93,9 @@ public static class Notices
                 DraftFailure.Headline,
                 NotificationLevel.Warning),
 
+            // Its company asks for a review first (ST-193), and nothing else will move it on.
+            CaptureStates.DraftPending when ReviewFirstWords.Rests(capture) => ReviewFirstWords.Notice(capture.SessionId),
+
             _ => Queued(waiting),
         };
     }

@@ -61,6 +61,14 @@ public static class SentLine
         }
 
         var details = new List<string>();
+        if (sent.Drafting is { } drafting)
+        {
+            var withheld = Intel.BundleBuilder.Withheld(session);
+            var kept = session.Frames.Count(f => !f.ExcludedByUser && withheld(f));
+            var except = kept == 0 ? "any you left out before it went" : $"{Count(kept, "screenshot")} ScreenTrail withheld and any you left out before it went";
+            details.Add($"{(drafting == DraftingSent.Sent ? "Sent for drafting." : "It may have been sent for drafting: the backend did not answer.")} Every screenshot here counts as sent, except {except}");
+        }
+
         foreach (var (host, bytes) in sent.Hosts.OrderBy(h => h.Key, StringComparer.Ordinal))
         {
             details.Add($"{Size(bytes)} to {host}");
@@ -88,6 +96,33 @@ public static class SentLine
 
         return new SentSummary(Headline(sent, session, published), details);
     }
+
+    /// <summary>
+    /// Whether this session went for drafting (ST-193): <see cref="DraftingSent"/>, or null when nothing says
+    /// it did. A cloud note proves it for a session from before the row that records it; a draft on its way
+    /// that nothing holds may be out right now.
+    /// </summary>
+    /// <param name="onItsWay">A draft is owed and is neither held nor waiting for a review.</param>
+    public static string? WentForDrafting(SentReported? sent, Session session, bool onItsWay)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        return sent?.Drafting
+            ?? (session.LocalOnly ? null
+                : session.Draft is { Source: DraftSource.Cloud } ? DraftingSent.Sent
+                : session.Draft is null && onItsWay ? DraftingSent.Unanswered
+                : null);
+    }
+
+    /// <summary>
+    /// Said when a screenshot is left out, deleted or blurred after that: the change is for this PC and the
+    /// ticket, and takes nothing back. Null when the session has not gone.
+    /// </summary>
+    public static string? AlreadySent(string? drafting) => drafting switch
+    {
+        null => null,
+        DraftingSent.Sent => "This session was already sent for drafting, so this screenshot counts as sent. Your change is for this PC and the ticket.",
+        _ => "This session may already have been sent for drafting, so this screenshot counts as sent. Your change is for this PC and the ticket.",
+    };
 
     private static string Headline(SentReported sent, Session session, bool published)
     {

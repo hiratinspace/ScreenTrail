@@ -1,3 +1,6 @@
+using ScreenTrail.Core.Shell;
+using ScreenTrail.Shared.Ipc;
+
 namespace ScreenTrail.Core.History;
 
 /// <summary>
@@ -47,6 +50,18 @@ public static class StatusBadges
         // A state this build does not know: its own word, with the info glyph, and no hue that claims anything.
         var word = string.IsNullOrWhiteSpace(status) ? "Unknown" : char.ToUpperInvariant(status[0]) + status[1..];
         return new StatusBadge(word, "", "Neutral");
+    }
+
+    /// <summary>
+    /// A row's badge. A session with no draft that waits for its technician's review (ST-193) says what to
+    /// do about it, in the hue of a draft to check.
+    /// </summary>
+    public static StatusBadge Of(SessionRow row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return row.WaitingForReview && SessionHistory.KnownStatus(row.Status) == SessionStatus.Pending
+            ? Draft with { Word = ReviewFirstWords.Badge }
+            : Of(row.Status);
     }
 
     public static StatusBadge Of(SessionStatus status) => status switch

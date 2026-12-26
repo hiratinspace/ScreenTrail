@@ -72,7 +72,7 @@ public sealed partial class InboxRowViewModel : ObservableObject
         Badge = item.Badge ?? string.Empty;
 
         // The same word, glyph and hue the All sessions table draws (spec v0.6.9 S4).
-        var badge = StatusBadges.Of(item.Row.Status);
+        var badge = StatusBadges.Of(item.Row);
         (BadgeTone, BadgeGlyph) = (badge.Tone, badge.Glyph);
         Full = string.Join(Environment.NewLine, new[] { item.Title, item.Subtitle, item.Meta }.Where(w => !string.IsNullOrEmpty(w)));
         Spoken = item.Spoken;
