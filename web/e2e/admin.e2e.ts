@@ -198,6 +198,13 @@ test('an owner signs up, invites a technician, sees the device, revokes it, sets
     await expect(page.getByLabel('Always mask email addresses')).not.toBeChecked();
     await page.getByLabel('Always mask email addresses').check();
     await expectAccessible(page, 'policy, masking');
+
+    // ST-196: a long company name and address wrap, so on a phone the page is no wider than the screen.
+    const size = page.viewportSize()!;
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 'policy, wider than a phone by').toBe(0);
+    expect((await page.getByRole('navigation', { name: 'Admin sections' }).boundingBox())!.height, 'the sections, above the page').toBeLessThan(140);
+    await page.setViewportSize(size);
     const saved = page.waitForResponse((r) => r.url().endsWith('/v1/admin/policy') && r.request().method() === 'PUT');
     await page.getByRole('button', { name: 'Save policy' }).click();
     expect((await saved).status()).toBe(200);
