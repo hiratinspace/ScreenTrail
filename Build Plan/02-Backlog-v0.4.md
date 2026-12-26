@@ -3074,6 +3074,16 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** Nothing.
 - **Status:** Built (2026-12-25), draft pull request #513, not merged.
 
+### **ST-197 · The website's build tools use the current CSS and HTML parsers**
+- **Why:** The site builder's SVG tool still asked for older versions of two parsers that have since been corrected.
+- **Acceptance criteria:**
+  - AC1 `npm audit` in `site/` reports nothing.
+  - AC2 The built site is the same, file for file.
+  - AC3 The SVG tool still works with them. The versions are named under `overrides` in `site/package.json` and can go once the tool asks for them itself.
+- **Blocked By:** Nothing.
+- **Laptop:** Nothing.
+- **Status:** Built (2026-12-26), draft pull request #514, not merged.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
