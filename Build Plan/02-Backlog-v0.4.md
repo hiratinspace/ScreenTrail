@@ -2897,7 +2897,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC9 `docs/dev/web-admin.md` and `docs/dev/deploy.md` describe it.
 - **Blocked By:** ST-181.
 - **Laptop:** Nothing.
-- **Status:** Building.
+- **Status:** Built (2026-12-25), draft pull request #506, not merged. Merge after ST-181. Has not run on a deployed server.
 
 ---
 
