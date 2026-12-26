@@ -33,16 +33,33 @@ public sealed class ReviewFirstTests
     }
 
     [Fact]
+    public async Task ARequestFromAnEarlierVersionIsNotSaidToBeUnsentAndNeitherIsARecordThatCannotBeRead()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only.");
+        var session = Session(draft: null, Frames(1));
+        foreach (var record in new[] { Sent(null) with { Hosts = new Dictionary<string, long> { ["host.example"] = 2048 } }, Sent(null) with { Unanswered = 1 }, null })
+        {
+            await using var review = new ReviewViewModel(session, new RecordingFrames(), draftPending: true, sent: new SentViewModel(session, record), sendForDrafting: (_, _) => Task.CompletedTask);
+            Assert.Equal(ReviewFirstWords.SentBefore, review.Note.ReviewFirstState);
+        }
+
+        await using var none = new ReviewViewModel(session, new RecordingFrames(), draftPending: true, sent: new SentViewModel(session, Sent(null)), sendForDrafting: (_, _) => Task.CompletedTask);
+        Assert.Equal(ReviewFirstWords.NothingSent, none.Note.ReviewFirstState);
+    }
+
+    [Fact]
     public async Task WhatIsSentIsWhatTheTechnicianLeftInAndAPendingDeleteIsMadeFirst()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only.");
         var frames = new RecordingFrames();
         IReadOnlyList<string>? shown = null;
         var deletedFirst = false;
+        var session = Session(draft: null, Frames(3));
         await using var review = new ReviewViewModel(
-            Session(draft: null, Frames(3)),
+            session,
             frames,
             draftPending: true,
+            sent: new SentViewModel(session, Sent(null)),
             sendForDrafting: (ids, _) =>
             {
                 (shown, deletedFirst) = (ids, frames.Deleted.Contains("f3"));

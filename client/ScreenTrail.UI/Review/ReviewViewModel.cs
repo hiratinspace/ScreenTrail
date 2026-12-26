@@ -71,7 +71,7 @@ public sealed class ReviewViewModel : IAsyncDisposable
         Strip = new FilmstripViewModel(session, frames, alreadySent: () => SentLine.AlreadySent(SentLine.WentForDrafting(Sent?.Sent, session, draftOnItsWay?.Invoke() ?? false)));
         // The note carries each step's frame (Spec v0.6.0 §5 S3), the strip's own items, so a blur or an
         // exclusion there is what the step's row shows; pressing one opens it enlarged.
-        Note = new NoteEditorViewModel(session, write, confirm, discard, showFrame: OpenFrame, draftPending: draftPending, discardBlocked: discardBlocked, strip: Strip, draftFailure: draftFailure, retryDraft: retryDraft, draftHere: draftHere, draftsWait: draftsWait, sendForDrafting: sendForDrafting is null ? null : c => SendForDraftingAsync(sendForDrafting, c), sentBefore: sent?.Sent?.Drafting is not null);
+        Note = new NoteEditorViewModel(session, write, confirm, discard, showFrame: OpenFrame, draftPending: draftPending, discardBlocked: discardBlocked, strip: Strip, draftFailure: draftFailure, retryDraft: retryDraft, draftHere: draftHere, draftsWait: draftsWait, sendForDrafting: sendForDrafting is null ? null : c => SendForDraftingAsync(sendForDrafting, c), sentBefore: SentLine.WentForDrafting(sent?.Sent, session, onItsWay: false) is not null);
 
         // These two lambdas are all that keep the note as it arrived, an excluded frame and a frame inside
         // its undo window out of a publish, and the service trusts the list (T-172).

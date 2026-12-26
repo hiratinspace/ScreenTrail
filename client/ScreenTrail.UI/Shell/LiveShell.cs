@@ -617,8 +617,9 @@ public sealed class LiveShell : IAsyncDisposable
     }
 
     /// <summary>
-    /// The Review pane for one session, everything over the pipe (ST-085 remainder). Null when the
-    /// service would not hand the session over, which the shell shows as a sentence rather than a crash.
+    /// The Review pane for one session, everything over the pipe (ST-085 remainder). Null, or the reason when
+    /// it has one for the technician, when the service would not hand the session over, which the shell shows
+    /// as a sentence rather than a crash.
     ///
     /// The note's save goes back the same way, and a save the service refused is thrown so the editor
     /// shows "Not saved: retrying" (Spec v0.4.3) instead of a tick over a note that never landed.
@@ -630,13 +631,13 @@ public sealed class LiveShell : IAsyncDisposable
         // on screen (below).
         var frames = new PipeReviewFrames(_connection);
         var publisher = new PipePublisher(_connection);
-        var loading = frames.LoadAsync(sessionId, ct);
+        var loading = frames.OpenAsync(sessionId, ct);
         var asking = publisher.IntegrationsAsync(ct);
         await Task.WhenAll(loading, asking).ConfigureAwait(true);
-        var loaded = await loading.ConfigureAwait(true);
+        var (loaded, why) = await loading.ConfigureAwait(true);
         if (loaded?.Session is not { } session)
         {
-            return null;
+            return why;
         }
 
         // ST-013: a draft still on its way says so, rather than that it could not be drafted.
@@ -709,8 +710,7 @@ public sealed class LiveShell : IAsyncDisposable
 
             // ST-193: the service holds it until this. Sent, the state says so and the pane is read again.
             sendForDrafting: loaded.ReviewFirst ? (shown, c) => SendForDraftingAsync(sessionId, shown, c) : null,
-            draftOnItsWay: () => draftPending
-                && (_state.Snapshot.KnownCapture is not { } known || (!known.WaitsForReview(sessionId) && known.HeldSessionId != sessionId)));
+            draftOnItsWay: () => draftPending && SentLine.MayBeOut(_state.Snapshot.KnownCapture, sessionId));
         if (session.SuggestedTicket is { } hinted)
         {
             _ = review.Publish.LookUpSuggestedAsync(

@@ -434,13 +434,13 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
             return;
         }
 
-        if (pane is null)
+        if (pane is null or Core.Review.ReviewNotOpened)
         {
             _review.Hold(null);
             _panes.Failed(sessionId);
             if (_panes.View == ShellView.Review)
             {
-                Content = "The capture service could not hand over that session. Open it again from All sessions.";
+                Content = (pane as Core.Review.ReviewNotOpened)?.Words ?? "The capture service could not hand over that session. Open it again from All sessions.";
             }
 
             return;
