@@ -110,7 +110,7 @@ public sealed class ApplicationRestartTests
     [Fact]
     public void TheUiChecksItselfBeforeItRegistersOrConnects()
     {
-        // The same StartGuard as the service: an elevated or foreign UI exits quietly, with an Application log
+        // The same StartGuard as the service: an elevated or foreign UI exits with an Application log
         // entry, before it registers for restart or makes the live shell.
         var app = File.ReadAllText(Repo.File("client", "ScreenTrail.UI", "App.xaml.cs"));
 
@@ -124,6 +124,31 @@ public sealed class ApplicationRestartTests
         var exits = app.IndexOf("Shutdown(0);", guard, StringComparison.Ordinal);
         Assert.True(refused > guard && exits > refused && exits < app.IndexOf(UiRegister, StringComparison.Ordinal), "a refused UI does not exit before it registers");
         Assert.True(app.IndexOf("RefusalEventLog.Write(unfit, ui: true)", guard, StringComparison.Ordinal) is var logged && logged > refused && logged < exits, "a refused UI is not recorded");
+    }
+
+    [Fact]
+    public void ARefusedUiShowsOneBoxAfterItIsRecordedAndHasStartedNothingElse()
+    {
+        // ST-183: whether and what it says is UiStart's decision. While the box is up an elevated process does
+        // nothing but show it, so the check comes before the settings are read and the theme is followed; and
+        // CI's renders, where nobody could close a box, are not asked.
+        var app = File.ReadAllText(Repo.File("client", "ScreenTrail.UI", "App.xaml.cs"));
+
+        var guard = app.IndexOf("StartGuard.Decide(", StringComparison.Ordinal);
+        var notTheHarness = app.LastIndexOf("if (!harness)", guard, StringComparison.Ordinal);
+        Assert.True(notTheHarness > 0 && !app[notTheHarness..guard].Contains('}', StringComparison.Ordinal), "the check is not the application's alone");
+
+        var logged = app.IndexOf("RefusalEventLog.Write(unfit, ui: true)", guard, StringComparison.Ordinal);
+        var asks = app.IndexOf("UiStart.RefusalToSay(unfit, e.Args) is { } said", guard, StringComparison.Ordinal);
+        var box = app.IndexOf("MessageBox.Show(said,", guard, StringComparison.Ordinal);
+        var exits = app.IndexOf("Shutdown(0);", guard, StringComparison.Ordinal);
+        Assert.True(logged < asks && asks < box && box < exits, "the refusal is not recorded, then said, then ended");
+        Assert.Equal(box, app.LastIndexOf("MessageBox.Show(", StringComparison.Ordinal));
+
+        foreach (var later in new[] { "ThemeManager.Apply(", "ThemeManager.Follow(", "ThemeManager.FollowSystem(", "ShellPreferencesStore(", "SingleInstance.Take(", UiRegister, "new Shell.LiveShell()" })
+        {
+            Assert.True(app.IndexOf(later, StringComparison.Ordinal) > exits, $"'{later}' comes before the refusal ends");
+        }
     }
 
     [Fact]

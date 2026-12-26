@@ -3005,6 +3005,20 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** Nothing. AC7 runs on hosted Windows CI.
 - **Status:** Built (2026-12-25), draft pull request #496, not merged. Waiting on the Windows checks.
 
+### **ST-183 · Say why ScreenTrail will not start as administrator or as another user**
+- **Why:** A person who opens ScreenTrail with "Run as administrator" saw nothing happen. Only the Windows Application log said why.
+- **Acceptance criteria:**
+  - AC1 GIVEN a person opens ScreenTrail as administrator, or as another Windows user, WHEN it will not run that way, THEN one message box says why in one sentence and what to do in another, and closing it ends the process.
+  - AC2 A start nobody asked to see shows nothing: at sign-in, by Restart Manager, or any start with `--background`. Neither does a start in session 0.
+  - AC3 The Application log entry is written in every case.
+  - AC4 While the box is up nothing else has started: no settings read, no tray icon, no pipe, no registration for restart.
+  - AC5 The screenshot harnesses CI starts are never asked.
+  - AC6 The UX specification has the words.
+  - AC7 (Windows) Open it with "Run as administrator" and with "Run as different user", then normally. By keyboard and with Narrator.
+- **Blocked By:** Nothing.
+- **Laptop:** AC7
+- **Status:** Built (2026-12-25), draft pull request #497, not merged. Waiting on the Windows checks.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)

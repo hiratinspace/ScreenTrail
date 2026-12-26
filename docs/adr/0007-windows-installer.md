@@ -176,7 +176,8 @@ install or upgrade; the service starts at the next sign-in, which is what the ti
   refuses. **A refusal is recorded** in the Application log (source `ScreenTrail`, event 1100 and up for
   the service, 1200 and up for the UI, the fixed sentence as its only text), written with
   `RegisterEventSource`, which needs no administrator rights and no registered source; standard error
-  goes nowhere in an installed build. Not yet seen: the laptop check, an elevated third-party installer
+  goes nowhere in an installed build. **The UI also tells a person who opened it** (ST-183): one message
+  box with why and what to do, only for a start without `--background`, decided in `UiStart`. Not yet seen: the laptop check, an elevated third-party installer
   closing the service with UAC on, and Restart Manager's restarted copy at Medium or exited and recorded.
 - **Windows Installer removes what it installed**: the files, the machine Run value, the shortcut.
 - **On uninstall, and never during an upgrade**, the installed service runs once in an uninstall mode,
