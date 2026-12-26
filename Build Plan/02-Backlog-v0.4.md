@@ -3050,6 +3050,20 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** AC9
 - **Status:** Built (2026-12-25), draft pull request #501, not merged. AC9 needs Windows.
 
+### **ST-194 · The database has checked every stored row against its company**
+- **Why:** Since ST-180 the database refuses a new row that belongs to no company, or a device with a technician of another. The rows stored before that were not read. Now they are, once, and the eight keys cover every row.
+- **Acceptance criteria:**
+  - AC1 GIVEN an empty database, or one at the ST-180 migration whose rows all have their company, WHEN `migrate` runs, THEN all eight keys are marked validated and not one stored value has changed.
+  - AC2 GIVEN a stored row that a key would refuse, in any of the seven tables, WHEN `migrate` runs, THEN it stops. Its message says which tables and how many rows, and nothing from the rows. No row, key or migration record has changed.
+  - AC3 GIVEN AC2, WHEN the rows have been dealt with and `migrate` runs again, THEN it succeeds.
+  - AC4 Reads, activations, inserts, updates and the offboarding of a company go on while it runs. It waits at most 5 seconds for a lock, then gives up and changes nothing.
+  - AC5 Going down one migration and up again works, and so does going back past ST-180 and up again. The model has no change without a migration.
+  - AC6 `docs/dev/deploy.md` says what to check first, what to expect and what to do when it stops.
+  - AC7 Nothing else changes: no other schema change, and `Devices:TokenRotation` stays `report`.
+- **Blocked By:** ST-180.
+- **Laptop:** Nothing.
+- **Status:** Built (2026-12-25), draft pull request #510, not merged. Has not run on a deployed server.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)

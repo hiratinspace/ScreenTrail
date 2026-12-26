@@ -6,14 +6,15 @@
 --
 --   docker compose exec -T postgres psql -U screentail -d screentail -v ON_ERROR_STOP=1 < checks/pre-migration.sql
 --
--- It runs before and after the ST-180 migration, on any database that has the ten migrations up to
+-- It runs before and after the ST-180 and ST-194 migrations, on any database that has the ten migrations up to
 -- 20261116154122_IntegrationChangesAndVaultBinding.
 
 BEGIN TRANSACTION READ ONLY;
 
 -- 1. Rows whose tenant is not there, and devices whose technician is not one of the device's tenant.
 --    Expect 0 on every line. The ST-180 migration applies whatever they say, and holds only rows written
---    from then on to its keys.
+--    from then on to its keys. The ST-194 migration, which makes those keys cover every row, stops unless
+--    all are 0, and names the same lines.
 SELECT 'devices' AS rows_without_their_tenant, count(*) FROM devices x WHERE NOT EXISTS (SELECT 1 FROM tenants t WHERE t."Id" = x."TenantId")
 UNION ALL SELECT 'integrations', count(*) FROM integrations x WHERE NOT EXISTS (SELECT 1 FROM tenants t WHERE t."Id" = x."TenantId")
 UNION ALL SELECT 'integration_changes', count(*) FROM integration_changes x WHERE NOT EXISTS (SELECT 1 FROM tenants t WHERE t."Id" = x."TenantId")
@@ -62,7 +63,8 @@ UNION ALL SELECT 'integration_changes, technician', count(*) FROM integration_ch
 -- 8. Credentials in the form that docs/security/key-rotation.md calls legacy.
 SELECT count(*) AS legacy_credentials FROM integrations WHERE "BindingVersion" = 0 AND "SecretCiphertext" IS NOT NULL;
 
--- 9. Keys that do not cover the rows written before them. None before the ST-180 migration, eight after it.
+-- 9. Keys that do not cover the rows written before them. None before the ST-180 migration, eight after it,
+--    none again after the ST-194 migration.
 SELECT conrelid::regclass::text AS table_name, conname AS key_name FROM pg_constraint WHERE contype = 'f' AND NOT convalidated ORDER BY 1, 2;
 
 ROLLBACK;

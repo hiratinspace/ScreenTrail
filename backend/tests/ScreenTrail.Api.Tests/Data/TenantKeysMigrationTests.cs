@@ -19,9 +19,12 @@ public sealed class TenantKeysMigrationTests
 
     private const string After = "20261226011105_TenantKeysAndSettings";
 
-    private const string Acme = "aaaaaaaa-0000-0000-0000-000000000001";
+    /// <summary>The one after it, which a full run applies too (<see cref="ValidateTenantKeysMigrationTests"/>).</summary>
+    private const string Next = "20261226052448_ValidateTenantKeys";
 
-    private const string Birch = "bbbbbbbb-0000-0000-0000-000000000001";
+    internal const string Acme = "aaaaaaaa-0000-0000-0000-000000000001";
+
+    internal const string Birch = "bbbbbbbb-0000-0000-0000-000000000001";
 
     /// <summary>A tenant id no row in tenants has.</summary>
     private const string Nobody = "eeeeeeee-0000-0000-0000-000000000001";
@@ -31,7 +34,7 @@ public sealed class TenantKeysMigrationTests
         ["draft_costs", "session_metrics", "policies", "company_mappings", "integration_changes", "integrations", "invites", "devices", "users", "owners"];
 
     /// <summary>The keys on tables that already held rows.</summary>
-    private static readonly string[] KeysForNewRowsOnly =
+    internal static readonly string[] KeysForNewRowsOnly =
     [
         "company_mappings|FK_company_mappings_tenants_TenantId",
         "devices|FK_devices_tenants_TenantId",
@@ -44,7 +47,7 @@ public sealed class TenantKeysMigrationTests
     ];
 
     /// <summary>Two tenants with a row of every kind, in the columns the schema had before this migration.</summary>
-    private const string Rows = $"""
+    internal const string Rows = $"""
         INSERT INTO tenants ("Id", "Name", "CreatedAt", "Seats", "DisabledAt") VALUES
             ('{Acme}', 'Acme IT', '2026-10-01Z', 5, NULL),
             ('{Birch}', 'Birch IT', '2026-10-02Z', 3, '2026-12-01Z');
@@ -87,7 +90,7 @@ public sealed class TenantKeysMigrationTests
         """;
 
     /// <summary>One row in each table for a tenant that is not there, and a device paired with another tenant's technician.</summary>
-    private const string RowsWithoutTheirTenant = $"""
+    internal const string RowsWithoutTheirTenant = $"""
         INSERT INTO devices ("Id", "TenantId", "UserId", "Name", "TokenHash", "ActivatedAt", "LastSeenAt", "RevokedAt") VALUES
             ('eeeeeeee-0000-0000-0000-0000000000d1', '{Nobody}', 'aaaaaaaa-0000-0000-0000-000000000011', 'NO-TENANT', repeat('e1', 32), '2026-10-03Z', NULL, NULL),
             ('eeeeeeee-0000-0000-0000-0000000000d2', '{Acme}', 'bbbbbbbb-0000-0000-0000-000000000011', 'MISPAIRED', repeat('e2', 32), '2026-10-03Z', NULL, NULL);
@@ -258,7 +261,7 @@ public sealed class TenantKeysMigrationTests
 
         _ = await database.RunAsync("DROP TRIGGER refuse ON integrations");
         var applied = await DatabaseMigrator.ApplyAsync(database.ConnectionString, TestContext.Current.CancellationToken);
-        Assert.Equal([After], applied);
+        Assert.Equal([After, Next], applied);
     }
 
     [Fact]
@@ -268,12 +271,12 @@ public sealed class TenantKeysMigrationTests
         _ = await database.RunAsync(Rows);
         var columns = await OldColumnsAsync(database);
         var schemaBefore = await SchemaAsync(database);
-        Assert.Equal([After], await DatabaseMigrator.ApplyAsync(database.ConnectionString, TestContext.Current.CancellationToken));
+        await database.MigrateAsync(After);
         var schemaAfter = await SchemaAsync(database);
         var stored = await ContentsAsync(database, columns);
         var tokens = await database.RowsAsync("""SELECT "Id", "TokenHash" FROM device_tokens ORDER BY 1""");
 
-        Assert.Empty(await DatabaseMigrator.ApplyAsync(database.ConnectionString, TestContext.Current.CancellationToken));
+        await database.MigrateAsync(After);
         Assert.Equal(schemaAfter, await SchemaAsync(database));
         Assert.Equal(tokens, await database.RowsAsync("""SELECT "Id", "TokenHash" FROM device_tokens ORDER BY 1"""));
 
@@ -431,7 +434,7 @@ public sealed class TenantKeysMigrationTests
     private static string Minute(string column) => $"""to_char("{column}" AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI')""";
 
     /// <summary>One statement for each row of the seed's inserts, so that each can be refused on its own.</summary>
-    private static IEnumerable<string> Inserts(string sql)
+    internal static IEnumerable<string> Inserts(string sql)
     {
         foreach (var statement in sql.Split(";", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
@@ -444,7 +447,7 @@ public sealed class TenantKeysMigrationTests
     }
 
     /// <summary>Every table and the columns it has now, but for the one the migration empties.</summary>
-    private static async Task<IReadOnlyDictionary<string, string>> OldColumnsAsync(PostgresDatabase database) =>
+    internal static async Task<IReadOnlyDictionary<string, string>> OldColumnsAsync(PostgresDatabase database) =>
         (await database.RowsAsync("""
             SELECT c.table_name, string_agg(quote_ident(c.column_name), ', ' ORDER BY c.ordinal_position)
             FROM information_schema.columns c JOIN information_schema.tables t USING (table_schema, table_name)
@@ -453,7 +456,7 @@ public sealed class TenantKeysMigrationTests
             """)).ToDictionary(row => row.Split('|')[0], row => row.Split('|')[1], StringComparer.Ordinal);
 
     /// <summary>Every row of each table as text, sorted: byte for byte what the columns hold.</summary>
-    private static async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> ContentsAsync(PostgresDatabase database, IReadOnlyDictionary<string, string> columns)
+    internal static async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> ContentsAsync(PostgresDatabase database, IReadOnlyDictionary<string, string> columns)
     {
         var contents = new SortedDictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
         foreach (var (table, names) in columns)
@@ -465,7 +468,7 @@ public sealed class TenantKeysMigrationTests
     }
 
     /// <summary>How many rows the tenant has in each table with a TenantId.</summary>
-    private static async Task<IReadOnlyDictionary<string, int>> CountsAsync(PostgresDatabase database, string tenant)
+    internal static async Task<IReadOnlyDictionary<string, int>> CountsAsync(PostgresDatabase database, string tenant)
     {
         var tables = await database.RowsAsync("""
             SELECT c.table_name FROM information_schema.columns c JOIN information_schema.tables t USING (table_schema, table_name)
@@ -481,14 +484,14 @@ public sealed class TenantKeysMigrationTests
     }
 
     /// <summary>Columns, constraints and indexes, as the server describes them.</summary>
-    private static async Task<IReadOnlyList<string>> SchemaAsync(PostgresDatabase database) =>
+    internal static async Task<IReadOnlyList<string>> SchemaAsync(PostgresDatabase database) =>
     [
         .. await database.RowsAsync("SELECT table_name, column_name, data_type, character_maximum_length, is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'public' ORDER BY 1, 2"),
         .. await database.RowsAsync("SELECT conrelid::regclass::text, conname::text, pg_get_constraintdef(oid) FROM pg_constraint WHERE connamespace = 'public'::regnamespace ORDER BY 1, 2"),
         .. await database.RowsAsync("SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' ORDER BY 1"),
     ];
 
-    private static async Task WaitForABlockedLockAsync(PostgresDatabase database)
+    internal static async Task WaitForABlockedLockAsync(PostgresDatabase database)
     {
         for (var i = 0; i < 100; i++)
         {
@@ -500,10 +503,10 @@ public sealed class TenantKeysMigrationTests
             await Task.Delay(50, TestContext.Current.CancellationToken);
         }
 
-        Assert.Fail("The migration never waited for the activation's lock.");
+        Assert.Fail("The migration never waited for a lock.");
     }
 
-    private static string RepositoryRoot()
+    internal static string RepositoryRoot()
     {
         for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
         {
