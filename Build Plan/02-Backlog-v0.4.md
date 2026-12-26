@@ -2867,6 +2867,20 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** Nothing.
 - **Status:** Built (2026-12-25), draft pull request #495, not merged. Has not run on a deployed server.
 
+### **ST-182 · The sign-in survives a power loss while it is being written**
+- **Why:** A PC that loses power while its sign-in is saved should come back signed in, not ask for a new invite.
+- **Acceptance criteria:**
+  - AC1 The new file is flushed to the disk before it replaces the old one. The credential it replaces is kept beside it, protected the same way.
+  - AC2 GIVEN a power loss between any two steps of a save, WHEN ScreenTrail starts again, THEN the PC signs in with a credential the backend still accepts.
+  - AC3 A damaged file falls back to the one before it, and the next sign-in mends it. A file that opens always wins. One that another program is holding is waited for, not answered from the backup.
+  - AC4 A file that is missing was removed: the PC is not activated, and the backup is removed as well.
+  - AC5 An activation for another company, device or person removes the earlier backup before it writes anything.
+  - AC6 "Delete everything", the uninstall of a signed-in technician and the uninstall of one who is not signed in all remove the backup, and a start is blocked while an erasure still owes it (INV-12).
+  - AC7 (Windows) The same with real DPAPI and a file held open by another program, and the installer's smoke test finds no backup after the uninstall.
+- **Blocked By:** ST-179.
+- **Laptop:** Nothing. AC7 runs on hosted Windows CI.
+- **Status:** Building.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
