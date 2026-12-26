@@ -71,7 +71,7 @@ public sealed partial class ActivationViewModel : ObservableObject
         Problem = _panel.Problem ?? string.Empty;
         ProblemVisibility = Problem.Length == 0 || _panel.Code.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         CanActivate = _panel.CanActivate;
-        FormVisibility = _panel.Activated ? Visibility.Collapsed : Visibility.Visible;
-        ActivatedVisibility = _panel.Activated ? Visibility.Visible : Visibility.Collapsed;
+        FormVisibility = _panel.NeedsCode ? Visibility.Visible : Visibility.Collapsed;
+        ActivatedVisibility = _panel.NeedsCode ? Visibility.Collapsed : Visibility.Visible;
     }
 }

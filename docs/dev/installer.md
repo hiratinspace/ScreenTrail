@@ -422,7 +422,10 @@ later repair (review finding C-01); the setup program does this for you by cachi
 
   The service reads it when it starts, at the next sign-in. Without it nothing is sent, sessions are
   drafted on the device, and the device card in Settings and the diagnostics panel say that an
-  administrator sets the address.
+  administrator sets the address. The service holds the value to the same rule as the install (`https://`
+  with a host name, no user name, password or query; a port and a path are taken), whoever wrote it
+  (ST-198). One that breaks the rule is not used, and those two places say that an address is set but
+  cannot be used, without showing it.
 
 - **Upgrading from a build that used `SCREENTRAIL_BACKEND`:** builds before the 2026-11-15 security review
   also read the address from that environment variable. An installed copy no longer does, so a machine
@@ -641,12 +644,12 @@ installed service is about 150 ms (smoke test).
 
 **For a technician who is signed in at that moment:** their whole ScreenTrail data folder,
 `%LOCALAPPDATA%\ScreenTrail`: the recorded sessions and drafts, the store's key, the device's sign-in
-token, the speech models, settings and crash reports. The key and the token go first. It runs with that
+token and the name and id of its company, the speech models, settings and crash reports. The key and the token go first. It runs with that
 technician's own rights.
 
 **For a technician who is not signed in** (an RMM uninstall at night, a colleague's account on a shared
-machine): the store's key, the device's sign-in token and its temporary file, and the pipe token are
-removed, and nothing else. **The recorded sessions and drafts stay on disk but can no longer be read**:
+machine): the store's key, the device's sign-in token with its backup and temporary file, the pipe token
+and the note of which company the PC belongs to (`device.company`) are removed, and nothing else. **The recorded sessions and drafts stay on disk but can no longer be read**:
 they are encrypted, and the key is gone. Also left in their folder: files with no session content
 (settings, the cached tenant policy, the UI's preferences, the speech models, stack-only crash reports),
 and the folder itself. They, or an administrator, delete `%LOCALAPPDATA%\ScreenTrail` in that profile to

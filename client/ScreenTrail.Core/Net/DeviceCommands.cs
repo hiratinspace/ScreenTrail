@@ -55,7 +55,9 @@ public sealed class DeviceCommands(DeviceSession session, Action? activated = nu
     private DeviceReported Report(int requestId) => new()
     {
         RequestId = requestId,
-        Activated = _session.Activated,
+
+        // A PC that lost its sign-in needs a code like one with no company; Standing says which it is (ST-198).
+        Activated = _session.Activated && !_session.SignInLost,
         TenantName = _session.TenantName,
         DeviceId = _session.DeviceId,
         DaysOffline = _session.DaysOffline,

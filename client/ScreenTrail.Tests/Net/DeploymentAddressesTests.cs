@@ -294,6 +294,73 @@ public sealed class DeploymentAddressesTests
         Assert.Equal(allowed, DeploymentAddresses.DevelopmentOverridesAllowed(value));
     }
 
+    [Theory]
+    [InlineData("https://screentrail.example.com")]
+    [InlineData("https://screentrail.example.com/")]
+    [InlineData("HTTPS://ScreenTrail.example.com")]
+    [InlineData("  https://screentrail.example.com  ")]
+    [InlineData("https://screentrail.example.com:8443")]
+    [InlineData("https://screentrail.example.com/screentrail/")]
+    public void AnAddressTheInstallerTakesIsUsed(string machine)
+    {
+        // ST-198: one rule for the address, whether the installer or an MSP's own tool wrote it.
+        var address = DeploymentAddresses.Resolve(installed: true, machine, Environment(null, null));
+
+        Assert.Equal(new Uri(machine.Trim()), address.Backend);
+        Assert.Equal(AddressOrigin.Machine, address.Origin);
+        Assert.Null(address.AdministratorNote);
+    }
+
+    [Theory]
+    [InlineData("backend.contoso.com")]
+    [InlineData("backend.contoso.com:443")]
+    [InlineData("http://backend.contoso.com")]
+    [InlineData("ftp://backend.contoso.com")]
+    [InlineData("https://")]
+    [InlineData("https:///backend.contoso.com")]
+    [InlineData("https:backend.contoso.com")]
+    [InlineData("https://tech:hunter2@backend.contoso.com")]
+    [InlineData("https://backend.contoso.com/?next=1")]
+    [InlineData("https://backend contoso com")]
+    [InlineData("not a url")]
+    public void AnAddressTheInstallerWouldRefuseIsSetButNotUsable(string machine)
+    {
+        foreach (var installed in new[] { true, false })
+        {
+            var address = DeploymentAddresses.Resolve(installed, machine, Environment(Elsewhere, "a-token"));
+
+            Assert.Null(address.Backend);
+            Assert.Equal(AddressOrigin.None, address.Origin);
+            Assert.Equal(DeploymentAddresses.UnusableMachineAddress + DeploymentAddresses.EnvironmentNotRead, address.AdministratorNote);
+            Assert.Null(DeploymentAddresses.FallbackToken(installed, Environment(Elsewhere, "a-token"), machine));
+        }
+
+        // Fixed words: nothing of what was typed there, which may hold a password.
+        Assert.DoesNotContain("contoso", DeploymentAddresses.UnusableMachineAddress, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("is set", DeploymentAddresses.UnusableMachineAddress, StringComparison.Ordinal);
+        Assert.Contains("cannot be used", DeploymentAddresses.UnusableMachineAddress, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("http://127.0.0.1:5000")]
+    [InlineData("https://localhost:5001")]
+    public void ADevelopmentVariableIsNotHeldToTheInstallersRule(string variable)
+    {
+        Assert.Equal(new Uri(variable), DeploymentAddresses.Resolve(installed: false, machine: null, Environment(variable, null)).Backend);
+
+        // Nor does a bad machine value stand in its way where the administrator allowed overrides.
+        Assert.Equal(new Uri(variable), DeploymentAddresses.Resolve(installed: false, "http://backend.contoso.com", Environment(variable, null), developmentOverridesAllowed: true).Backend);
+    }
+
+    [Fact]
+    public void ADevelopmentBuildWithNoVariableSaysTheMachinesAddressCannotBeUsed()
+    {
+        var address = DeploymentAddresses.Resolve(installed: false, "http://backend.contoso.com", Environment(null, null), developmentOverridesAllowed: true);
+
+        Assert.Null(address.Backend);
+        Assert.Equal(DeploymentAddresses.UnusableMachineAddress, address.AdministratorNote);
+    }
+
     private static Func<string, string?> Environment(string? backend, string? token) => name => name switch
     {
         DeploymentAddresses.BackendVariable => backend,
