@@ -229,7 +229,7 @@ builder.Services.AddSingleton(vault);
 builder.Services.AddScoped<IIntegrationVault, IntegrationVault>();
 
 // 2026-11-15 review. Once at startup, credentials stored before secrets were bound to their row are sealed
-// again bound (Vault:UpgradeOnStart, on by default). docs/security/key-rotation.md.
+// again bound, if Vault:AllowLegacyRows (off by default) is on. docs/security/key-rotation.md.
 builder.Services.AddHostedService<VaultSweep>();
 
 // Security check 2026-10-14. A tenant chooses its provider's site, so the PSA and documentation clients
@@ -445,8 +445,8 @@ if (args.Contains("--rotate-vault-keys", StringComparer.Ordinal))
 }
 
 // 2026-11-15 review. Seals every credential stored before secrets were bound to their row again, in the
-// bound form, and exits without listening. Each such row is also upgraded the first time it is opened;
-// this does the rest at once. A second run prints 0. docs/security/key-rotation.md.
+// bound form, and exits without listening. It needs Vault:AllowLegacyRows on, and names each row it leaves
+// while that is off. A second run prints 0. docs/security/key-rotation.md.
 if (args.Contains("--upgrade-vault-rows", StringComparer.Ordinal))
 {
     await using var scope = app.Services.CreateAsyncScope();
