@@ -33,6 +33,7 @@ describe('PolicyPage', () => {
       redactApiKeysRequired: true,
       redactPasswordsRequired: true,
       redactEmailsRequired: false,
+      reviewBeforeDrafting: false,
     });
     expect(await screen.findByText(/Policy saved as version p20261031120000000/)).toBeDefined();
   });
@@ -199,6 +200,35 @@ describe('PolicyPage', () => {
     render(<PolicyPage api={fakeApi()} />);
 
     expect(await screen.findByText(/always masks social security numbers, card numbers, API keys and passwords on every PC/)).toBeDefined();
+  });
+
+  it('turns review before drafting on and off, off to begin with', async () => {
+    const api = fakeApi();
+    render(<PolicyPage api={api} />);
+
+    const review = await screen.findByLabelText('Technicians review each session before it is sent for drafting');
+    expect(review).toHaveProperty('checked', false);
+    fireEvent.click(review);
+    fireEvent.click(screen.getByRole('button', { name: 'Save policy' }));
+    await waitFor(() => expect(api.setPolicy).toHaveBeenCalledOnce());
+    expect(api.setPolicy.mock.calls[0]![0]).toMatchObject({ reviewBeforeDrafting: true });
+
+    await screen.findByText(/Policy saved as version/);
+    fireEvent.click(review);
+    fireEvent.click(screen.getByRole('button', { name: 'Save policy' }));
+    await waitFor(() => expect(api.setPolicy).toHaveBeenCalledTimes(2));
+    expect(api.setPolicy.mock.calls[1]![0]).toMatchObject({ reviewBeforeDrafting: false });
+  });
+
+  it('shows review before drafting as it is, and keeps it when another setting is saved', async () => {
+    const api = fakeApi({ policy: async () => ({ ...defaults, reviewBeforeDrafting: true, version: 'p1' }) });
+    render(<PolicyPage api={api} />);
+
+    expect(await screen.findByLabelText('Technicians review each session before it is sent for drafting')).toHaveProperty('checked', true);
+    fireEvent.click(screen.getByLabelText('Always mask email addresses'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save policy' }));
+    await waitFor(() => expect(api.setPolicy).toHaveBeenCalledOnce());
+    expect(api.setPolicy.mock.calls[0]![0]).toMatchObject({ reviewBeforeDrafting: true, redactEmailsRequired: true });
   });
 
   it("shows the backend's refusal in its words", async () => {
