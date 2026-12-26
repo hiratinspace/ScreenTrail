@@ -338,8 +338,8 @@ public sealed class Integration
     /// <summary>
     /// How the secret is bound to this row (2026-11-15 review): 0 for a row sealed before the binding
     /// existed, <see cref="Vault.Envelope.BindingVersion"/> for one sealed with the tenant, provider and
-    /// site host as associated data. A bound row is only ever opened bound. A legacy row is opened
-    /// without it and sealed again in the bound form on that first open.
+    /// site host as associated data. A bound row is only ever opened bound. A legacy row is opened,
+    /// and sealed again in the bound form, only while <c>Vault:AllowLegacyRows</c> is on.
     /// </summary>
     public int BindingVersion { get; set; }
 

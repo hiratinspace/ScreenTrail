@@ -22,22 +22,35 @@ not an absolute https address. A refused row is not a server error: publish, tic
 mappings and Test connection each answer "Ask your ScreenTrail owner to connect it again in the web admin."
 The owner, on that provider's card in the web admin, reads "Connect it again with Replace on this card."
 
-**Legacy rows, and what to do after the first start.** Legacy rows exist only from before this change:
-the migration marks every row stored until then `0` (legacy), and nothing in the service writes one
-since. They still open without a binding, and are sealed again in the bound form:
-- **on the first start** after the upgrade, by a sweep that upgrades every legacy row and records
-  (table `vault_state`) that none is left (`Vault:UpgradeOnStart`, default `true`);
-- the first time the vault opens one, if a request comes before the sweep;
-- by `--upgrade-vault-rows` (prints how many it upgraded and `legacy rows left: N`, and exits 1
-  while any is left; a second run prints `upgraded 0`) and by
-  `--rotate-vault-keys`, for an operator who prefers to run it by hand:
-  ```bash
-  dotnet run --project src/ScreenTrail.Api -- --upgrade-vault-rows
-  ```
+**Only bound rows open.** `Vault:AllowLegacyRows` is `false` unless an operator sets it (ST-186). A new
+deployment stores every credential bound, so it sets nothing, runs nothing extra, and its log has no
+vault warning. Leave the setting out.
+
+**A database with rows from before the binding.** The migration that added `BindingVersion` marked every
+row stored until then `0` (a legacy row), and nothing in the service writes one since. With the setting
+off, reads, the startup sweep and the rotation refuse such a row and leave it as it is. Each start logs a
+`Vault sweep` warning with the row's id and its tenant's id (nothing else). The owner can connect that
+integration again in the web admin, which stores it bound. Or the operator upgrades the rows, once:
+
+1. **Set `Vault:AllowLegacyRows=true` and restart** (`Vault__AllowLegacyRows=true` in a container; with
+   `deploy/`, one line in `api.env`, then `docker compose up -d api`). The sweep at that start seals every
+   legacy row again in the bound form and records (table `vault_state`) that none is left. The sweep is
+   on by default (`Vault:UpgradeOnStart`, which stays as it is).
+2. **Check.** Run the upgrade command, with the same configuration:
+   ```bash
+   dotnet run --project src/ScreenTrail.Api -- --upgrade-vault-rows   # with deploy/: docker compose run --rm api --upgrade-vault-rows
+   ```
+   It must print `upgraded 0` and `legacy rows left: 0` and exit 0, and the log since the start must have
+   no `Vault sweep` warning. If the sweep has not run yet the command upgrades the rows itself and prints
+   how many; run it again. While any row is left it exits 1: the owner connects that integration again in
+   the web admin, or, if the row is under a previous master key, put that key back first (below).
+3. **Take the setting off again** (remove the line) and restart. The same check still prints
+   `legacy rows left: 0`.
 
 Once a sweep has found none left, a row marked legacy was written by something other than the service.
-Reads, the rotation and later sweeps then refuse it and leave it as it is, and the sweep logs a warning
-with its row id and tenant id (nothing else). The owner reconnects that integration in the web admin.
+Reads, the rotation and later sweeps refuse it whatever the setting says and leave it as it is, and the
+sweep logs a warning with its row id and tenant id. The owner reconnects that integration in the web
+admin.
 
 A legacy row that does not open (damaged, or under a master key this deployment does not hold) is left
 as it is and the rest go on: the sweep logs a warning with its row id and tenant id, and `vault_state`
@@ -45,19 +58,11 @@ is recorded clear only when a fresh count finds no legacy row at all. Every rewr
 upgrade command, the rotation) writes a row only if it is still the row it read, so a credential the
 owner stores while one runs is kept.
 
-**After that first start, check, then set `Vault:AllowLegacyRows=false`** (default `true`) and restart.
-The check: `--upgrade-vault-rows` prints `upgraded 0` and `legacy rows left: 0`, and the log since the
-start has no `Vault sweep` warning. If a row is left, the owner reconnects that integration in the web
-admin first. With the setting off, legacy rows are refused everywhere, by reads, the sweep and the
-rotation alike, whatever `vault_state` says.
-
-**The limit, stated plainly.** `BindingVersion` and `vault_state` are database fields. Against someone
-who can write the database, the protection covers bound rows: a bound row moved to another tenant,
-provider or host does not open, and marking it legacy does not help, since its tag still covers the
-binding it was sealed with. A row planted in the legacy form (with a secret sealed under the master key
-and no binding) is refused once the sweep has run and `vault_state` is left alone, and always once
-`Vault:AllowLegacyRows` is `false`. Before either, it would open. Changing a site's host needs the
-credential stored again, which the owner's route asks for anyway.
+**What the binding covers.** `BindingVersion` and `vault_state` are database fields. A bound row moved to
+another tenant, provider or host does not open, and marking it legacy does not help, since its tag still
+covers the binding it was sealed with. A row in the older form is refused while the setting is off,
+whatever those fields say. Changing a site's host needs the credential stored again, which the owner's
+route asks for anyway.
 
 **When to rotate.** On a schedule the security lead sets (quarterly is ordinary), and immediately if the
 key may have been seen: a laptop with the secrets store lost, a config dump pasted somewhere, a person
@@ -96,7 +101,8 @@ Every step is reversible until step 5, and a second run of step 4 is the check t
    `Jwt:SigningKey`: the host checks it before any command runs, so without it the rewrap stops with a
    message naming the setting. A row that does not open (a damaged data key, say) is named by id, left
    as it is, and the rest are still rewrapped; the owner connects that integration again in the web
-   admin. The command exits 1 while any row is not under the current key, whatever key it is under.
+   admin. A legacy row is named and left too while `Vault:AllowLegacyRows` is off: upgrade it first
+   (above). The command exits 1 while any row is not under the current key, whatever key it is under.
    Run it again: it should print `rotated 0` and `rows not under the current key: 0`. If it does not,
    either a row was named above, or something wrote a row under the previous key between the two runs,
    which means a process is still holding the old configuration; find it before going on.
@@ -126,9 +132,10 @@ finished; put the previous key back and repeat step 4.
 Exercised by `backend/tests/ScreenTrail.Api.Tests/Vault/KeyRotationTests.cs`, which does steps 2 to 5 in
 memory: a row under the previous key opens before the rewrap and a new one goes under the current key
 (step 3), every row opens under the current key alone after it (steps 4 and 5), a row under a key the
-deployment no longer holds is refused with that key's id, and legacy rows are sealed again bound. A row
+deployment no longer holds is refused with that key's id, and legacy rows are sealed again bound while
+`Vault:AllowLegacyRows` is on. A row
 that does not open is reported while the rest rotate, and a row under a third key is counted. The
-binding itself is exercised by `Vault/VaultBindingTests.cs`.
+binding, the setting's default and the upgrade above are exercised by `Vault/VaultBindingTests.cs`.
 
 ## Rotating the token signing key
 

@@ -198,6 +198,8 @@ read them in process through `IIntegrationVault`. A credential is stored only fo
 with no user name or password in the address: the site is where the credential is sent, and the vault
 itself refuses anything else, not only the endpoint. Each secret is bound to its row (tenant, provider
 and site host as associated data), so a sealed secret moved to another row does not open.
+`Vault:AllowLegacyRows` (default `false`) lets an operator upgrade rows stored before the binding; a new
+deployment leaves it out (`docs/security/key-rotation.md`).
 
 Only the tenant's owner stores, replaces or removes a credential, from the web admin
 (`PUT`/`DELETE /v1/admin/integrations/{provider}`, plus `POST .../check`), for `connectwise` and `hudu`

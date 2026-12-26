@@ -22,9 +22,9 @@ public sealed record Sealed(byte[] Ciphertext, byte[] Nonce, byte[] WrappedKey, 
 /// The secret's layer also authenticates where the row says it belongs (<see cref="BindingFor"/>): the
 /// tenant, the provider and the site's host go in as associated data, so a sealed secret copied onto
 /// another tenant's row, another provider or another host no longer opens. Each row records which form it
-/// is in; rows sealed before the binding existed carry none, and <see cref="IntegrationVault"/> seals them
-/// again in the bound form the first time it opens them (as do <c>--upgrade-vault-rows</c> and the key
-/// rotation).
+/// is in; rows sealed before the binding existed carry none, and are opened, and sealed again in the bound
+/// form, only while <c>Vault:AllowLegacyRows</c> is on (by <see cref="IntegrationVault"/>, the startup
+/// sweep, <c>--upgrade-vault-rows</c> and the key rotation).
 /// </summary>
 public static class Envelope
 {

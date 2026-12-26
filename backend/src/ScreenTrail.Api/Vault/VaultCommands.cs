@@ -30,9 +30,9 @@ public static class VaultCommands
     }
 
     /// <summary>
-    /// Seals every credential stored before secrets were bound to their row again, in the bound form. Each
-    /// such row is also upgraded the first time it is opened; this does the rest at once. A second run
-    /// prints 0.
+    /// Seals every credential stored before secrets were bound to their row again, in the bound form, while
+    /// <c>Vault:AllowLegacyRows</c> is on. With it off, the default, each such row is named and left. A
+    /// second run prints 0.
     /// </summary>
     public static async Task<int> UpgradeRowsAsync(ScreenTrailContext db, VaultOptions options, TimeProvider time, TextWriter output)
     {

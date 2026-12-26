@@ -19,7 +19,7 @@ public sealed record VaultRewrite(int Changed, IReadOnlyList<Guid> RefusedLegacy
 ///
 /// A row sealed before secrets were bound to their row (<see cref="Envelope.BindingFor"/>, 2026-11-15
 /// review) is sealed again here, under the current key and in the bound form, whichever key it was under,
-/// but only while <c>Vault:AllowLegacyRows</c> is on: with it off a legacy row is refused here exactly as a
+/// but only while <c>Vault:AllowLegacyRows</c> is on: with it off, the default, a legacy row is refused here exactly as a
 /// read refuses it, left untouched and reported by id, so a row marked legacy by a database writer is
 /// never turned into a bound one. <see cref="UpgradeLegacyAsync"/> does the upgrade alone, with no
 /// rotation, for <c>--upgrade-vault-rows</c> and the startup sweep (<see cref="VaultSweep"/>).
