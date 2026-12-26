@@ -236,8 +236,15 @@ public sealed class ActivationTests(ApiFixture api) : IClassFixture<ApiFixture>
             Assert.True(await CountAsync(type, key, gone) > 0, $"No {type.Name} row was seeded for the tenant being offboarded.");
         }
 
-        _ = await api.UseAsync(db => Offboarding.DeleteTenantAsync(db, gone));
+        // The keys to the tenant would take a forgotten table's rows along unsaid, so what the operator is
+        // shown before confirming, and the receipt after, are held to every table too.
+        var tables = await api.UseAsync(db => Task.FromResult(owned.Select(t => db.Model.FindEntityType(t.Type)!.GetTableName()!).ToList()));
+        var counted = await api.UseAsync(db => Offboarding.CountRowsAsync(db, gone));
+        Assert.Equal(tables.Order(StringComparer.Ordinal), counted.Select(c => c.Table).Order(StringComparer.Ordinal));
 
+        var receipt = await api.UseAsync(db => Offboarding.DeleteTenantAsync(db, gone));
+
+        Assert.Equal(counted.Sum(c => c.Rows), receipt.Rows);
         foreach (var (type, key) in owned)
         {
             Assert.True(await CountAsync(type, key, gone) == 0, $"Offboarding left {type.Name} rows of the offboarded tenant.");
