@@ -2879,7 +2879,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC7 (Windows) The installer's smoke test starts the installed service with such a setting and finds one running copy.
 - **Blocked By:** Nothing.
 - **Laptop:** Nothing. AC7 runs on hosted Windows CI.
-- **Status:** Building.
+- **Status:** Built (2026-12-25), draft pull request #498, not merged. Waiting on the Windows checks.
 
 ---
 
