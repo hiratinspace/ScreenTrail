@@ -68,7 +68,8 @@ public sealed record UpdatePolicyRequest(
     bool? RedactCardsRequired,
     bool? RedactApiKeysRequired,
     bool? RedactPasswordsRequired,
-    bool? RedactEmailsRequired);
+    bool? RedactEmailsRequired,
+    bool? ReviewBeforeDrafting);
 
 public sealed record DownloadResponse(string? Url, string Message);
 
@@ -270,6 +271,7 @@ public static class AdminEndpoint
                     RedactApiKeysRequired: { } maskApiKeys,
                     RedactPasswordsRequired: { } maskPasswords,
                     RedactEmailsRequired: { } maskEmails,
+                    ReviewBeforeDrafting: { } reviewFirst,
                 })
             {
                 // Read by the owner of a page opened before a setting was added, who can only reload it.
@@ -312,7 +314,7 @@ public static class AdminEndpoint
 
             try
             {
-                var saved = await Policies.SetAsync(db, owner.TenantId, retention, localOnly, localOnlyLocked, allWindows, new Policies.UpdateSettings(channel, channelLocked, hours, underLocalOnly), timeEntries, sendHold, new Policies.MaskingSettings(maskSsn, maskCards, maskApiKeys, maskPasswords, maskEmails), time, ct).ConfigureAwait(false);
+                var saved = await Policies.SetAsync(db, owner.TenantId, retention, localOnly, localOnlyLocked, allWindows, new Policies.UpdateSettings(channel, channelLocked, hours, underLocalOnly), timeEntries, sendHold, new Policies.MaskingSettings(maskSsn, maskCards, maskApiKeys, maskPasswords, maskEmails), reviewFirst, time, ct).ConfigureAwait(false);
                 return Results.Ok(PolicyEndpoint.Describe(saved));
             }
             catch (PolicyVersionConflictException)

@@ -40,7 +40,12 @@
     "whatever the technician chose. False means the tenant asks for nothing: it never turns a rule off, and",
     "an installed client keeps the first four on by itself. They apply with the version \"default\" too.",
     "Optional on the client: one that is left out or null keeps what the last policy that said it said, and",
-    "with none, the first four are required and emails are not. Any other type refuses the whole answer."
+    "with none, the first four are required and emails are not. Any other type refuses the whole answer.",
+    "",
+    "ST-193 added reviewBeforeDrafting. True means a finished session waits on the PC until its technician",
+    "has opened it and sent it for drafting; false means it goes after its wait. Optional on the client:",
+    "left out or null keeps what the last policy that said it said, and with none it is false. Any other",
+    "type refuses the whole answer."
   ],
   "response": {
     "version": "p20260925140200000",
@@ -59,6 +64,7 @@
     "redactCardsRequired": false,
     "redactApiKeysRequired": false,
     "redactPasswordsRequired": false,
-    "redactEmailsRequired": true
+    "redactEmailsRequired": true,
+    "reviewBeforeDrafting": true
   }
 }
