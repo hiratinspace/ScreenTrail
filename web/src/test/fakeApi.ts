@@ -20,6 +20,7 @@ export const defaults: Policy = {
   updateChecksUnderLocalOnly: false,
   timeIncrementMinutes: 15,
   timeMinimumMinutes: 15,
+  sendHoldSeconds: 30,
 };
 
 const recently = new Date(Date.now() - 5 * 60_000).toISOString();

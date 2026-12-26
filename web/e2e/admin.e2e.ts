@@ -186,6 +186,9 @@ test('an owner signs up, invites a technician, sees the device, revokes it, sets
     await expectAccessible(page, 'policy, a shortest time entry that does not fit');
     await page.getByLabel('Shortest time entry (minutes)').fill('12');
     await expect(page.getByText('A 7-minute session is entered as 12 minutes, and a 40-minute session as 42 minutes.')).toBeVisible();
+
+    // ST-190: the shortest wait before a session is sent for drafting.
+    await page.getByLabel('Shortest wait before a session is sent for drafting (seconds)').fill('60');
     const saved = page.waitForResponse((r) => r.url().endsWith('/v1/admin/policy') && r.request().method() === 'PUT');
     await page.getByRole('button', { name: 'Save policy' }).click();
     expect((await saved).status()).toBe(200);
@@ -216,7 +219,7 @@ test('an owner signs up, invites a technician, sees the device, revokes it, sets
     await expect(page.getByRole('status').filter({ hasText: /Policy saved as version/ })).toBeVisible();
 
     const policy = (await (await page.request.get(`${world.configured}/v1/admin/policy`)).json()) as Record<string, unknown>;
-    expect(policy).toMatchObject({ retentionDays: 14, localOnlyLocked: true, captureAllWindows: true, timeIncrementMinutes: 6, timeMinimumMinutes: 12 });
+    expect(policy).toMatchObject({ retentionDays: 14, localOnlyLocked: true, captureAllWindows: true, timeIncrementMinutes: 6, timeMinimumMinutes: 12, sendHoldSeconds: 60 });
   });
 
   await test.step('integrations: the owner connects ConnectWise, and no credential is anywhere on the page or in what it read', async () => {

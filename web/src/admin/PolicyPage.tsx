@@ -4,6 +4,9 @@ import { ErrorBanner } from './ErrorBanner';
 import { messageOf } from './format';
 import { enteredMinutes, incrementMax, incrementValid, minimumMax, minimumProblem } from './timeEntries';
 
+/** The longest wait a PC takes, as the backend checks it (Policies.SendHoldMax). */
+const sendHoldMax = 120;
+
 interface Props {
   api: AdminApi;
 }
@@ -44,6 +47,7 @@ export function PolicyPage({ api }: Props) {
   const hoursValid = Number.isInteger(draft.updateCheckHours) && draft.updateCheckHours >= 0 && draft.updateCheckHours <= 168;
   const stepValid = incrementValid(draft.timeIncrementMinutes);
   const shortestProblem = minimumProblem(draft.timeMinimumMinutes, draft.timeIncrementMinutes);
+  const holdValid = Number.isInteger(draft.sendHoldSeconds) && draft.sendHoldSeconds >= 0 && draft.sendHoldSeconds <= sendHoldMax;
   const entered = (active: number) => enteredMinutes(active, draft.timeIncrementMinutes, draft.timeMinimumMinutes);
 
   function set<K extends keyof PolicyChange>(key: K, value: PolicyChange[K]) {
@@ -53,7 +57,7 @@ export function PolicyPage({ api }: Props) {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const fieldsValid = retentionValid && hoursValid && stepValid && !shortestProblem;
+    const fieldsValid = retentionValid && hoursValid && stepValid && !shortestProblem && holdValid;
     if (!draft || !fieldsValid || (turningOnAllWindows && !draft.confirmAllWindows)) {
       setError('Fix the fields marked below, then save again.');
       return;
@@ -119,6 +123,38 @@ export function PolicyPage({ api }: Props) {
           checked={draft.localOnlyLocked}
           onChange={(v) => set('localOnlyLocked', v)}
         />
+      </fieldset>
+
+      <fieldset className="card">
+        <legend className="section-title">Wait before sending</legend>
+        <div className="field">
+          <label htmlFor="send-hold">Shortest wait before a session is sent for drafting (seconds)</label>
+          <input
+            id="send-hold"
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={sendHoldMax}
+            step={1}
+            className="short"
+            value={Number.isNaN(draft.sendHoldSeconds) ? '' : draft.sendHoldSeconds}
+            aria-invalid={!holdValid}
+            aria-describedby="send-hold-hint"
+            onChange={(e) => set('sendHoldSeconds', e.target.valueAsNumber)}
+          />
+          <p id="send-hold-hint" className={holdValid ? 'hint' : 'field-error'}>
+            {holdValid
+              ? `While a session waits, its technician can discard it and nothing is sent. 0 to ${sendHoldMax}, and 0 for no shortest wait.`
+              : `Enter a whole number of seconds from 0 to ${sendHoldMax}.`}
+          </p>
+        </div>
+        <p className="hint">
+          Technicians can choose a longer wait on their own PC, not a shorter one. They can still press Send now to end
+          the wait for one session. A wait already running keeps its length.
+        </p>
+        {saved.version === 'default' && (
+          <p className="hint">This applies once the policy is saved. Until then each technician's own wait applies.</p>
+        )}
       </fieldset>
 
       <fieldset className="card">
@@ -290,6 +326,7 @@ function changeFrom(policy: Policy): PolicyChange {
     updateChecksUnderLocalOnly: policy.updateChecksUnderLocalOnly,
     timeIncrementMinutes: policy.timeIncrementMinutes,
     timeMinimumMinutes: policy.timeMinimumMinutes,
+    sendHoldSeconds: policy.sendHoldSeconds,
     confirmAllWindows: false,
   };
 }

@@ -90,6 +90,8 @@ export interface Policy {
   timeIncrementMinutes: number;
   /** The shortest time entry: 0 for none, or a multiple of the increment up to 240. */
   timeMinimumMinutes: number;
+  /** The shortest wait before a session is sent for drafting, in seconds: 0 for none, up to 120. */
+  sendHoldSeconds: number;
 }
 
 export type PolicyChange = Omit<Policy, 'version'> & { confirmAllWindows: boolean };

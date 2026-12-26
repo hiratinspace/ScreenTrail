@@ -27,6 +27,7 @@ describe('PolicyPage', () => {
       updateChecksUnderLocalOnly: false,
       timeIncrementMinutes: 15,
       timeMinimumMinutes: 15,
+      sendHoldSeconds: 30,
     });
     expect(await screen.findByText(/Policy saved as version p20261031120000000/)).toBeDefined();
   });
@@ -125,6 +126,46 @@ describe('PolicyPage', () => {
     const shortest = screen.getByLabelText('Shortest time entry (minutes)');
     expect(shortest.getAttribute('aria-invalid')).toBe('true');
     expect(screen.getByText('Enter 0, 12 or 18: entries are rounded up to a multiple of 6 minutes.').id).toBe(shortest.getAttribute('aria-describedby'));
+    expect(api.setPolicy).not.toHaveBeenCalled();
+  });
+
+  it('shows and saves the shortest wait before sending, and keeps it when another setting is saved', async () => {
+    const api = fakeApi({ policy: async () => ({ ...defaults, version: 'p1', sendHoldSeconds: 90 }) });
+    render(<PolicyPage api={api} />);
+
+    const wait = await screen.findByLabelText('Shortest wait before a session is sent for drafting (seconds)');
+    expect(wait).toHaveProperty('value', '90');
+    fireEvent.change(screen.getByLabelText('Keep raw session data for (days)'), { target: { value: '3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save policy' }));
+    await waitFor(() => expect(api.setPolicy).toHaveBeenCalledOnce());
+    expect(api.setPolicy.mock.calls[0]![0]).toMatchObject({ retentionDays: 3, sendHoldSeconds: 90 });
+
+    await screen.findByText(/Policy saved as version/);
+    fireEvent.change(wait, { target: { value: '0' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save policy' }));
+    await waitFor(() => expect(api.setPolicy).toHaveBeenCalledTimes(2));
+    expect(api.setPolicy.mock.calls[1]![0]).toMatchObject({ sendHoldSeconds: 0 });
+  });
+
+  it('says the shortest wait is not in force until a policy is saved', async () => {
+    render(<PolicyPage api={fakeApi()} />);
+    const note = "This applies once the policy is saved. Until then each technician's own wait applies.";
+    expect(await screen.findByText(note)).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save policy' }));
+    await waitFor(() => expect(screen.queryByText(note)).toBeNull());
+  });
+
+  it.each(['-1', '121', '7.5', ''])('refuses a shortest wait of "%s" beside the field', async (value) => {
+    const api = fakeApi();
+    render(<PolicyPage api={api} />);
+
+    const wait = await screen.findByLabelText('Shortest wait before a session is sent for drafting (seconds)');
+    fireEvent.change(wait, { target: { value } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save policy' }));
+
+    expect(wait.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByText('Enter a whole number of seconds from 0 to 120.').id).toBe(wait.getAttribute('aria-describedby'));
     expect(api.setPolicy).not.toHaveBeenCalled();
   });
 
