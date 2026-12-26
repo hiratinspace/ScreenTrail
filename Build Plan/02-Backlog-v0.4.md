@@ -2402,7 +2402,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC4 No other package version changes; no audit, warning or analyzer setting is loosened.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** Built (2026-12-20), draft pull request #454, not merged. `backend/Directory.Packages.props` holds `Microsoft.Bcl.Cryptography` at 10.0.16 through central transitive pinning; restore passes with the audit on, 1830 tests pass, and the hosted Backend, End to end and Web checks are green (the Backend job's deploy step needed one re-run: the runner's port 443 was taken).
+- **Status:** Built (2026-12-20), merged (#454). `backend/Directory.Packages.props` holds `Microsoft.Bcl.Cryptography` at 10.0.16 through central transitive pinning; restore passes with the audit on, 1830 tests pass, and the hosted Backend, End to end and Web checks are green (the Backend job's deploy step needed one re-run: the runner's port 443 was taken).
 
 ---
 
@@ -2415,7 +2415,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC4 Nothing else in the installer changes.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** Built (2026-12-20), draft pull request #458, not merged. `installer/tools.json` pins both runtime packages at 10.0.16 with their SHA-256 (hashed from NuGet); the checker's self-test passes (246 bad samples rejected). The hosted Installer (Windows) check passes and its log prints the same two hashes.
+- **Status:** Built (2026-12-20), merged (#458). `installer/tools.json` pins both runtime packages at 10.0.16 with their SHA-256 (hashed from NuGet); the checker's self-test passes (246 bad samples rejected). The hosted Installer (Windows) check passes and its log prints the same two hashes.
 
 ---
 
@@ -2428,7 +2428,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC4 No new warnings.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** Built (2026-12-13), draft pull request #442, not merged. Eleven helpers shared (26 test files, 430 lines removed, 109 added; the idle timer tests keep their own clock, which one of their tests needs); the Mac run is 5807 tests before and after with the same names. Left alone because the copies differ: the three Diagnostics builders and the contrast parser in `RenderHarnessTests`.
+- **Status:** Built (2026-12-13), merged (#442). Eleven helpers shared (26 test files, 430 lines removed, 109 added; the idle timer tests keep their own clock, which one of their tests needs); the Mac run is 5807 tests before and after with the same names. Left alone because the copies differ: the three Diagnostics builders and the contrast parser in `RenderHarnessTests`.
 
 ---
 
@@ -2441,7 +2441,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC4 No new warnings.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** Built (2026-12-13), draft pull request #443, not merged. Nine seeding copies now call `ApiFixture.SeedTechnicianAsync()`, one `WebApplicationFactoryHost`, two shared sample notes in `Publish/PublishNotes.cs` (17 test files, 299 lines removed, 142 added); 1830 tests before and after with the same names. Copies that differ were left alone.
+- **Status:** Built (2026-12-13), merged (#443). Nine seeding copies now call `ApiFixture.SeedTechnicianAsync()`, one `WebApplicationFactoryHost`, two shared sample notes in `Publish/PublishNotes.cs` (17 test files, 299 lines removed, 142 added); 1830 tests before and after with the same names. Copies that differ were left alone.
 
 ---
 
@@ -2454,7 +2454,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC4 No new warnings; no route, setting name or response shape changes.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** Built (2026-12-13), draft pull request #444, not merged. The counting, the lease and the middleware live once in `Endpoints/InFlightGate.cs`; `PublishConcurrency` and `DraftingConcurrency` keep their names, limits, wait time, codes and sentences (364 product lines became 301). Seven tests written first in `InFlightLimitsTests` pin the exact sentences, the limits, the drafting refusal over HTTP, that the two count apart, and that a draft gives its place back after a failure or a cancel; 1830 tests became 1837, all passing.
+- **Status:** Built (2026-12-13), merged (#444). The counting, the lease and the middleware live once in `Endpoints/InFlightGate.cs`; `PublishConcurrency` and `DraftingConcurrency` keep their names, limits, wait time, codes and sentences (364 product lines became 301). Seven tests written first in `InFlightLimitsTests` pin the exact sentences, the limits, the drafting refusal over HTTP, that the two count apart, and that a draft gives its place back after a failure or a cancel; 1830 tests became 1837, all passing.
 
 ---
 
@@ -2467,7 +2467,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC4 The backend test run reports the 1830 existing tests, same names, all passing, plus any added; no new warnings.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** Built (2026-12-20), draft pull request #455, not merged. `ClaudePricing.Knows` and the unused `RateLimitOptions` registration are gone; both 16 KB limits come from `BodyLimits.Default`; the two vault commands live in `Vault/VaultCommands.cs` with one shared report; the mapping routes share one refusal helper. Twelve tests added (four limit rows, six vault command tests, two refusal bodies): 1830 became 1842, all passing. Not built: a shared `Retry-After` writer (each place rounds differently).
+- **Status:** Built (2026-12-20), merged (#455). `ClaudePricing.Knows` and the unused `RateLimitOptions` registration are gone; both 16 KB limits come from `BodyLimits.Default`; the two vault commands live in `Vault/VaultCommands.cs` with one shared report; the mapping routes share one refusal helper. Twelve tests added (four limit rows, six vault command tests, two refusal bodies): 1830 became 1842, all passing. Not built: a shared `Retry-After` writer (each place rounds differently).
 
 ---
 
@@ -2480,7 +2480,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC4 Hosted Windows CI green; no new warnings.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** Built (2026-12-20), draft pull request #456, not merged. The unused history filter, the rail's unused second-line helper and its duration pass-through are gone; one `SessionHistory.KnownStatus` replaces three copies of the status check; the rail's two age forms share their common part; `HistoryRow` has no unused defaults. 5807 tests became 5805 (five deleted with their dead code, three added), all passing on the Mac.
+- **Status:** Built (2026-12-20), merged (#456). The unused history filter, the rail's unused second-line helper and its duration pass-through are gone; one `SessionHistory.KnownStatus` replaces three copies of the status check; the rail's two age forms share their common part; `HistoryRow` has no unused defaults. 5807 tests became 5805 (five deleted with their dead code, three added), all passing on the Mac.
 
 ---
 
@@ -2493,7 +2493,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC4 No new warnings.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** Built (2026-12-20), draft pull request #457, not merged. The three confirmed actions share `ConfirmedResult.Blocked` and `ConfirmedResult.RefusedBy`; mark as published and the notices ask `SessionDiscard.Capturing`; `ShellState.Connected` calls `Observe`; the unused `MarkAsPublished.QuestionFor` and `ShellState.Capture` are gone. 5807 tests became 5816 (ten added first, one deleted with its dead code). Left alone: the retention job (hardware-checked folder), the tray menu and the update notices.
+- **Status:** Built (2026-12-20), merged (#457). The three confirmed actions share `ConfirmedResult.Blocked` and `ConfirmedResult.RefusedBy`; mark as published and the notices ask `SessionDiscard.Capturing`; `ShellState.Connected` calls `Observe`; the unused `MarkAsPublished.QuestionFor` and `ShellState.Capture` are gone. 5807 tests became 5816 (ten added first, one deleted with its dead code). Left alone: the retention job (hardware-checked folder), the tray menu and the update notices.
 
 ---
 
@@ -2506,7 +2506,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC4 No new warnings.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** Built (2026-12-20), draft pull request #459, not merged. `TranscriptLine.Display`, `IntegrationCard.IsConnectWise` and `AlignmentOptions` (with its unused parameter) are gone; the eight-second window is a private constant. 5807 tests, unchanged. Not done: a filmstrip helper (two lines saved) and a shared base for the Capture and Privacy panels (left alone).
+- **Status:** Built (2026-12-20), merged (#459). `TranscriptLine.Display`, `IntegrationCard.IsConnectWise` and `AlignmentOptions` (with its unused parameter) are gone; the eight-second window is a private constant. 5807 tests, unchanged. Not done: a filmstrip helper (two lines saved) and a shared base for the Capture and Privacy panels (left alone).
 
 ---
 
@@ -2519,7 +2519,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC4 No new warnings.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** Built (2026-12-20), draft pull request #460, not merged. Unbound members removed from the note editor, the publish pane, the Capture, Privacy and Integrations settings view models and `LiveShell`; 75 lines shorter. Mac: builds with 0 warnings, 5807 tests unchanged. Waiting on hosted Windows CI (view-model tests, renders with 0 binding errors) and the owner's look at Review and Settings (AC3).
+- **Status:** Built (2026-12-20), merged (#460). Unbound members removed from the note editor, the publish pane, the Capture, Privacy and Integrations settings view models and `LiveShell`; 75 lines shorter. Mac: builds with 0 warnings, 5807 tests unchanged. Waiting on hosted Windows CI (view-model tests, renders with 0 binding errors) and the owner's look at Review and Settings (AC3).
 
 ---
 
@@ -2532,7 +2532,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC4 No new warnings.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** Built (2026-12-20), draft pull request #462, not merged. One visual tree walk and one hex colour parser instead of two each; the Diagnostics view model shows Core's rows directly and asks the service in one place; unused gallery names, wizard properties and a palette name are gone; 53 lines shorter. Mac: 0 warnings, 5808 tests (one added). Waiting on hosted Windows CI (view-model tests, renders with 0 binding errors) and the owner's look at Diagnostics, the gallery and the wizard (AC3).
+- **Status:** Built (2026-12-20), merged (#462). One visual tree walk and one hex colour parser instead of two each; the Diagnostics view model shows Core's rows directly and asks the service in one place; unused gallery names, wizard properties and a palette name are gone; 53 lines shorter. Mac: 0 warnings, 5808 tests (one added). Waiting on hosted Windows CI (view-model tests, renders with 0 binding errors) and the owner's look at Diagnostics, the gallery and the wizard (AC3).
 
 ---
 
@@ -2545,7 +2545,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC4 No migration, no route or response change.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** Built (2026-12-20), draft pull request #461, not merged. `CallerCheck.ReadAsync` reads the device, its technician and the tenant in one query (two before; a test counts the commands). Fourteen tests in `CallerCheckTests`, written first and passing against the old code, pin who is let in and every refusal. 1830 tests became 1844, all passing on the Mac. Waiting on the hosted Backend job's run against a real Postgres.
+- **Status:** Built (2026-12-20), merged (#461). `CallerCheck.ReadAsync` reads the device, its technician and the tenant in one query (two before; a test counts the commands). Fourteen tests in `CallerCheckTests`, written first and passing against the old code, pin who is let in and every refusal. 1830 tests became 1844, all passing on the Mac. Waiting on the hosted Backend job's run against a real Postgres.
 
 ---
 
@@ -2558,7 +2558,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC4 No new warnings.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** Built (2026-12-20), draft pull request #463, not merged. One shared `SameImageForEveryFrame`, `OneSnapshotService` and `FixedTime` replace seven identical copies in the Windows-only tests; no assertion, test name or attribute changed. The Mac compiles them; waiting on hosted Windows CI for the same 667 tests. Not done: the two measurement-test findings under `Performance/` (they need a Windows test machine).
+- **Status:** Built (2026-12-20), merged (#463). One shared `SameImageForEveryFrame`, `OneSnapshotService` and `FixedTime` replace seven identical copies in the Windows-only tests; no assertion, test name or attribute changed. The Mac compiles them; waiting on hosted Windows CI for the same 667 tests. Not done: the two measurement-test findings under `Performance/` (they need a Windows test machine).
 
 ---
 
@@ -2571,7 +2571,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC4 `package.json` and the lock file are not changed.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** Built (2026-12-20), draft pull request #464, not merged. One `ErrorBanner` component replaces eleven copies of the same markup (pinned by tests written first); revoke, switch off and withdraw share one helper; an unused parameter, three exports and an end-to-end setting are gone. Unit tests 70 became 85, end-to-end 5 of 5. AC3 is open for the owner: the script is 763 bytes smaller as built and 23 bytes larger compressed.
+- **Status:** Built (2026-12-20), merged (#464). One `ErrorBanner` component replaces eleven copies of the same markup (pinned by tests written first); revoke, switch off and withdraw share one helper; an unused parameter, three exports and an end-to-end setting are gone. Unit tests 70 became 85, end-to-end 5 of 5. AC3 is open for the owner: the script is 763 bytes smaller as built and 23 bytes larger compressed.
 
 ---
 
@@ -2584,7 +2584,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC4 By hand (owner): the home page looks the same.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** Built (2026-12-20), draft pull request #465, not merged. The home page's repeated screenshot block and window bar are two components; unused and doubled style rules are gone (built CSS 82,369 to 81,025 bytes). All 16 page screenshots (8 pages, desktop and phone) are byte-identical before and after; end-to-end 78 passed, 4 skipped, unchanged. Waiting on the owner's look at the home page (AC4).
+- **Status:** Built (2026-12-20), merged (#465). The home page's repeated screenshot block and window bar are two components; unused and doubled style rules are gone (built CSS 82,369 to 81,025 bytes). All 16 page screenshots (8 pages, desktop and phone) are byte-identical before and after; end-to-end 78 passed, 4 skipped, unchanged. Waiting on the owner's look at the home page (AC4).
 
 ---
 
@@ -2597,7 +2597,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC4 By hand (owner): the animated scene looks the same.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** Built (2026-12-20), draft pull request #466, not merged. The pinned scene writes nothing on a scroll frame whose progress has not changed, and reads each day's transform once: script time per scroll frame went from a median of 200.3 to 151.3 microseconds (about 24% lower), with 32 screenshots byte-identical before and after and two new end-to-end tests. One further idea showed no measured gain and was dropped. Waiting on the owner's look at the animated scene (AC4).
+- **Status:** Built (2026-12-20), merged (#466). The pinned scene writes nothing on a scroll frame whose progress has not changed, and reads each day's transform once: script time per scroll frame went from a median of 200.3 to 151.3 microseconds (about 24% lower), with 32 screenshots byte-identical before and after and two new end-to-end tests. One further idea showed no measured gain and was dropped. Waiting on the owner's look at the animated scene (AC4).
 
 ### **ST-169 · Site: update both lock files together**
 - **Why:** The site has two lock files, `site/` and `site/deploy/`, and a check that they agree. An automatic update changes one at a time, so its pull request can never pass. One change moves both.
@@ -2607,7 +2607,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC3 No package in either lock was published less than a week before the change, and none comes from outside the npm registry.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** Built (2026-12-24), draft pull request #472, not merged. Both lock files moved together; every changed package was at least 8 days old. Unit 62, end-to-end 82 passed and 4 skipped, unchanged.
+- **Status:** Built (2026-12-24), merged (#472). Both lock files moved together; every changed package was at least 8 days old. Unit 62, end-to-end 82 passed and 4 skipped, unchanged.
 
 ---
 
@@ -2624,7 +2624,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Not in this ticket:** a seat control in the web admin; seats counted per person; billing; revoking devices when seats are lowered.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** Built (2026-12-24), branch `st-161-change-seats`, not merged. `OperatorCommands.SetSeatsAsync` reads the old seats, counts the devices in use and writes the new number in one transaction that takes the tenant's row lock first, as activation does. No migration, no route and no web change. 20 new tests: 1883 in all, 1871 passing on the Mac and 12 skipped. Two of the skipped ones are the new Postgres races (an activation during a change, and a change during an activation); waiting on the hosted Backend job to run them.
+- **Status:** Built (2026-12-24), merged (#471). `OperatorCommands.SetSeatsAsync` reads the old seats, counts the devices in use and writes the new number in one transaction that takes the tenant's row lock first, as activation does. No migration, no route and no web change. 20 new tests: 1883 in all, 1871 passing on the Mac and 12 skipped. Two of the skipped ones are the new Postgres races (an activation during a change, and a change during an activation); waiting on the hosted Backend job to run them.
 
 ### **ST-170 · Client tests: the bulk-discard test does not time the machine**
 - **Why:** `APasswordFieldIsSuppressedPromptlyDuringALargeBulkDiscard` asked for under 100 ms of real time. On a busy hosted runner it took 329 ms once and failed a pull request that had changed nothing near it. The test holds the deleting itself, so finishing before the deleting is released already proves the rule.
@@ -2634,7 +2634,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC3 The client suite passes with the same number of tests.
 - **Blocked By:** Nothing
 - **Laptop:** No
-- **Status:** Built (2026-12-24), draft pull request #474, not merged. The 100 ms figure is gone; the test holds the deleting until the suppression has answered, which is the rule itself. 5815 client tests pass, three runs.
+- **Status:** Built (2026-12-24), merged (#474). The 100 ms figure is gone; the test holds the deleting until the suppression has answered, which is the rule itself. 5815 client tests pass, three runs.
 
 ### **ST-164 · The release checklist**
 - **Why:** The steps that give a customer a new installer are spread over several pages. One list, followed each time, makes a release the same careful steps every time.
@@ -2646,7 +2646,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC5 (owner, once signing is on) The list is followed once end to end and corrected.
 - **Blocked By:** AC5 needs the signing identity and a download address
 - **Laptop:** No
-- **Status:** Written (2026-12-24), draft pull request #475, not merged. Read against the workflows, not yet followed: AC5 waits for the signing identity and a download address.
+- **Status:** Written (2026-12-24), merged (#475). Read against the workflows, not yet followed: AC5 waits for the signing identity and a download address.
 
 ### **ST-162 · A minimum client version**
 - **Why:** A deployment needs a way to retire an old installation, and the technician needs to be told to update rather than watch drafts wait.
@@ -2661,7 +2661,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC8 (by hand) One look at the sentence in Settings in both themes.
 - **Blocked By:** Nothing
 - **Laptop:** AC8 only
-- **Status:** Built (2026-12-24), draft pull request #476, not merged. No minimum is set. The tray and the rail do not show the PC's standing, so the sentence is in Settings, activation, ticket search and Publish. AC8, one look by hand, is open.
+- **Status:** Built (2026-12-24), merged (#476). No minimum is set. The tray and the rail do not show the PC's standing, so the sentence is in Settings, activation, ticket search and Publish. AC8, one look by hand, is open.
 
 ### **ST-163 · Save a support file from Diagnostics**
 - **Why:** When a session did not record, support needs to see what happened without seeing a screenshot, a note or a customer's name. An installed copy also needs a log to look at.
@@ -2676,7 +2676,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC8 (Windows) The card in both themes, the Save dialog, and one real file read entry by entry.
 - **Blocked By:** Nothing
 - **Laptop:** AC8
-- **Status:** Built (2026-12-24), draft pull request #477, not merged. The service also keeps two days of its scrubbed log on the PC, since an installed copy kept none. AC8 needs Windows.
+- **Status:** Built (2026-12-24), merged (#477). The service also keeps two days of its scrubbed log on the PC, since an installed copy kept none. AC8 needs Windows.
 
 ### **ST-167 · Settings, About**
 - **Why:** "Which version are you on, and which backend?" is the first question support asks, and the answer should be one glance and one copy away. An approver should be one click from the pages that say where data goes.
@@ -2690,7 +2690,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC7 (Windows) The section in both themes and high contrast.
 - **Blocked By:** Nothing. The links wait for the pages to be published.
 - **Laptop:** AC7
-- **Status:** Built (2026-12-24), draft pull request #478, not merged. Contract v20. No security page is published, so no link shows. AC7 needs Windows.
+- **Status:** Built (2026-12-24), merged (#478). Contract v20. No security page is published, so no link shows. AC7 needs Windows.
 
 ### **ST-166 · What left this PC**
 - **Why:** A technician, and the person who approves the tool, should see for each session what was sent and where, without exporting the audit log.
@@ -2705,7 +2705,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC8 (Windows) The line in both themes and high contrast, at 1024 wide and 150%, and one real session compared with its audit export.
 - **Blocked By:** ST-167 (the same contract file).
 - **Laptop:** AC8
-- **Status:** Built (2026-12-24), draft pull request #479, not merged. Contract v21. Merge after ST-167. AC8 needs Windows.
+- **Status:** Built (2026-12-24), merged (#479). Contract v21. AC8 needs Windows.
 
 ### **ST-165 · The pilot runbook**
 - **Why:** A pilot MSP's admin and technicians need one page that takes them from the installer to the day they stop, and the people answering their questions need the same page.
@@ -2718,7 +2718,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC6 A person who did not build it follows it alone on a clean Windows PC, installs, connects and records one session without asking. Every place they stopped is fixed.
 - **Blocked By:** ST-162 and ST-163 (part 4 describes them). AC6 needs a signed installer and a real backend address.
 - **Laptop:** AC6
-- **Status:** Drafted (2026-12-24), draft pull request #480, not merged. Merge after ST-162 and ST-163. Five lines wait for the owner. AC6, the walk-through on a clean Windows PC, is not done.
+- **Status:** Drafted (2026-12-24), merged (#480). Five lines wait for the owner. AC6, the walk-through on a clean Windows PC, is not done.
 
 ### **ST-171 · Pause a company and bring it back**
 - **Why:** A customer sometimes has to be paused, for non-payment or for cause, and brought back without setting every PC up again. The technician should read why nothing is being sent.
@@ -2732,7 +2732,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC7 (Windows) The sentence in Settings in both themes.
 - **Blocked By:** ST-161 and ST-162 (the same files).
 - **Laptop:** AC7
-- **Status:** Built (2026-12-24), draft pull request #481, not merged. Merge after ST-161 and ST-162. AC7 needs Windows.
+- **Status:** Built (2026-12-24), merged (#481). AC7 needs Windows.
 
 ### **ST-172 · Switch a technician back on**
 - **Why:** Switching a technician off by mistake, or one who comes back, could only be undone in the database.
@@ -2744,7 +2744,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC5 Inviting someone who is switched off is still refused, and the message says where to switch them on.
 - **Blocked By:** Nothing.
 - **Laptop:** Nothing.
-- **Status:** Built (2026-12-24), draft pull request #482, not merged.
+- **Status:** Built (2026-12-24), merged (#482).
 
 ### **ST-177 · Web admin: the lock file has no package with a known problem**
 - **Why:** The audit named five packages the web admin's build and tests use.
@@ -2754,7 +2754,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC3 `package.json` does not change, and the web admin builds and passes its tests.
 - **Blocked By:** Nothing.
 - **Laptop:** Nothing.
-- **Status:** Built (2026-12-24), draft pull request #490, not merged. The site's remaining notices come through Astro's image tool and wait for an Astro release.
+- **Status:** Built (2026-12-24), merged (#490). The site's remaining notices come through Astro's image tool and wait for an Astro release.
 
 ### **ST-178 · A Discussion note says in the open that the customer reads it**
 - **Why:** A draft is written for the technician's own team. Posting it as Discussion shows it to the customer, and only a tooltip asked for a second look.
@@ -2765,7 +2765,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC4 On Windows: the line at the smallest window and in both themes.
 - **Blocked By:** Nothing.
 - **Laptop:** One look (AC4).
-- **Status:** Built (2026-12-24), draft pull request #491, not merged. AC4 waits for a look on Windows. The same branch lets three test files wait longer for a pipe server they have just started.
+- **Status:** Built (2026-12-24), merged (#491). AC4 waits for a look on Windows. The same branch lets three test files wait longer for a pipe server they have just started.
 
 ### **ST-179 · A sign-in answered late does not replace a newer one**
 - **Why:** A PC renews its sign-in in the background. When it is activated again while a renewal waits, the late answer belongs to the credential it had before.
@@ -2775,7 +2775,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC3 A renewal nobody overtook behaves as before.
 - **Blocked By:** Nothing.
 - **Laptop:** Nothing.
-- **Status:** Built (2026-12-24), draft pull request #494, not merged.
+- **Status:** Built (2026-12-24), merged (#494).
 
 ### **ST-173 · A 30-second hold with Discard before a session is sent for drafting**
 - **Why:** A technician who pressed Stop by mistake, or whose session caught something private, gets a moment to throw it away before anything leaves the PC.
@@ -2792,7 +2792,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC10 (Windows) On a real remote session: Stop, the countdown, Discard, then the audit export shows nothing sent. The two buttons by keyboard and with Narrator.
 - **Blocked By:** ST-166 (it adds the record of what was sent, and both change the pipe contract).
 - **Laptop:** AC10
-- **Status:** Built (2026-12-24), draft pull request #483, not merged. Merge after ST-166. AC10 needs Windows.
+- **Status:** Built (2026-12-24), merged (#483). AC10 needs Windows.
 
 ### **ST-174 · Two ways on from a draft that failed**
 - **Why:** Review said a session could not be drafted and offered nothing to do about it, so the technician wrote the note from memory.
@@ -2806,7 +2806,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC7 (Windows) On a real failed draft: both buttons, by keyboard and with Narrator, and in a narrow window.
 - **Blocked By:** ST-173 (both change the pipe contract, and a second try skips the hold it adds).
 - **Laptop:** AC7
-- **Status:** Built (2026-12-24), draft pull request #484, not merged. Merge after ST-173. AC7 needs Windows.
+- **Status:** Built (2026-12-24), merged (#484). AC7 needs Windows.
 
 ### **ST-175 · Say it when notes wait because the PC is not activated**
 - **Why:** Activation can be skipped at setup. The PC then records as usual, every note waits, and nothing says why.
@@ -2821,7 +2821,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC8 (Windows) Skip activation, record a session, then activate from the banner and from the tray. The note arrives. By keyboard and with Narrator.
 - **Blocked By:** ST-174 (both change the pipe contract and the same Review pane).
 - **Laptop:** AC8
-- **Status:** Built (2026-12-24), draft pull request #485, not merged. Merge after ST-174. AC8 needs Windows.
+- **Status:** Built (2026-12-24), merged (#485). AC8 needs Windows.
 
 ### **ST-176 · Say it when a publish out of sight did not wholly work**
 - **Why:** Only the receipt in Review said that a time entry had failed. A technician who had moved on was told nothing.
@@ -2835,7 +2835,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC7 (Windows) Publish with one destination failing, switch to another program, and press the notice.
 - **Blocked By:** ST-175 (both change the shell and the UX specification).
 - **Laptop:** AC7
-- **Status:** Built (2026-12-24), draft pull request #486, not merged. Merge after ST-175. AC7 needs Windows.
+- **Status:** Built (2026-12-24), merged (#486). AC7 needs Windows.
 
 ---
 
@@ -2850,7 +2850,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC6 A full hardware-checks run on the virtual machine is green.
 - **Blocked By:** Nothing
 - **Laptop:** Yes (the virtual test machine)
-- **Status:** Built (2026-12-24), draft pull request #489, not merged. No product fault was found. Idle wake-ups: on the virtual machine one piece of thread pool work that does nothing costs the pool's workers 30 to 57 counted switches, so there the pool is held by the work it finished (ceiling 12 pieces a second, measured 3.4 to 4.0) and every other thread by the same ceiling of 40; any machine that is not virtual keeps the whole-process ceiling. Console: Windows named the console as the window in front without raising a foreground event when the test brought it forward with its input attached, so the test now makes sure the event was raised and fails by name when it was not. Accessibility: the scanner read a scrolled-away row's missing clickable point as the desktop's corner; exactly that reading is passed over and counted. Microphone: the sign-out case holds everything else and is reported as skipped by name, listed by the skip gate outside the budget, whose numbers are unchanged. A test holds that list to this one entry. The processor budgets on the virtual machine move with how busy the Mac under it is.
+- **Status:** Built (2026-12-24), merged (#489). No product fault was found. Idle wake-ups: on the virtual machine one piece of thread pool work that does nothing costs the pool's workers 30 to 57 counted switches, so there the pool is held by the work it finished (ceiling 12 pieces a second, measured 3.4 to 4.0) and every other thread by the same ceiling of 40; any machine that is not virtual keeps the whole-process ceiling. Console: Windows named the console as the window in front without raising a foreground event when the test brought it forward with its input attached, so the test now makes sure the event was raised and fails by name when it was not. Accessibility: the scanner read a scrolled-away row's missing clickable point as the desktop's corner; exactly that reading is passed over and counted. Microphone: the sign-out case holds everything else and is reported as skipped by name, listed by the skip gate outside the budget, whose numbers are unchanged. A test holds that list to this one entry. The processor budgets on the virtual machine move with how busy the Mac under it is.
 
 ### **ST-180 · Every row in the database belongs to a company that exists, and room for the next company settings**
 - **Why:** Which company a row belongs to was the program's to get right. The database now holds the same line. The tables and columns that the next tickets need come in the same change, so that stored data is migrated once.
@@ -2865,7 +2865,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC8 No behaviour changes: the policy a PC is sent, the policy an owner saves and the web admin are the same, and the new columns hold their defaults (INV-11).
 - **Blocked By:** Nothing.
 - **Laptop:** Nothing.
-- **Status:** Built (2026-12-25), draft pull request #495, not merged. Has not run on a deployed server.
+- **Status:** Built (2026-12-25), merged (#495). Has not run on a deployed server.
 
 ### **ST-186 · The vault opens only credentials sealed to their own row**
 - **Why:** Every credential is stored sealed to its tenant, provider and site. That is now the only form the vault opens unless an operator says otherwise, so a new deployment has no setting to remember.
@@ -2877,7 +2877,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC5 `docs/security/key-rotation.md` gives those steps, and no document tells a new deployment to change the setting.
 - **Blocked By:** Nothing.
 - **Laptop:** Nothing.
-- **Status:** Built (2026-12-25), draft pull request #499, not merged.
+- **Status:** Built (2026-12-25), merged (#499).
 
 ### **ST-181 · A PC gets a new sign-in token each time it signs in, and is signed out after long silence**
 - **Why:** Each sign-in hands a PC its next sign-in token, so the token a PC holds is always a recent one, and a PC nobody uses any more is signed out. The rule that shapes it: the token a PC presented stays good until it has presented the next, so a lost answer, a week offline or a ScreenTrail version that does not store the new token never signs an honest PC out.
@@ -2893,7 +2893,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC9 `docs/dev/deploy.md` says what the two settings do, when to move from `report` to `revoke`, and how to go back a release. `docs/security/data-flow.md` says what the backend keeps about a PC, the version included.
 - **Blocked By:** ST-180.
 - **Laptop:** Nothing. No client change: the Windows client already stores the token an answer carries (ST-179).
-- **Status:** Built (2026-12-25), draft pull request #503, not merged. Runs in `report` mode by default. Has not run on a deployed server or against an installed client. The web admin shows the reason, the record and the version with ST-191.
+- **Status:** Built (2026-12-25), merged (#503). Runs in `report` mode by default. Has not run on a deployed server or against an installed client. The web admin shows the reason, the record and the version with ST-191.
 
 ### **ST-191 · The Technicians page shows each PC's version and what happened to its sign-in**
 - **Why:** The server records which ScreenTrail version a PC runs, why it was signed out and when a sign-in it had already replaced was used. The owner is the person who can act on that, so the owner sees it, in plain words.
@@ -2909,7 +2909,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC9 `docs/dev/web-admin.md` and `docs/dev/deploy.md` describe it.
 - **Blocked By:** ST-181.
 - **Laptop:** Nothing.
-- **Status:** Built (2026-12-25), draft pull request #506, not merged. Merge after ST-181. Has not run on a deployed server.
+- **Status:** Built (2026-12-25), merged (#506). Has not run on a deployed server.
 
 ### **ST-187 · A company chooses how time entries are rounded**
 - **Why:** Companies bill in different steps, a tenth of an hour or a quarter, and some have a minimum charge. The minutes Review suggests follow the company's own rule.
@@ -2925,7 +2925,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC9 (Windows) With 6 and 12 set in the web admin, a short session opens in Review with 12 minutes and "Rounded up from" its own time.
 - **Blocked By:** ST-180 (it adds the two columns).
 - **Laptop:** AC9
-- **Status:** Built (2026-12-25), draft pull request #500, not merged. Waiting on the Windows checks.
+- **Status:** Built (2026-12-25), merged (#500). The hardware checks passed on the Windows test machine; the checks by hand are open.
 
 ### **ST-190 · A company sets the shortest wait before a session is sent for drafting**
 - **Why:** After a session ends its technician has a moment to discard it with nothing sent. A company can say how long that moment is at the least, and a technician can still take longer.
@@ -2943,7 +2943,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC11 (Windows) With 60 set in the web admin, a session that ends counts down from 60 on the pill, and Settings, Privacy offers 60, 90 and 120. The picker by keyboard and with Narrator, in both themes.
 - **Blocked By:** ST-187 (both change the policy and the pipe contract), ST-173 (the wait itself).
 - **Laptop:** AC11
-- **Status:** Built (2026-12-25), draft pull request #502, not merged. Merge after ST-187. AC11 needs Windows.
+- **Status:** Built (2026-12-25), merged (#502). AC11 needs Windows.
 
 ### **ST-192 · A company decides which masking rules are always on**
 - **Why:** An installed copy keeps four masking rules on by itself. Email addresses are each technician's choice. A company that has to mask them everywhere can now say so once, and nobody can switch a required rule off on their PC.
@@ -2960,7 +2960,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC10 (Windows) With email addresses required in the web admin, an installed copy shows the switch on and read-only after the next sync, and an address on screen and one said aloud are masked in Review. The five switches by keyboard and with Narrator, in both themes.
 - **Blocked By:** ST-187 and ST-190 (all three change the policy and the pipe contract).
 - **Laptop:** AC10
-- **Status:** Built (2026-12-25), draft pull request #507, not merged. Merge after ST-190. AC10 needs Windows.
+- **Status:** Built (2026-12-25), merged (#507). AC10 needs Windows.
 
 ### **ST-188 · A record of each publish, for the owner**
 - **Why:** An owner can answer "who posted this to the ticket, and when" from the web admin.
@@ -2975,7 +2975,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC8 The data-flow document, the questionnaire, the threat model and the pilot runbook say what is kept and for how long.
 - **Blocked By:** ST-180 (the table).
 - **Laptop:** Nothing.
-- **Status:** Built (2026-12-25), draft pull request #504, not merged. No database migration.
+- **Status:** Built (2026-12-25), merged (#504). No database migration.
 
 ### **ST-189 · A PC's share of the drafting budget holds across a restart**
 - **Why:** One PC may spend at most its share of the company's daily drafting budget, and that share holds for the whole day.
@@ -2989,7 +2989,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC7 The data-flow document and the pilot runbook say the row names the PC.
 - **Blocked By:** ST-180 (the column).
 - **Laptop:** Nothing.
-- **Status:** Built (2026-12-25), draft pull request #505, not merged. No database migration.
+- **Status:** Built (2026-12-25), merged (#505). No database migration.
 
 ### **ST-182 · The sign-in survives a power loss while it is being written**
 - **Why:** A PC that loses power while its sign-in is saved should come back signed in, not ask for a new invite.
@@ -3003,7 +3003,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC7 (Windows) The same with real DPAPI and a file held open by another program, and the installer's smoke test finds no backup after the uninstall.
 - **Blocked By:** ST-179.
 - **Laptop:** Nothing. AC7 runs on hosted Windows CI.
-- **Status:** Built (2026-12-25), draft pull request #496, not merged. Waiting on the Windows checks.
+- **Status:** Built (2026-12-25), merged (#496). The hardware checks passed on the Windows test machine; the checks by hand are open.
 
 ### **ST-183 · Say why ScreenTrail will not start as administrator or as another user**
 - **Why:** A person who opens ScreenTrail with "Run as administrator" saw nothing happen. Only the Windows Application log said why.
@@ -3017,7 +3017,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC7 (Windows) Open it with "Run as administrator" and with "Run as different user", then normally. By keyboard and with Narrator.
 - **Blocked By:** Nothing.
 - **Laptop:** AC7
-- **Status:** Built (2026-12-25), draft pull request #497, not merged. Waiting on the Windows checks.
+- **Status:** Built (2026-12-25), merged (#497). The hardware checks passed on the Windows test machine; the checks by hand are open.
 
 ### **ST-184 · The capture service starts clean when a runtime setting is in the way**
 - **Why:** The installed service does not run with an environment setting that makes .NET load another program's code. A setting left on a PC by a developer's tool would keep capture from ever starting, with nothing said.
@@ -3031,7 +3031,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC7 (Windows) The installer's smoke test starts the installed service with such a setting and finds one running copy.
 - **Blocked By:** Nothing.
 - **Laptop:** Nothing. AC7 runs on hosted Windows CI.
-- **Status:** Built (2026-12-25), draft pull request #498, not merged. Waiting on the Windows checks.
+- **Status:** Built (2026-12-25), merged (#498). The hardware checks passed on the Windows test machine; the checks by hand are open.
 
 ### **ST-185 · The password of a curl, sqlcmd or schtasks command, and a recovery key written with spaces, are masked**
 - **Why:** Technicians type a password on these command lines, and read a BitLocker recovery key from a page that sets its groups apart with spaces.
@@ -3048,7 +3048,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC9 (Windows) Each form typed in a real console and in a remote session, at 100% and 150% scale: the value is painted over and is not in the stored text. The laptop's masking speed run is no slower than before.
 - **Blocked By:** Nothing.
 - **Laptop:** AC9
-- **Status:** Built (2026-12-25), draft pull request #501, not merged. AC9 needs Windows.
+- **Status:** Built (2026-12-25), merged (#501). AC9 needs Windows.
 
 ---
 
