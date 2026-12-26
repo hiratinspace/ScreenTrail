@@ -183,7 +183,6 @@ a {
 }
 
 .pane {
-  min-width: 0;
   padding: var(--layout-pane-padding);
   max-width: calc(var(--layout-content-max-width) + 2 * var(--layout-pane-padding) + 240px);
   display: flex;
@@ -424,7 +423,9 @@ input[aria-invalid='true'] {
   font-size: var(--size-sm);
 }
 
+/* Its width is its card's, never its table's, so a wide table does not widen the page. */
 .table-scroll {
+  contain: inline-size;
   overflow-x: auto;
 }
 
