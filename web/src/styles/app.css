@@ -423,12 +423,6 @@ input[aria-invalid='true'] {
   font-size: var(--size-sm);
 }
 
-/* Its width is its card's, never its table's, so a wide table does not widen the page. */
-.table-scroll {
-  contain: inline-size;
-  overflow-x: auto;
-}
-
 .table th,
 .table td {
   text-align: left;
@@ -467,6 +461,8 @@ input[aria-invalid='true'] {
 
 /* On a narrow window a wide table scrolls inside its card, so the page itself does not. */
 .table-scroll {
+  /* Its width is its card's, never its table's. */
+  contain: inline-size;
   overflow-x: auto;
   /* So the hidden text inside it scrolls with it. */
   position: relative;
