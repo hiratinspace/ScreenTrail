@@ -209,7 +209,8 @@ Clients__MinimumVersion=0.1.1700
 A PC below it, or one that sends no version, is answered 426 and tells the technician: "This version of
 ScreenTrail is too old to connect. Ask your ScreenTrail admin to install the current version." It keeps
 its enrolment. Sessions stay on the PC under the usual retention, drafts wait, and both go on after the
-update with no new invite. The web admin and `/health` are not affected.
+update with no new invite. The web admin and `/health` are not affected; under Technicians and devices the
+owner sees "Needs an update" beside each PC last seen on a version below it (ST-191).
 
 Builds made before ST-162 send no version and count as too old for any floor. Tell the customer and
 give them the new installer first: until a PC is updated it cannot draft, search tickets or publish. To
@@ -237,7 +238,7 @@ Devices__IdleSignOutDays=60
 | Value | A new token at each sign-in | A PC presents a token it had already replaced |
 |---|---|---|
 | `off` | no | It signs in. Nothing is recorded. |
-| `report` (the default) | yes | It signs in, and its row records when (`TokenReuseSeenAt`). Nobody is signed out. |
+| `report` (the default) | yes | It signs in, and its row records when (`TokenReuseSeenAt`), which the owner sees in the web admin. Nobody is signed out. |
 | `revoke` | yes | The device is revoked with the reason `token_reused`, and needs a new invite. |
 
 Run `report` first. Move to `revoke` once the PCs have been signing in for some weeks and this prints 0, or
@@ -248,6 +249,9 @@ presents an old token, and is such a row):
 docker compose exec -T postgres psql -U screentail -d screentail -c \
     'SELECT "Id", "TokenReuseSeenAt" FROM devices WHERE "RevokedAt" IS NULL AND "TokenReuseSeenAt" IS NOT NULL'
 ```
+
+Each owner sees the same for their own PCs under Technicians and devices, with what it can mean and what to
+do, and why a PC was signed out ([web-admin.md, section 3](web-admin.md#3-run-it-locally)).
 
 To go back, set `report` again. A device already revoked stays revoked. A replaced token is kept for 90
 days, as a hash; after that it is a token nobody issued and is refused in every mode. A token replaced
