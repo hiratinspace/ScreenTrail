@@ -2883,6 +2883,22 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** Nothing. No client change: the Windows client already stores the token an answer carries (ST-179).
 - **Status:** Built (2026-12-25), draft pull request #503, not merged. Runs in `report` mode by default. Has not run on a deployed server or against an installed client. The web admin shows the reason, the record and the version with ST-191.
 
+### **ST-191 · The Technicians page shows each PC's version and what happened to its sign-in**
+- **Why:** The server records which ScreenTrail version a PC runs, why it was signed out and when a sign-in it had already replaced was used. The owner is the person who can act on that, so the owner sees it, in plain words.
+- **Acceptance criteria:**
+  - AC1 The owner's device list carries, per PC, `clientVersion`, `revokedReason`, `tokenReuseSeenAt` and `needsUpdate`. Another tenant's owner and a device's token get none of it. No token, hash or header text is in the answer.
+  - AC2 Each PC shows the version it last signed in with, or "Version not reported yet". A signed-out PC with no version shows nothing about it.
+  - AC3 "Needs an update" shows only when `Clients:MinimumVersion` is set and the version last seen is below it, never for a signed-out PC or an unknown version.
+  - AC4 A signed-out PC says why in a sentence. One with no recorded reason, or a reason the page does not know, shows Revoked alone. No code is ever shown.
+  - AC5 GIVEN a replaced sign-in was used, THEN the PC's status has a closed line with the time, which opens to say what it can be (a restore, a snapshot, a copy) and what to do. The words are true with `Devices:TokenRotation` at `off`, `report` and `revoke`.
+  - AC6 An opened line stays open when the list refreshes. The page says when it is loading and when the list could not be read.
+  - AC7 GIVEN an older page or an older API, THEN the page works and says nothing about what it was not given.
+  - AC8 Everything is text, reachable by keyboard, and the page passes the accessibility check. On a narrow window the tables scroll inside their cards.
+  - AC9 `docs/dev/web-admin.md` and `docs/dev/deploy.md` describe it.
+- **Blocked By:** ST-181.
+- **Laptop:** Nothing.
+- **Status:** Building.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
