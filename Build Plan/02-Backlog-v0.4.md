@@ -2867,6 +2867,18 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** Nothing.
 - **Status:** Built (2026-12-25), draft pull request #495, not merged. Has not run on a deployed server.
 
+### **ST-186 · The vault opens only credentials sealed to their own row**
+- **Why:** Every credential is stored sealed to its tenant, provider and site. That is now the only form the vault opens unless an operator says otherwise, so a new deployment has no setting to remember.
+- **Acceptance criteria:**
+  - AC1 `Vault:AllowLegacyRows` is `false` when nothing sets it.
+  - AC2 GIVEN an empty database and only a master key, WHEN the service starts for the first and the second time, THEN the vault logs no warning and there is no extra step.
+  - AC3 GIVEN a database with a row in the older form, WHEN the service starts without the setting, THEN the row is left as it is, a warning names its row id and tenant id and the page that helps, and the vault is not recorded clear.
+  - AC4 GIVEN the same, WHEN the service starts once with the setting on, THEN the row is sealed again, `--upgrade-vault-rows` prints `upgraded 0` and `legacy rows left: 0`, and the row opens with the setting off again.
+  - AC5 `docs/security/key-rotation.md` gives those steps, and no document tells a new deployment to change the setting.
+- **Blocked By:** Nothing.
+- **Laptop:** Nothing.
+- **Status:** Building.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
