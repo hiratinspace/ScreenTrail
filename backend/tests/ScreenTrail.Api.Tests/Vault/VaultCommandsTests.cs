@@ -26,6 +26,7 @@ public sealed class VaultCommandsTests : IAsyncDisposable
         var tenant = Guid.NewGuid();
         await using (var db = await OpenAsync())
         {
+            await db.AddTenantsAsync(tenant);
             var before = new IntegrationVault(db, Options(current: _old), TimeProvider.System);
             await before.StoreAsync(tenant, "connectwise", "https://na", "cw-secret-0001", TestContext.Current.CancellationToken);
             await before.StoreAsync(tenant, "hudu", "https://h", "hudu-key-0002", TestContext.Current.CancellationToken);
@@ -49,6 +50,7 @@ public sealed class VaultCommandsTests : IAsyncDisposable
         Guid legacyId;
         await using (var db = await OpenAsync())
         {
+            await db.AddTenantsAsync(tenant);
             await VaultBindingTests.SeedLegacyAsync(db, tenant, "connectwise", "https://na.myconnectwise.net", "cw-secret-0001", _old);
             await new IntegrationVault(db, Options(current: _old), TimeProvider.System).StoreAsync(tenant, "hudu", "https://acme.huducloud.com", "hudu-key-0002", TestContext.Current.CancellationToken);
             legacyId = (await db.Integrations.AsNoTracking().SingleAsync(i => i.Provider == "connectwise", TestContext.Current.CancellationToken)).Id;
@@ -73,6 +75,7 @@ public sealed class VaultCommandsTests : IAsyncDisposable
         Guid damagedId;
         await using (var db = await OpenAsync())
         {
+            await db.AddTenantsAsync(tenant);
             var before = new IntegrationVault(db, Options(current: _old), TimeProvider.System);
             await before.StoreAsync(tenant, "connectwise", "https://na", "cw-secret-0001", TestContext.Current.CancellationToken);
             await before.StoreAsync(tenant, "hudu", "https://h", "hudu-key-0002", TestContext.Current.CancellationToken);
@@ -97,6 +100,7 @@ public sealed class VaultCommandsTests : IAsyncDisposable
         var tenant = Guid.NewGuid();
         await using (var db = await OpenAsync())
         {
+            await db.AddTenantsAsync(tenant);
             await VaultBindingTests.SeedLegacyAsync(db, tenant, "connectwise", "https://na.myconnectwise.net", "cw-secret-0001", _new);
             await VaultBindingTests.SeedLegacyAsync(db, tenant, "hudu", "https://acme.huducloud.com", "hudu-key-0002", _new);
         }
@@ -127,6 +131,7 @@ public sealed class VaultCommandsTests : IAsyncDisposable
         Guid legacyId;
         await using (var db = await OpenAsync())
         {
+            await db.AddTenantsAsync(tenant);
             await VaultBindingTests.SeedLegacyAsync(db, tenant, "connectwise", "https://na.myconnectwise.net", "cw-secret-0001", _new);
             legacyId = (await db.Integrations.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken)).Id;
         }
@@ -150,6 +155,7 @@ public sealed class VaultCommandsTests : IAsyncDisposable
         Guid damagedId;
         await using (var db = await OpenAsync())
         {
+            await db.AddTenantsAsync(tenant);
             await VaultBindingTests.SeedLegacyAsync(db, tenant, "connectwise", "https://na.myconnectwise.net", "cw-secret-0001", _new);
             damagedId = await DamageAsync(db, "connectwise");
         }

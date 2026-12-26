@@ -29,7 +29,7 @@ public sealed class CostCapTests(ApiFixture api) : IClassFixture<ApiFixture>
     public async Task TheLedgerCanActuallyAddUpWhatATenantSpent()
     {
         // The production query, run for real. It had never been executed by anything.
-        var tenantId = Guid.NewGuid();
+        var tenantId = await api.UseAsync(db => db.NewTenantAsync());
         _ = await UseLedgerAsync(async ledger =>
         {
             await ledger.RecordAsync(tenantId, "s1", "gemini", 0.02m);
@@ -44,8 +44,8 @@ public sealed class CostCapTests(ApiFixture api) : IClassFixture<ApiFixture>
     [Fact]
     public async Task OneTenantsSpendingIsNotAnothersConcern()
     {
-        var mine = Guid.NewGuid();
-        var theirs = Guid.NewGuid();
+        var mine = await api.UseAsync(db => db.NewTenantAsync());
+        var theirs = await api.UseAsync(db => db.NewTenantAsync());
         _ = await UseLedgerAsync(async ledger =>
         {
             await ledger.RecordAsync(mine, "s1", "gemini", 0.02m);
@@ -58,7 +58,7 @@ public sealed class CostCapTests(ApiFixture api) : IClassFixture<ApiFixture>
     [Fact]
     public async Task YesterdaysSpendingDoesNotCountAgainstToday()
     {
-        var tenantId = Guid.NewGuid();
+        var tenantId = await api.UseAsync(db => db.NewTenantAsync());
         _ = await UseLedgerAsync(async ledger => await ledger.RecordAsync(tenantId, "s1", "gemini", 5m));
         await api.UseAsync(db => db.DraftCosts
             .Where(c => c.TenantId == tenantId)
@@ -77,7 +77,7 @@ public sealed class CostCapTests(ApiFixture api) : IClassFixture<ApiFixture>
         // The guarantee now is that a tenant overshoots by at most one reservation. It is not zero, and
         // saying so is the point: two requests that arrive together may both fit under the cap and both
         // be allowed, and that is a budget behaving like a budget.
-        var tenantId = Guid.NewGuid();
+        var tenantId = await api.UseAsync(db => db.NewTenantAsync());
         var options = new SummarizationOptions { ApiKey = "test-key", DailyCostCapUsd = 1m };
 
         var drafted = await Task.WhenAll(Enumerable.Range(0, 50).Select(async i =>
@@ -103,7 +103,7 @@ public sealed class CostCapTests(ApiFixture api) : IClassFixture<ApiFixture>
         // The reservation is an estimate, so a session can cost more than it claimed: a repair retry
         // doubles the bill, and the ceiling is a guess about a provider's prices. What must not happen
         // is the cap staying broken: the truth is settled, and the next request reads the truth.
-        var tenantId = Guid.NewGuid();
+        var tenantId = await api.UseAsync(db => db.NewTenantAsync());
         var options = new SummarizationOptions { ApiKey = "test-key", DailyCostCapUsd = 0.50m };
 
         var first = await UseLedgerAsync(options, ledger =>
@@ -122,7 +122,7 @@ public sealed class CostCapTests(ApiFixture api) : IClassFixture<ApiFixture>
     public async Task ATenantWithBudgetLeftStillDrafts()
     {
         // The control: a reservation that refuses everybody would pass the test above.
-        var tenantId = Guid.NewGuid();
+        var tenantId = await api.UseAsync(db => db.NewTenantAsync());
         var options = new SummarizationOptions { ApiKey = "test-key", DailyCostCapUsd = 10m };
 
         var result = await UseLedgerAsync(options, ledger =>
@@ -138,7 +138,7 @@ public sealed class CostCapTests(ApiFixture api) : IClassFixture<ApiFixture>
     {
         // While a draft is in flight the tenant is charged the ceiling; afterwards, the truth. Without
         // the settle, one cheap session would eat a tenth of the day's budget.
-        var tenantId = Guid.NewGuid();
+        var tenantId = await api.UseAsync(db => db.NewTenantAsync());
         var options = new SummarizationOptions { ApiKey = "test-key" };
 
         _ = await UseLedgerAsync(ledger =>
@@ -153,7 +153,7 @@ public sealed class CostCapTests(ApiFixture api) : IClassFixture<ApiFixture>
     public async Task AProviderThatNeverAnsweredCostsNothing()
     {
         // An outage must not eat the day's budget. The reservation is released when there is no bill.
-        var tenantId = Guid.NewGuid();
+        var tenantId = await api.UseAsync(db => db.NewTenantAsync());
         var options = new SummarizationOptions { ApiKey = "test-key" };
         var down = new SlowLlm(0m)
         {

@@ -40,7 +40,7 @@ public sealed class ProviderWiringTests(ApiFixture api) : IClassFixture<ApiFixtu
         using var scope = host.Services.CreateScope();
         var service = scope.ServiceProvider.GetRequiredService<SummarizationService>();
 
-        var result = await service.DraftAsync(Guid.NewGuid(), Bundle(), TestContext.Current.CancellationToken);
+        var result = await service.DraftAsync(await api.UseAsync(db => db.NewTenantAsync()), Bundle(), TestContext.Current.CancellationToken);
 
         Assert.Equal(
             new Uri("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent"),
@@ -66,7 +66,7 @@ public sealed class ProviderWiringTests(ApiFixture api) : IClassFixture<ApiFixtu
         using var scope = host.Services.CreateScope();
         var service = scope.ServiceProvider.GetRequiredService<SummarizationService>();
 
-        var result = await service.DraftAsync(Guid.NewGuid(), Bundle(), TestContext.Current.CancellationToken);
+        var result = await service.DraftAsync(await api.UseAsync(db => db.NewTenantAsync()), Bundle(), TestContext.Current.CancellationToken);
 
         Assert.Equal("https", provider.Asked!.Scheme);
         Assert.Equal("api.anthropic.com", provider.Asked.Host);
