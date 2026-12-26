@@ -221,7 +221,7 @@ stays private. In short:
   owner connects, replaces, tests and disconnects ConnectWise and Hudu in the web admin, which also lists
   every company mapping and the last credential and mapping changes with who made them. A technician's
   Settings, Integrations is read-only and keeps Test connection and the mapping card. A sealed secret is
-  bound to its tenant, provider and site; legacy rows are upgraded at startup. Every text a technician
+  bound to its tenant, provider and site, and the vault opens only such secrets (ST-186). Every text a technician
   reads now says "your ScreenTrail owner", and none sends them to Settings to fix a credential or names a
   server setting (#331, #333).
 - **Publish and provider inputs are bounded** (#322): two publishes in flight per device and ten per
@@ -627,10 +627,6 @@ the idle hooks, the accessibility suite at a scaled display, the stop times, ST-
       and #418 (ST-061), and Dependabot's ten, four of them major updates (§1).
 - [ ] **Review the spec amendments marked "Awaiting owner review"** (v0.5.0 to v0.7.24 in
       `Build Plan/01-UX-Design-Spec.md` §9), and the Appearance default (§5, decisions below).
-- [ ] **On the first deployment, the vault:** run the vault upgrade (`--upgrade-vault-rows`, or let the
-      startup sweep do it), check it prints `upgraded 0` and `legacy rows left: 0` and the log has no
-      `Vault sweep` warning, then set `Vault:AllowLegacyRows=false` and restart
-      (`docs/security/key-rotation.md`). If a row is left, reconnect that integration first.
 - [ ] **Connect ConnectWise and Hudu in the web admin's Integrations page.** Credentials are owner-only
       now; technicians' Settings show them read-only.
 - [ ] **Install with `BACKENDURL=`** on the setup program's or `msiexec`'s command line, or write
