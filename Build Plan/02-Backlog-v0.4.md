@@ -2865,7 +2865,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC8 No behaviour changes: the policy a PC is sent, the policy an owner saves and the web admin are the same, and the new columns hold their defaults (INV-11).
 - **Blocked By:** Nothing.
 - **Laptop:** Nothing.
-- **Status:** Building.
+- **Status:** Built (2026-12-25), draft pull request #495, not merged. Has not run on a deployed server.
 
 ---
 
