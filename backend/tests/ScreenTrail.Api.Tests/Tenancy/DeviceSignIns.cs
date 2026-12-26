@@ -51,6 +51,7 @@ internal sealed class SignInHost : IDisposable
 
     private readonly ApiFixture _api;
     private readonly WebApplicationFactory<Program> _host;
+    private readonly StringWriter _log = new();
 
     /// <param name="unlimited">Lifts the count of exchanges per device, for a test that sends many at one moment.</param>
     /// <param name="realTime">Leaves the machine's clock in place, for a test whose requests run at once and must be told apart by when they committed.</param>
@@ -70,7 +71,7 @@ internal sealed class SignInHost : IDisposable
                 }
 
                 _ = services.RemoveAll<ILoggerProvider>();
-                _ = services.AddSingleton<ILoggerProvider>(new ScrubbingLoggerProvider(Log, LogLevel.Information));
+                _ = services.AddSingleton<ILoggerProvider>(new ScrubbingLoggerProvider(_log, LogLevel.Information));
                 if (unlimited)
                 {
                     _ = services.RemoveAll<CallerLimits>();
@@ -90,8 +91,18 @@ internal sealed class SignInHost : IDisposable
 
     public HttpClient Http { get; }
 
-    /// <summary>Everything the service logged, as a deployment would write it.</summary>
-    public StringWriter Log { get; } = new();
+    /// <summary>Everything the service logged so far, as a deployment would write it.</summary>
+    public string Log
+    {
+        get
+        {
+            // The provider writes under this lock, and a request's last lines can come after its answer.
+            lock (_log)
+            {
+                return _log.ToString();
+            }
+        }
+    }
 
     public IServiceProvider Services => _host.Services;
 
@@ -167,7 +178,7 @@ internal sealed class SignInHost : IDisposable
     {
         Http.Dispose();
         _host.Dispose();
-        Log.Dispose();
+        _log.Dispose();
     }
 
     /// <summary>A clock for the count of exchanges alone: each reading is a quarter of an hour after the last, so no two fall in one window.</summary>

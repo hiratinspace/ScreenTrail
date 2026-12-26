@@ -223,6 +223,27 @@ public sealed class DeviceTokenExchangeTests(ApiFixture api) : IClassFixture<Api
         Assert.Equal(TokenState.Replaced, await host.StateAsync(device.DeviceId, device.Token));
     }
 
+    [Theory]
+    [InlineData("report")]
+    [InlineData("revoke")]
+    public async Task OnlyADeviceWithNoRowsIsGivenItsFirstRowFromTheColumn(string mode)
+    {
+        // The column names a token the table does not hold, on a device that has rows: the rows are
+        // what the device was issued, and the column adds nothing to them.
+        using var host = new SignInHost(api, mode);
+        var device = await host.SeedAsync();
+        var stray = DeviceTokens.Create();
+        _ = await api.UseAsync(db => db.Devices.Where(d => d.Id == device.DeviceId)
+            .ExecuteUpdateAsync(set => set.SetProperty(d => d.TokenHash, DeviceTokens.Hash(stray)), TestContext.Current.CancellationToken));
+
+        var answer = await host.ExchangeAsync(stray);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, answer.Status);
+        Assert.Single(await host.TokensAsync(device.DeviceId));
+        Assert.Null((await host.DeviceAsync(device.DeviceId)).RevokedAt);
+        Assert.True((await host.ExchangeAsync(device.Token)).Ok);
+    }
+
     [Fact]
     public async Task WithRotationOffADeviceWithOnlyItsColumnSignsInAndStaysAsItIs()
     {
@@ -341,7 +362,7 @@ public sealed class DeviceTokenExchangeTests(ApiFixture api) : IClassFixture<Api
         Assert.Equal(DeviceRevocation.Idle, row.RevokedReason);
         Assert.Null(row.TokenReuseSeenAt);
         Assert.Null((await host.DeviceAsync(atTheLimit.DeviceId)).RevokedAt);
-        Assert.Contains($"Device {device.DeviceId} of tenant {device.TenantId} was signed out after 60 days", host.Log.ToString(), StringComparison.Ordinal);
+        Assert.Contains($"Device {device.DeviceId} of tenant {device.TenantId} was signed out after 60 days", host.Log, StringComparison.Ordinal);
 
         // Signed out stays signed out.
         Assert.Equal(HttpStatusCode.Unauthorized, (await host.ExchangeAsync(device.Token)).Status);
@@ -544,7 +565,7 @@ public sealed class DeviceTokenExchangeTests(ApiFixture api) : IClassFixture<Api
         host.Later(TimeSpan.FromDays(8));
         Assert.Equal(HttpStatusCode.Unauthorized, (await host.ExchangeAsync(tokens[^1])).Status);
 
-        var log = host.Log.ToString();
+        var log = host.Log;
         Assert.Contains($"Device {device.DeviceId} of tenant {device.TenantId} presented a refresh token it had already replaced (reported)", log, StringComparison.Ordinal);
         Assert.Contains("was signed out after 7 days", log, StringComparison.Ordinal);
         foreach (var token in tokens)
