@@ -219,6 +219,8 @@ test('an owner signs up, invites a technician, sees the device, revokes it, sets
     const connectWise = page.getByRole('region', { name: 'ConnectWise Manage' });
     await expect(connectWise).toContainText('Not connected');
     await expect(page.getByRole('region', { name: 'Hudu' })).toContainText('Not connected');
+    const publishes = page.getByRole('region', { name: 'Publishes' });
+    await expect(publishes).toContainText('No publishes yet.');
     await expectAccessible(page, 'integrations, nothing connected');
 
     await connectWise.getByRole('button', { name: 'Connect' }).click();

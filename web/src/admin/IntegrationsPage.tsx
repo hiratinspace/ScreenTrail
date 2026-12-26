@@ -12,6 +12,7 @@ import {
 } from '../api';
 import { ErrorBanner } from './ErrorBanner';
 import { absoluteDate, absoluteTime, messageOf } from './format';
+import { PublishList } from './PublishList';
 import { Time } from './Time';
 
 const providerNames: Record<IntegrationProvider, string> = { connectwise: 'ConnectWise Manage', hudu: 'Hudu' };
@@ -69,6 +70,7 @@ export function IntegrationsPage({ api }: { api: AdminApi }) {
       </div>
       {data && <MappingList mappings={data.mappings} />}
       {data && <ChangeList changes={data.changes} names={names} />}
+      <PublishList api={api} />
     </>
   );
 }

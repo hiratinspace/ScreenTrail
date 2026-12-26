@@ -183,6 +183,7 @@ a {
 }
 
 .pane {
+  min-width: 0;
   padding: var(--layout-pane-padding);
   max-width: calc(var(--layout-content-max-width) + 2 * var(--layout-pane-padding) + 240px);
   display: flex;
@@ -421,6 +422,10 @@ input[aria-invalid='true'] {
   width: 100%;
   border-collapse: collapse;
   font-size: var(--size-sm);
+}
+
+.table-scroll {
+  overflow-x: auto;
 }
 
 .table th,
