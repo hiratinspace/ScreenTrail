@@ -2927,6 +2927,18 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** AC9
 - **Status:** Built (2026-12-25), merged (#500). The hardware checks passed on the Windows test machine; the checks by hand are open.
 
+### **ST-199 · The installer test upgrades the way a customer and the product do**
+- **Why:** `docs/dev/installer.md` says a new `BACKENDURL` on an upgrade replaces the address on the machine, and no check covered it. The product starts its update with `/passive /norestart`, and the setup program was only tested with `/quiet`.
+- **Acceptance criteria:**
+  - AC1 GIVEN an older package installed with one address, WHEN `ScreenTrail.msi` upgrades it with another `BACKENDURL`, THEN the machine-wide `BackendUrl` value is the new address.
+  - AC2 The same through `ScreenTrail-Setup.exe /quiet BACKENDURL=...`.
+  - AC3 GIVEN an older package with its service running, WHEN the setup program is started as the update installer starts it (`/passive /norestart`, no address, its file held open for reading), THEN it ends by itself with exit code 0 within 5 minutes, installs the new version and keeps the address. A run that does not end is stopped and reported as that.
+  - AC4 Each new address check first checks that the old address was there, and a failure says which address was found.
+  - AC5 Nothing in the packages changes, and the later steps start from a machine without ScreenTrail, as before.
+- **Blocked By:** Nothing.
+- **Laptop:** Nothing. The Installer (Windows) job runs it on GitHub's hosted Windows machine.
+- **Status:** Building.
+
 ### **ST-190 · A company sets the shortest wait before a session is sent for drafting**
 - **Why:** After a session ends its technician has a moment to discard it with nothing sent. A company can say how long that moment is at the least, and a technician can still take longer.
 - **Acceptance criteria:**
