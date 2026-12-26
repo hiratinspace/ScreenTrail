@@ -2882,7 +2882,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC9 (Windows) Each form typed in a real console and in a remote session, at 100% and 150% scale: the value is painted over and is not in the stored text. The laptop's masking speed run is no slower than before.
 - **Blocked By:** Nothing.
 - **Laptop:** AC9
-- **Status:** Building.
+- **Status:** Built (2026-12-25), draft pull request #501, not merged. AC9 needs Windows.
 
 ---
 
