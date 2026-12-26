@@ -348,6 +348,25 @@ public sealed class PolicySyncTests : IDisposable
     }
 
     [Fact]
+    public async Task AnActivationWhileTheServiceRunsRequiresEveryRuleUntilTheCompanyAnswers()
+    {
+        var activated = false;
+        var answer = new TenantPolicy("p1", 7, false, false, false, RedactEmailsRequired: false);
+        var sync = new PolicySync(Client(new OneReply(Json(answer))), () => "token", new FilePolicyCache(Path.Combine(_dir, "policy.json")), activated: () => activated);
+        Assert.False(PolicyApplication.RequiredMasking(sync.Current).Emails);
+
+        activated = true;
+
+        Assert.Equal(ScreenTrail.Shared.Settings.RequiredMasking.All, PolicyApplication.RequiredMasking(sync.Current));
+
+        TenantPolicy? applied = null;
+        sync.Changed += policy => applied = policy;
+        Assert.True(await sync.FetchAsync(TestContext.Current.CancellationToken));
+        Assert.Equal("p1", applied?.Version);
+        Assert.False(PolicyApplication.RequiredMasking(sync.Current).Emails);
+    }
+
+    [Fact]
     public void PolicyTrafficIsAllowedInLocalOnlyModeAndDraftingStillIsNot()
     {
         // The policy that enforces local-only has to be able to arrive, and to be lifted, while it is on.

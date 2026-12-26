@@ -104,7 +104,8 @@ public static class StartupOrder
     /// when it has. Under local-only the background renewal does not run, so this is how the hourly fetch
     /// still has a token to send. Null fetches with whatever token is in hand, as before.
     /// </param>
-    public static async Task SyncPolicyAsync(PolicySync policy, Task tokenReady, TaskCompletionSource fetched, TimeProvider time, CancellationToken ct, Action<Exception>? failed = null, Func<CancellationToken, Task>? signIn = null)
+    /// <param name="askNow">Released when the PC is activated, so the company's policy is fetched then and not at the next turn (ST-192).</param>
+    public static async Task SyncPolicyAsync(PolicySync policy, Task tokenReady, TaskCompletionSource fetched, TimeProvider time, CancellationToken ct, Action<Exception>? failed = null, Func<CancellationToken, Task>? signIn = null, SemaphoreSlim? askNow = null)
     {
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(tokenReady);
@@ -147,11 +148,26 @@ public static class StartupOrder
                     _ = fetched.TrySetResult();
                 }
 
-                await Task.Delay(ok ? PolicySync.Every : PolicySync.RetryAfterFailure, time, ct).ConfigureAwait(false);
+                await WaitAsync(ok ? PolicySync.Every : PolicySync.RetryAfterFailure, time, askNow, ct).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
         }
+    }
+
+    /// <summary>Until the time is up or <paramref name="askNow"/> is released, whichever is first.</summary>
+    private static async Task WaitAsync(TimeSpan wait, TimeProvider time, SemaphoreSlim? askNow, CancellationToken ct)
+    {
+        if (askNow is null)
+        {
+            await Task.Delay(wait, time, ct).ConfigureAwait(false);
+            return;
+        }
+
+        using var either = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        _ = await Task.WhenAny(Task.Delay(wait, time, either.Token), askNow.WaitAsync(either.Token)).ConfigureAwait(false);
+        await either.CancelAsync().ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
     }
 }

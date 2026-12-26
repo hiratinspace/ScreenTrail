@@ -274,6 +274,12 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
         // its timer (INV-8): a publish and the hourly policy fetch each sign in when they need to.
         var tokenReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var policyFetched = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var askForPolicy = new SemaphoreSlim(0);
+
+        // ST-192: an activation puts the PC under its company's rules at once. What applies while the
+        // policy is unknown is applied, and the policy is asked for now, not at the renewal's next turn.
+        // The applier is built further down, before the pipe that brings an activation is open.
+        Action applyPolicy = () => { };
         _ = Task.Run(
             () => StartupOrder.RenewDeviceAsync(
                 device,
@@ -519,7 +525,17 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
             // The logger, so a publish whose metrics or style bookkeeping failed says so in the service's
             // log, by the fault's type alone (INV-10). Without it the fault was kept and nobody was told.
             new PublishCommands(store, psa, metrics, new StyleLearner(style, store), logger, machine.PublishedAsync, frameEdits, machine.PublishOutcomesChangedAsync),
-            new DeviceCommands(device, reportDraftsWait),
+            new DeviceCommands(device, () =>
+            {
+                reportDraftsWait();
+                applyPolicy();
+                if (device.CurrentToken is not null)
+                {
+                    _ = tokenReady.TrySetResult();
+                }
+
+                _ = askForPolicy.Release();
+            }),
             new SettingsCommands(
                 settingsStore,
                 () => policySync.Current,
@@ -654,6 +670,7 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
         var applier = new PolicyApplier(policySync, settingsRead.Settings, captureSettings, egressPolicy, retentionOptions, policy, trigger, sampler, redactionEngine, builtInRulesLocked: installed, sessionRunning: () => PolicyApplier.SessionRunning(machine.State));
         applier.Applied += applied => LogPolicy(logger, applied.Version, (int)applied.Retention.TotalDays, applied.LocalOnly, applied.Enforced, applied.CaptureAllWindows);
         applySettings = settings => applier.Apply(settings);
+        applyPolicy = () => applier.Apply();
         appliedPolicy = () => applier.ForNewSession();
         applyCapture = capture =>
         {
@@ -696,7 +713,8 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
                 TimeProvider.System,
                 stoppingToken,
                 ex => LogLoopFailed(logger, "policy", ex.GetType().Name),
-                signIn: ct => device.EnsureTokenAsync(EgressPurpose.Policy, ct)),
+                signIn: ct => device.EnsureTokenAsync(EgressPurpose.Policy, ct),
+                askNow: askForPolicy),
             stoppingToken);
         foreground.Changed += coordinator.Observe;
         retryForeground = () => _ = coordinator.Retry(foreground.Current, WindowsForegroundWatcher.Exists);

@@ -71,6 +71,31 @@ public sealed class StartupOrderTests
     }
 
     [Fact]
+    public async Task AnActivationHasThePolicyAskedForAgainAtOnce()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var backend = new PolicyBackend();
+        using var http = new HttpClient(backend) { BaseAddress = new Uri("https://api.screentrail.example/") };
+        var policy = new PolicySync(http, () => "an-access-token", new NoCache());
+        var tokenReady = new TaskCompletionSource();
+        tokenReady.SetResult();
+        var time = new TimerSignal();
+        using var askNow = new SemaphoreSlim(0);
+        using var stopping = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var syncing = StartupOrder.SyncPolicyAsync(policy, tokenReady.Task, new TaskCompletionSource(), time, stopping.Token, askNow: askNow);
+        await time.Waiting.WaitAsync(TimeSpan.FromSeconds(30), ct);
+        Assert.Equal(1, backend.Asked);
+
+        // The timer never fires here, so only the activation can have asked.
+        _ = askNow.Release();
+
+        Assert.True(await Task.Run(() => SpinWait.SpinUntil(() => backend.Asked == 2, TimeSpan.FromSeconds(30)), ct));
+        await stopping.CancelAsync();
+        await syncing.WaitAsync(TimeSpan.FromSeconds(30), ct);
+        Assert.Equal(2, backend.Asked);
+    }
+
+    [Fact]
     public async Task WithNoTokenThePolicyIsNeverAskedForAndTheLoopStillStops()
     {
         var ct = TestContext.Current.CancellationToken;

@@ -239,8 +239,19 @@ public sealed class PolicySync(HttpClient http, Func<string?> token, IPolicyCach
     /// <summary>Raised when a fetch brought a policy that differs from the one in force.</summary>
     public event Action<TenantPolicy>? Changed;
 
-    public TenantPolicy Current => _current ??= _cache.Load()
-        ?? (_cache.Exists || activated?.Invoke() == true ? TenantPolicy.Lost : TenantPolicy.Default);
+    /// <summary>
+    /// The policy in force. While nothing is kept the activation is asked each time, not once: a PC activated
+    /// while the service runs belongs to a company from then on, and what that company requires is not known
+    /// until its first answer (ST-192).
+    /// </summary>
+    public TenantPolicy Current
+    {
+        get
+        {
+            var current = _current ??= _cache.Load() ?? (_cache.Exists ? TenantPolicy.Lost : TenantPolicy.Default);
+            return ReferenceEquals(current, TenantPolicy.Default) && activated?.Invoke() == true ? TenantPolicy.Lost : current;
+        }
+    }
 
     public DateTimeOffset? LastSyncedAt { get; private set; }
 
