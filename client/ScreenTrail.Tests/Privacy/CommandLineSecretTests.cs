@@ -71,6 +71,17 @@ public sealed class CommandLineSecretTests
     [InlineData("schtasks /run /s srv01 /p Harbour7Lamp /u admin /tn Nightly", "Harbour7Lamp")]
     [InlineData("schtasks /create /s srv01 /u admin /p Harbour7Lamp /ru svc /rp Tulip4471x", "Harbour7Lamp Tulip4471x")]
 
+    // A quote or a space that is part of the password.
+    [InlineData("curl -u \"admin:pa\\\"ss1Word\" https://nas01.example", "ss1Word")]
+    [InlineData("curl -u \"admin:pa\\\" ss1Word\" https://nas01.example", "ss1Word")]
+    [InlineData("curl -u 'admin:don'\\''t7Xray' https://nas01.example", "t7Xray")]
+    [InlineData("curl -u admin:\"Harbour\"7Lamp https://nas01.example", "Harbour 7Lamp")]
+    [InlineData("curl -u admin:Harbour\\ 7Lamp https://nas01.example", "Harbour 7Lamp")]
+    [InlineData("sqlcmd -U sa -P \"Harbour\"\"7Lamp\" -S sql01", "Harbour 7Lamp")]
+    [InlineData("sqlcmd -U sa -P 'Harbour''7Lamp' -S sql01", "Harbour 7Lamp")]
+    [InlineData("sqlcmd -U sa -P \"Harbour`\"7Lamp\" -S sql01", "Harbour 7Lamp")]
+    [InlineData("schtasks /create /ru svc /rp \"Harbour\"\"7Lamp\" /tn Nightly", "Harbour 7Lamp")]
+
     // Another command's name inside an argument, or as one, is not another command.
     [InlineData("sqlcmd -S sql01 -Q \"select grep from tools\" -U sa -P Harbour7Lamp", "Harbour7Lamp")]
     [InlineData("sqlcmd -S sql01 -Q \"select 1; docker run it\" -U sa -P Harbour7Lamp", "Harbour7Lamp")]

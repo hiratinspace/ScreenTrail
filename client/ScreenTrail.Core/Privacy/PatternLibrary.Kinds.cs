@@ -500,6 +500,9 @@ internal static partial class PatternLibrary
     [GeneratedRegex(@"(?<![\w-])schtasks(?:\.exe)?(?!\w)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, BuiltInTimeoutMs)]
     private static partial Regex SchtasksCommand();
 
+    // In the three patterns below a quoted value goes on past a quote that is part of it: one after a backslash
+    // or a backtick, a doubled one, and one with more of the value straight after it ('it'\''s', "ab"cd). With
+    // no quote after that to end it, the rest of the row is taken.
     // "-u name:value", "-uname:value", "-sku name:value", "--user name:value", and the same for a proxy
     // ("--proxy-user", "-U"), with quotes round both or
     // round the value: the part after the first colon. A hyphen may be read as any dash and the u as a
@@ -509,10 +512,10 @@ internal static partial class PatternLibrary
         """
         (?<!\S)(?:[-‐-―−][aBfgGiIjkLlnNOpqRsSvZ\#0-6]{0,8}[uU]\s{0,4}|[-‐-―−]{1,2}(?i:(?:proxy[-‐-―−])?user)(?:\s{1,4}|=))(?!\+%|https?://)
         (?:
-            ["“”](?<user>[^"“”:\r\n]{0,128}):(?<v>[^"“”\r\n]{1,256})["“”]
-          | ['‘’](?<user>[^'‘’:\r\n]{0,128}):(?<v>[^'‘’\r\n]{1,256})['‘’]
-          | (?<user>[^\s:]{0,128}):(?:["“”](?<v>[^"“”\r\n]{1,256})["“”]|['‘’](?<v>[^'‘’\r\n]{1,256})['‘’])
-          | (?<user>[^\s:]{0,128})\s?:(?!https?://)(?<v>\S{1,256})
+            ["“”](?<user>[^"“”:\r\n]{0,128}):(?<v>[^"“”\r\n]{1,256}(?:["“”](?:(?=["“”\\\p{L}\p{N}])|(?<=[\\`].))[^"“”\r\n]{0,128}){0,8})(?:["“”]|(?=\s|$))
+          | ['‘’](?<user>[^'‘’:\r\n]{0,128}):(?<v>[^'‘’\r\n]{1,256}(?:['‘’](?:(?=['‘’\\\p{L}\p{N}])|(?<=[\\`].))[^'‘’\r\n]{0,128}){0,8})(?:['‘’]|(?=\s|$))
+          | (?<user>[^\s:]{0,128}):(?:["“”](?<v>[^"“”\r\n]{1,256}(?:["“”](?:(?=["“”\\\p{L}\p{N}])|(?<=[\\`].))[^"“”\r\n]{0,128}){0,8})(?:["“”]|(?=\s|$))|['‘’](?<v>[^'‘’\r\n]{1,256}(?:['‘’](?:(?=['‘’\\\p{L}\p{N}])|(?<=[\\`].))[^'‘’\r\n]{0,128}){0,8})(?:['‘’]|(?=\s|$)))
+          | (?<user>[^\s:]{0,128})\s?:(?!https?://)(?<v>(?:\\[ ]|\S){1,256})
           | (?<user>[^\s:]{1,128})(?<loose>:\s{1,2})(?!\S{0,16}://)(?<v>[\p{L}\p{N}]\S{5,127})
         )
         """,
@@ -525,9 +528,9 @@ internal static partial class PatternLibrary
         """
         (?<!\S)[-‐-―−](?:[PzZ]|(?<small>p))
         (?:
-            \s{0,4}(?:["“”](?<v>[^"“”\r\n]{1,128})["“”]|['‘’](?<v>[^'‘’\r\n]{1,128})['‘’])
-          | (?<v>\S{1,128})
-          | (?<loose>\s{1,4})(?![-‐-―−])(?<v>\S{1,128})
+            \s{0,4}(?:["“”](?<v>[^"“”\r\n]{1,128}(?:["“”](?:(?=["“”\\\p{L}\p{N}])|(?<=[\\`].))[^"“”\r\n]{0,128}){0,8})(?:["“”]|(?=\s|$))|['‘’](?<v>[^'‘’\r\n]{1,128}(?:['‘’](?:(?=['‘’\\\p{L}\p{N}])|(?<=[\\`].))[^'‘’\r\n]{0,128}){0,8})(?:['‘’]|(?=\s|$)))
+          | (?<v>(?:\\[ ]|\S){1,128})
+          | (?<loose>\s{1,4})(?![-‐-―−])(?<v>(?:\\[ ]|\S){1,128})
         )
         """,
         RegexOptions.CultureInvariant | RegexOptions.IgnorePatternWhitespace,
@@ -539,7 +542,7 @@ internal static partial class PatternLibrary
         """
         (?<!\S)/\s?(?:rp|(?<remote>p))
         (?:
-            \s{1,4}(?:["“”](?<v>[^"“”\r\n]{1,128})["“”]|['‘’](?<v>[^'‘’\r\n]{1,128})['‘’])
+            \s{1,4}(?:["“”](?<v>[^"“”\r\n]{1,128}(?:["“”](?:(?=["“”\\\p{L}\p{N}])|(?<=[\\`].))[^"“”\r\n]{0,128}){0,8})(?:["“”]|(?=\s|$))|['‘’](?<v>[^'‘’\r\n]{1,128}(?:['‘’](?:(?=['‘’\\\p{L}\p{N}])|(?<=[\\`].))[^'‘’\r\n]{0,128}){0,8})(?:['‘’]|(?=\s|$)))
           | (?<loose>\s{1,4})(?!/)(?<v>\S{1,128})
         )
         """,
