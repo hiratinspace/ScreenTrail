@@ -2880,7 +2880,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC8 The data-flow document, the questionnaire, the threat model and the pilot runbook say what is kept and for how long.
 - **Blocked By:** ST-180 (the table).
 - **Laptop:** Nothing.
-- **Status:** Building.
+- **Status:** Built (2026-12-25), draft pull request #504, not merged. No database migration.
 
 ---
 
