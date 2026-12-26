@@ -501,7 +501,8 @@ public sealed class DraftSenderTests : IAsyncDisposable
         var outcome = await sender.SendAsync(Item(), TestContext.Current.CancellationToken);
 
         Assert.Equal(OutboxState.Done, outcome.State);
-        Assert.Equal([true], audit.DraftKeptAtRow);
+        // Two rows: the bytes and the host, and that the session went for drafting (ST-193).
+        Assert.Equal([true, true], audit.DraftKeptAtRow);
     }
 
     [Fact]

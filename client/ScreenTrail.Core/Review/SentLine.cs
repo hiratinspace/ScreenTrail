@@ -37,7 +37,17 @@ public static class SentLine
             Unanswered = rows.Count(r => r.SessionId == sessionId && r.Type == AuditTypes.SendUnanswered),
             ItemsMasked = summary.RedactionsByKind.Values.Sum(),
             ScreenshotsPurged = summary.FramesPurgedUnredacted,
+            Drafting = Drafting(rows, sessionId),
         };
+    }
+
+    /// <summary>Whether the session went for drafting, by its own rows (ST-193). One answer settles it, whatever went unanswered.</summary>
+    private static string? Drafting(IReadOnlyList<AuditRecord> rows, string sessionId)
+    {
+        var requests = rows.Where(r => r.SessionId == sessionId && r.Type == AuditTypes.SessionSentForDrafting).ToList();
+        return requests.Count == 0 ? null
+            : requests.Exists(r => r.Detail == Net.SentAudit.Answered) ? DraftingSent.Sent
+            : DraftingSent.Unanswered;
     }
 
     /// <param name="sent">Null when the audit log could not be read.</param>

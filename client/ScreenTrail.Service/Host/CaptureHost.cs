@@ -293,10 +293,10 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
         var style = new StyleStore(Path.Combine(paths.DataDirectory, "style.json"));
         // Each of the three writes a bundle_sent row for what it sent, the host and the bytes, and logs a
         // row it could not write by the fault's type alone (ST-045, INV-10).
-        var sender = new DraftSender(draftHttp, store, () => device.CurrentToken, styleHints: style.Hints, logger: logger);
         var psa = SigningInPsaGateway.For(new PsaGateway(draftHttp, () => device.CurrentToken, audit: store, logger: logger), device);
-        var policySync = new PolicySync(draftHttp, () => device.CurrentToken, new FilePolicyCache(Path.Combine(paths.DataDirectory, "policy.json")), TimeProvider.System, audit: store, activated: () => device.Activated);
+        var policySync = new PolicySync(draftHttp, () => device.CurrentToken, new FilePolicyCache(Path.Combine(paths.DataDirectory, "policy.json")), TimeProvider.System, audit: store, activated: () => device.Activated, device: () => device.DeviceId);
         _policySync = policySync;
+        var sender = new DraftSender(draftHttp, store, () => device.CurrentToken, styleHints: style.Hints, logger: logger, reviewRequired: () => policySync.ReviewRequired);
 
         // ST-098: metrics ride the same queue, so an offline afternoon queues them rather than losing
         // them. Telemetry is the technician's setting (ST-081), off until switched on. A drafted session
@@ -353,6 +353,14 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
         // ST-013: a draft the outbox settles reaches the state the technician sees. Without this the note
         // reached the store and the pill and the tray went on saying the draft had failed.
         outbox.Settled = DraftSettling.Listener(machine);
+
+        // ST-193: a company can have a session reviewed before it is sent for drafting. The queue asks the
+        // policy in force at every turn, and takes one as soon as a policy that differs has arrived.
+        outbox.Review = new Core.Outbox.ReviewRule(
+            () => policySync.ReviewRequired,
+            () => PolicyApplication.SendHold(policySync.Current, settingsStore.Load()),
+            machine.ReviewChangedAsync);
+        policySync.Changed += _ => pulse.WakeNow();
 
         // A session that ended with nothing in it was discarded rather than drafted (EmptySession). Its
         // id, its length and counts, nothing that was on screen or said (INV-10).
@@ -535,6 +543,7 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
                 }
 
                 _ = askForPolicy.Release();
+                pulse.WakeNow();
             }),
             new SettingsCommands(
                 settingsStore,
@@ -586,7 +595,10 @@ internal sealed partial class CaptureHost(ILogger<CaptureHost> logger, IHostAppl
             // B-03: a pill is believed only where the process its connection was verified as has that
             // window, and only from the connection reporting the indicator; a change of connection is audited.
             indicatorWindowRequired: true,
-            audit: store);
+            audit: store,
+            // A draft released by the technician, or sent from Review (ST-193), goes now and not at the queue's next turn.
+            sendHeldNow: pulse.WakeNow,
+            reviewRequired: () => policySync.ReviewRequired);
         await using var server = Pipe(token, verifier, controller, store, version);
         Array.Clear(token);
 

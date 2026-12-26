@@ -71,7 +71,8 @@ internal sealed class CaptureController(
     CoverageCommands? coverage = null,
     bool indicatorWindowRequired = false,
     Core.Audit.IAuditLog? audit = null,
-    Action? sendHeldNow = null) : IIpcCommandHandler
+    Action? sendHeldNow = null,
+    Func<bool>? reviewRequired = null) : IIpcCommandHandler
 {
     private readonly ManualStart _start = new(machine, () => indicators.Showing, sessionPolicy);
 
@@ -91,7 +92,7 @@ internal sealed class CaptureController(
     /// </summary>
     private readonly DiscardCommands _discards = new(machine);
 
-    private readonly DraftCommands _drafts = new(machine, sendHeldNow);
+    private readonly DraftCommands _drafts = new(machine, sendHeldNow, reviewRequired);
 
     /// <summary>
     /// Issues a token for something irreversible, and says what the technician has to type.
@@ -265,6 +266,7 @@ internal sealed class CaptureController(
         // The limit reaches the query rather than being applied to everything it read.
         var limit = Math.Clamp(command.Limit, 1, 1000);
         var sessions = await store.ListSessionsAsync(limit, ct).ConfigureAwait(false);
+        IReadOnlyList<string> waiting = store is Core.Outbox.IHeldDrafts queue ? await queue.ListWaitingForReviewAsync(ct).ConfigureAwait(false) : [];
         return new SessionsListed
         {
             Sessions = [.. sessions
@@ -286,6 +288,9 @@ internal sealed class CaptureController(
 
                     // Beside the status, never in place of it, and never for a discarded session (v10).
                     PublishUnconfirmed = SessionHistory.PublishUnconfirmed(s),
+
+                    // ST-193: nothing sends it until its technician does.
+                    WaitingForReview = waiting.Contains(s.Id, StringComparer.Ordinal),
 
                     // Contract v11: what the rail's row says beside the tool, each left off when unknown.
                     // The note's own title, never a window title; nothing of a discarded session.

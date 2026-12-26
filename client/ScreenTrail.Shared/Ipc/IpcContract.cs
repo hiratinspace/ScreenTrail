@@ -129,8 +129,13 @@ namespace ScreenTrail.Shared.Ipc;
 ///
 /// Version 27 (ST-192): the settings reply gains <c>required_masking</c>, the masking rules the company
 /// requires. A new member on an event, so the version moves.
+///
+/// Version 28 (ST-193): a company can have a session reviewed before it is sent for drafting. The state gains
+/// <c>waiting_for_review</c>, the <c>session</c> event <c>review_first</c>, its <c>sent</c> the member
+/// <c>drafting</c>, a row of <c>sessions</c> <c>waiting_for_review</c>, and the new command
+/// <c>send_for_drafting</c> sends one. New members on events, so the version moves.
 /// </summary>
 public static class IpcContract
 {
-    public const int Version = 27;
+    public const int Version = 28;
 }

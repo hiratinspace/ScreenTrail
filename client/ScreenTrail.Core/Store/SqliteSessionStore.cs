@@ -1527,7 +1527,10 @@ public sealed class SqliteSessionStore : ISessionStore, IAuditLog, IOutboxStore,
     /// A draft waiting out its hold: pending, never tried, not due. A retry waits with an attempt or a reason
     /// recorded, so it is never one of these.
     /// </summary>
-    private const string HeldDraftFilter = "kind = 'Draft' AND state = 'pending' AND attempts = 0 AND last_error IS NULL AND due_at > @now";
+    private const string HeldDraftFilter = $"kind = 'Draft' AND state = 'pending' AND attempts = 0 AND last_error IS NULL AND due_at > @now AND payload <> '{DraftReview.Waiting}'";
+
+    /// <summary>A draft waiting for its technician's review (ST-193).</summary>
+    private const string WaitingForReviewFilter = $"kind = 'Draft' AND state = 'pending' AND payload = '{DraftReview.Waiting}'";
 
     public Task<HeldDraft?> GetHeldDraftAsync(DateTimeOffset now, CancellationToken ct = default) =>
         QueryAsync(
@@ -1540,15 +1543,59 @@ public sealed class SqliteSessionStore : ISessionStore, IAuditLog, IOutboxStore,
         await RunAsync($"UPDATE outbox SET due_at = @now WHERE session_id = @id AND {HeldDraftFilter}", ct, ("@id", sessionId), ("@now", Iso(now))).ConfigureAwait(false) > 0;
 
     public async Task<bool> TakeBackHeldDraftAsync(string sessionId, DateTimeOffset now, CancellationToken ct = default) =>
-        await RunAsync($"DELETE FROM outbox WHERE session_id = @id AND {HeldDraftFilter}", ct, ("@id", sessionId), ("@now", Iso(now))).ConfigureAwait(false) > 0;
+        await RunAsync($"DELETE FROM outbox WHERE session_id = @id AND (({HeldDraftFilter}) OR ({WaitingForReviewFilter} AND attempts = 0))", ct, ("@id", sessionId), ("@now", Iso(now))).ConfigureAwait(false) > 0;
+
+    public Task<IReadOnlyList<string>> ListWaitingForReviewAsync(CancellationToken ct = default) =>
+        QueryAsync<IReadOnlyList<string>>(
+            $"SELECT session_id FROM outbox WHERE {WaitingForReviewFilter} ORDER BY rowid DESC",
+            async reader =>
+            {
+                var ids = new List<string>();
+                while (await reader.ReadAsync(ct).ConfigureAwait(false))
+                {
+                    ids.Add(reader.GetString(0));
+                }
+
+                return ids;
+            },
+            ct);
+
+    public async Task<bool> ReviewedAsync(string sessionId, DateTimeOffset now, CancellationToken ct = default) =>
+        await RunAsync(
+            $"UPDATE outbox SET payload = @done, due_at = @now, created_at = @now, last_error = NULL WHERE session_id = @id AND {WaitingForReviewFilter}",
+            ct,
+            ("@id", sessionId),
+            ("@now", Iso(now)),
+            ("@done", DraftReview.Done)).ConfigureAwait(false) > 0;
+
+    public Task<int> ApplyReviewAsync(bool required, DateTimeOffset due, DateTimeOffset now, CancellationToken ct = default) => required
+        ? RunAsync(
+            "UPDATE outbox SET payload = @waiting, last_error = NULL WHERE kind = 'Draft' AND state = 'pending' AND payload NOT IN (@waiting, @done)",
+            ct,
+            ("@waiting", DraftReview.Waiting),
+            ("@done", DraftReview.Done))
+        : RunAsync(
+            $"UPDATE outbox SET payload = @none, due_at = @due, created_at = @now, last_error = NULL WHERE {WaitingForReviewFilter}",
+            ct,
+            ("@none", DraftReview.None),
+            ("@due", Iso(due)),
+            ("@now", Iso(now)));
+
+    public Task<bool> WasReviewedAsync(string sessionId, CancellationToken ct = default) =>
+        QueryAsync(
+            "SELECT 1 FROM outbox WHERE session_id = @id AND kind = 'Draft' AND payload = @done LIMIT 1",
+            async reader => await reader.ReadAsync(ct).ConfigureAwait(false),
+            ct,
+            ("@id", sessionId),
+            ("@done", DraftReview.Done));
 
     public Task<OutboxItem?> TakeDueAsync(DateTimeOffset now, CancellationToken ct = default) =>
         TakeReadableAsync(
-            """
+            $"""
             SELECT id, session_id, kind, idempotency_key, payload, state, attempts, created_at, due_at,
                    last_attempt_at, last_error, remote_id
             FROM outbox
-            WHERE state = 'pending' AND due_at <= @now
+            WHERE state = 'pending' AND due_at <= @now AND NOT ({WaitingForReviewFilter})
             ORDER BY created_at, id
             LIMIT 1
             """,
@@ -1635,9 +1682,9 @@ public sealed class SqliteSessionStore : ISessionStore, IAuditLog, IOutboxStore,
 
     public Task<OutboxWaiting> CountWaitingAsync(CancellationToken ct = default) =>
         QueryAsync(
-            """
+            $"""
             SELECT
-                COALESCE(SUM(state = 'pending' AND kind = 'Draft'), 0),
+                COALESCE(SUM(state = 'pending' AND kind = 'Draft' AND NOT ({WaitingForReviewFilter})), 0),
                 COALESCE(SUM(state = 'pending' AND kind <> 'Draft'), 0),
                 COALESCE(SUM(state = 'uncertain'), 0)
             FROM outbox

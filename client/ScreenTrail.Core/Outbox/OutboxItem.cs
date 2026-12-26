@@ -56,6 +56,31 @@ public sealed record NewOutboxItem(string SessionId, OutboxKind Kind, string Ide
     public TimeSpan Hold { get; init; }
 }
 
+/// <summary>
+/// Where a draft stands with the review a company can ask for before it is sent (ST-193), kept as the queued
+/// row's payload. A draft's payload was always empty and nothing reads it in an earlier version, so an older
+/// build opens the same queue.
+/// </summary>
+public static class DraftReview
+{
+    /// <summary>No review was asked for.</summary>
+    public const string None = "{}";
+
+    /// <summary>Waiting for the technician. Never due, whatever its time says.</summary>
+    public const string Waiting = "{\"review\":\"waiting\"}";
+
+    /// <summary>The technician reviewed the session and sent it.</summary>
+    public const string Done = "{\"review\":\"done\"}";
+
+    /// <summary>What the outbox records for a draft the sender would not send unreviewed.</summary>
+    public const string NotReviewed = "This session waits for the technician's review, so it was not sent.";
+}
+
+/// <param name="Required">Asked at every turn of the queue: whether a draft goes only once it was reviewed.</param>
+/// <param name="Wait">How long a draft waits before it is sent when no review is asked for any more.</param>
+/// <param name="Changed">Told when a draft began or stopped waiting for a review.</param>
+public sealed record ReviewRule(Func<bool> Required, Func<TimeSpan> Wait, Func<CancellationToken, Task>? Changed = null);
+
 /// <param name="DueAt">When the hold ends and the draft may be sent.</param>
 public sealed record HeldDraft(string SessionId, DateTimeOffset DueAt);
 
@@ -71,8 +96,17 @@ public interface IHeldDrafts
     /// <summary>Makes the session's held draft due now. False when nothing was held for it.</summary>
     Task<bool> ReleaseHeldDraftAsync(string sessionId, DateTimeOffset now, CancellationToken ct = default);
 
-    /// <summary>Takes the session's held draft out of the queue, so no request is ever made. False when nothing was held for it.</summary>
+    /// <summary>
+    /// Takes the session's held draft out of the queue, so no request is ever made. False when nothing was
+    /// held for it. A draft waiting for a review is held too (ST-193), as long as no request was ever made.
+    /// </summary>
     Task<bool> TakeBackHeldDraftAsync(string sessionId, DateTimeOffset now, CancellationToken ct = default);
+
+    /// <summary>The sessions whose draft waits for the technician's review (ST-193), the one queued last first.</summary>
+    Task<IReadOnlyList<string>> ListWaitingForReviewAsync(CancellationToken ct = default);
+
+    /// <summary>The technician reviewed the session: its draft is due now. False when it was not waiting for that.</summary>
+    Task<bool> ReviewedAsync(string sessionId, DateTimeOffset now, CancellationToken ct = default);
 }
 
 /// <param name="Attempts">How many times it has been sent. The backoff and the ceiling read this.</param>
@@ -148,7 +182,7 @@ public readonly record struct SendOutcome
     public static SendOutcome Unknown(string message) => new(OutboxState.Uncertain, null, message);
 }
 
-/// <param name="Drafts">Sessions waiting to be drafted. Spec §5 S3's "Draft pending: offline".</param>
+/// <param name="Drafts">Sessions waiting to be drafted, those waiting for a review left out. Spec §5 S3's "Draft pending: offline".</param>
 /// <param name="Uncertain">Work somebody has to look at, because nothing will resolve it on its own.</param>
 public readonly record struct OutboxWaiting(int Drafts, int Publishes, int Uncertain)
 {
@@ -171,4 +205,14 @@ public interface IOutboxStore
     Task<bool> UpdateAsync(OutboxItem item, CancellationToken ct = default);
 
     Task<OutboxWaiting> CountWaitingAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// With <paramref name="required"/>, every pending draft nobody reviewed waits for a review from now on.
+    /// Without it, every draft that waited for one is due at <paramref name="due"/>, as if queued now (ST-193).
+    /// </summary>
+    /// <returns>How many drafts it changed.</returns>
+    Task<int> ApplyReviewAsync(bool required, DateTimeOffset due, DateTimeOffset now, CancellationToken ct = default);
+
+    /// <summary>Whether the technician ever reviewed this session and sent it (ST-193).</summary>
+    Task<bool> WasReviewedAsync(string sessionId, CancellationToken ct = default);
 }

@@ -286,6 +286,7 @@ public sealed partial class ReviewCommands(ISessionStore store, IFrameMasker mas
             Sent = await SentAsync(get.SessionId, ct).ConfigureAwait(false),
             TimeIncrementMinutes = rounding.IncrementMinutes,
             TimeMinimumMinutes = rounding.MinimumMinutes,
+            ReviewFirst = _store is Outbox.IHeldDrafts queue && (await queue.ListWaitingForReviewAsync(ct).ConfigureAwait(false)).Contains(get.SessionId, StringComparer.Ordinal),
         };
         return (reply, IpcFraming.MeasureBytes<IpcEvent>(reply));
     }
