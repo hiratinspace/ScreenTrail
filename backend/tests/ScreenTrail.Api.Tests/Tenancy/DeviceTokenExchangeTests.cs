@@ -368,6 +368,31 @@ public sealed class DeviceTokenExchangeTests(ApiFixture api) : IClassFixture<Api
         Assert.Equal(HttpStatusCode.Unauthorized, (await host.ExchangeAsync(device.Token)).Status);
     }
 
+    [Theory]
+    [InlineData("off")]
+    [InlineData("report")]
+    [InlineData("revoke")]
+    public async Task APcTooOldToBeServedKeepsItsTokenAndIsNotSignedOutAsIdleOnceUpdated(string mode)
+    {
+        using var host = new SignInHost(api, mode, idleDays: 7, minimumVersion: "0.1.1800");
+        var device = await host.SeedAsync();
+        for (var day = 0; day < 30; day++)
+        {
+            host.Later(TimeSpan.FromDays(1));
+            var refused = await host.ExchangeAsync(device.Token, day % 2 == 0 ? "0.1.1799" : null);
+            Assert.Equal(HttpStatusCode.UpgradeRequired, refused.Status);
+            Assert.Equal(ClientVersionFloor.Code, refused.Error);
+        }
+
+        Assert.All(await host.TokensAsync(device.DeviceId), t => Assert.Equal(TokenState.Current, t.State));
+        Assert.True((await host.ExchangeAsync(device.Token, "0.1.1800")).Ok);
+
+        // Idle or unknown is still refused with nothing said, whatever the version.
+        host.Later(TimeSpan.FromDays(8));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.ExchangeAsync(device.Token, "0.1.1799")).Status);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.ExchangeAsync(DeviceTokens.Create(), "0.1.1799")).Status);
+    }
+
     [Fact]
     public async Task ADeviceNeverSeenSinceItsActivationIsCountedFromTheActivation()
     {

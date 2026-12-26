@@ -35,6 +35,9 @@ public enum ExchangeResult
     /// <summary>409 <c>token_replaced</c>: the token was replaced moments ago. Nothing changed; the device asks again with the token it holds.</summary>
     JustReplaced,
 
+    /// <summary>426 <c>client_too_old</c>: the version is below the deployment's floor. The device keeps its token and counts as seen.</summary>
+    TooOld,
+
     SignedIn,
 }
 
@@ -97,6 +100,7 @@ public static partial class DeviceTokenExchange
 
     /// <param name="refreshToken">Well-formed (<see cref="DeviceTokens.IsWellFormed"/>); the caller has refused anything else.</param>
     /// <param name="clientVersion">The version the client stated, parsed (<see cref="ClientVersionFloor.Read"/>), or null when it stated none.</param>
+    /// <param name="floor">The lowest version served (<see cref="ClientOptions.Floor"/>), or null for no floor.</param>
     public static async Task<ExchangeOutcome> RunAsync(
         ScreenTrailContext db,
         DeviceOptions options,
@@ -105,6 +109,7 @@ public static partial class DeviceTokenExchange
         ILogger logger,
         string refreshToken,
         Version? clientVersion,
+        Version? floor,
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
@@ -197,6 +202,17 @@ public static partial class DeviceTokenExchange
         }
 
         var version = clientVersion?.ToString(3);
+
+        // Told to update, and nothing is issued or replaced. It counts as seen, so a PC in daily use that
+        // is updated months later is not then signed out as idle.
+        if (floor is not null && (clientVersion is null || clientVersion < floor))
+        {
+            _ = await thisDevice.ExecuteUpdateAsync(
+                set => set.SetProperty(d => d.LastSeenAt, now).SetProperty(d => d.ClientVersion, version), ct).ConfigureAwait(false);
+            await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
+            return new ExchangeOutcome(ExchangeResult.TooOld, DeviceId: owner.DeviceId);
+        }
+
         if (rotation == TokenRotation.Off)
         {
             // No token row is read for a decision or written: whatever the device holds keeps working,

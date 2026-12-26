@@ -55,7 +55,7 @@ internal sealed class SignInHost : IDisposable
 
     /// <param name="unlimited">Lifts the count of exchanges per device, for a test that sends many at one moment.</param>
     /// <param name="realTime">Leaves the machine's clock in place, for a test whose requests run at once and must be told apart by when they committed.</param>
-    public SignInHost(ApiFixture api, string mode = "report", int idleDays = 60, HeldClock? clock = null, bool unlimited = false, bool realTime = false, params IInterceptor[] interceptors)
+    public SignInHost(ApiFixture api, string mode = "report", int idleDays = 60, HeldClock? clock = null, bool unlimited = false, bool realTime = false, string? minimumVersion = null, params IInterceptor[] interceptors)
     {
         _api = api;
         Clock = clock ?? new HeldClock();
@@ -63,6 +63,7 @@ internal sealed class SignInHost : IDisposable
         {
             _ = builder.UseSetting("Devices:TokenRotation", mode);
             _ = builder.UseSetting("Devices:IdleSignOutDays", idleDays.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            _ = builder.UseSetting("Clients:MinimumVersion", minimumVersion ?? string.Empty);
             _ = builder.ConfigureServices(services =>
             {
                 if (!realTime)

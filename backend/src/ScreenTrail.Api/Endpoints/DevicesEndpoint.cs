@@ -203,23 +203,31 @@ public static class DevicesEndpoint
         .RequireRateLimiting(AnonymousRateLimit.ActivationPolicy)
         .WithSummary("Activates this device with an invite's code and binds it to the tenant.");
 
-        group.MapPost("/token", async (RefreshRequest request, HttpContext http, ScreenTrailContext db, TokenIssuer issuer, DeviceOptions options, CallerLimits limits, TimeProvider time, ILoggerFactory loggers, CancellationToken ct) =>
+        group.MapPost("/token", async (RefreshRequest request, HttpContext http, ScreenTrailContext db, TokenIssuer issuer, DeviceOptions options, ClientOptions clients, CallerLimits limits, TimeProvider time, ILoggerFactory loggers, CancellationToken ct) =>
         {
+            // The version is the parsed one, three numbers, or nothing: never the header's own text.
+            var version = ClientVersionFloor.Read(http.Request.Headers[ClientVersionFloor.Header]);
+            var floor = clients.Floor;
+
             // A token that could not be one we issued (the wrong length, a character outside base64url)
             // gets the same 401 as one nobody holds, without hashing it or a lookup.
+            // From a version below the floor it gets the floor's answer, as every other call does.
             if (!DeviceTokens.IsWellFormed(request.RefreshToken))
             {
-                return Results.Unauthorized();
+                return floor is not null && (version is null || version < floor) ? ClientVersionFloor.Answer(floor) : Results.Unauthorized();
             }
 
-            // The version is the parsed one, three numbers, or nothing: never the header's own text.
+            var log = loggers.CreateLogger(typeof(DeviceTokenExchange).FullName!);
             var outcome = await DeviceTokenExchange.RunAsync(
-                db, options, limits, time, loggers.CreateLogger(typeof(DeviceTokenExchange).FullName!), request.RefreshToken, ClientVersionFloor.Read(http.Request.Headers[ClientVersionFloor.Header]), ct).ConfigureAwait(false);
+                db, options, limits, time, log, request.RefreshToken, version, floor, ct).ConfigureAwait(false);
             switch (outcome.Result)
             {
                 case ExchangeResult.SignedIn:
                     var (access, expires) = issuer.ForDevice(outcome.TenantId, outcome.UserId, outcome.DeviceId, time);
                     return Results.Ok(new AccessTokenResponse(access, expires, outcome.RefreshToken));
+                case ExchangeResult.TooOld:
+                    ClientVersionFloor.Refused(log, outcome.DeviceId, version);
+                    return ClientVersionFloor.Answer(floor!);
                 case ExchangeResult.Paused:
                     return TenantPaused.Answer();
                 case ExchangeResult.Limited:
@@ -232,6 +240,7 @@ public static class DevicesEndpoint
             }
         })
         .WithName("RefreshDeviceToken")
+        .WithMetadata(new ClientVersionFloor.AppliedByTheRoute())
         .WithSummary("Exchanges a device's refresh token for an access token and the device's next refresh token.");
 
         return group;
