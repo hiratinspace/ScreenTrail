@@ -2879,7 +2879,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC7 The data-flow document and the pilot runbook say the row names the PC.
 - **Blocked By:** ST-180 (the column).
 - **Laptop:** Nothing.
-- **Status:** Building.
+- **Status:** Built (2026-12-25), draft pull request #505, not merged. No database migration.
 
 ---
 
