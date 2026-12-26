@@ -2908,7 +2908,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Known limit:** A refused code is used up and has taken a seat in the other company, because the backend accepts it before the PC can know whose it is. That company's owner frees the seat with Revoke.
 - **Blocked By:** Nothing.
 - **Laptop:** AC7
-- **Status:** Building.
+- **Status:** Built (2026-12-26), draft pull request #517, not merged. AC7 needs Windows.
 
 ### **ST-191 · The Technicians page shows each PC's version and what happened to its sign-in**
 - **Why:** The server records which ScreenTrail version a PC runs, why it was signed out and when a sign-in it had already replaced was used. The owner is the person who can act on that, so the owner sees it, in plain words.
