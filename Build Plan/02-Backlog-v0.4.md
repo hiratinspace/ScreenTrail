@@ -2879,7 +2879,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC7 (Windows) Open it with "Run as administrator" and with "Run as different user", then normally. By keyboard and with Narrator.
 - **Blocked By:** Nothing.
 - **Laptop:** AC7
-- **Status:** Building.
+- **Status:** Built (2026-12-25), draft pull request #497, not merged. Waiting on the Windows checks.
 
 ---
 
