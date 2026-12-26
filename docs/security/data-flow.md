@@ -122,21 +122,24 @@ are written for the United States. What they mask:
 
 - Card numbers (Luhn-checked), United States social security numbers, and ITINs (`9XX-XX-XXXX`, or
   nine digits after "ITIN").
-- API keys and tokens, private keys, BitLocker recovery keys (eight groups of six digits, or groups of
-  six after "recovery key"), the setup key an authenticator app shows when its QR code cannot be
-  scanned (base32 after words such as "secret key", "setup key" or "can't scan"), and the secret in an
-  `otpauth://` address.
+- API keys and tokens, private keys, BitLocker recovery keys (eight groups of six digits with dashes
+  between them, groups of six after "recovery key", or eight groups with spaces or a mix of spaces and
+  dashes of which at least five are numbers BitLocker can write: multiples of 11 below 720,896), the
+  setup key an authenticator app shows when its QR code cannot be scanned (base32 after words such as
+  "secret key", "setup key" or "can't scan"), and the secret in an `otpauth://` address.
 - Passwords beside a password label in English or in another language the sign-in check knows
   (Kennwort, Passwort, mot de passe, contraseña, senha, wachtwoord, hasło, lösenord); a password inside
   a web address (`https://user:password@host`, also with no user name as `redis://:password@host`
   writes it, and one typed with an `@`, `#` or `?` in it); a Wi-Fi key as `netsh wlan show profile key=clear`
   lists it ("Key Content") or as said ("the wifi key is ..."); every cell of a table's Password column,
   where the header stands as a column of its own with another column beside it; and on a command line
-  the password of `net use`, `net user`, `psexec -p`, `cmdkey /pass:`, `-Password`, `--password` and
-  `ConvertTo-SecureString`. After `net use`, `net user` and `psexec -p` the value is masked only when it
-  looks like a password (a digit, a capital inside it, a symbol, or twelve characters or more), so a
-  plain word given there is not. `runas` takes no password on its command line; the password it asks
-  for is masked like any other beside its label, if the window shows it.
+  the password of `net use`, `net user`, `psexec -p`, `cmdkey /pass:`, `-Password`, `--password`,
+  `ConvertTo-SecureString`, `curl -u user:password` (and `--user`), `sqlcmd -P` and `schtasks /rp`. After
+  `net use`, `net user` and `psexec -p`, and after a space and without quotes after `sqlcmd -P` and
+  `schtasks /rp`, the value is masked only when it looks like a password (a digit, a capital inside it, a
+  symbol, or twelve characters or more), so a plain word given there is not. `runas` takes no
+  password on its command line; the password it asks for is masked like any other beside its label, if the
+  window shows it.
 
 Built and not switched on: Medicare, passport, driver's licence, bank routing (with its checksum) and
 bank account numbers, each masked only beside its label. They wait for a measurement of how much
