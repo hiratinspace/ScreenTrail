@@ -2867,6 +2867,23 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** Nothing.
 - **Status:** Built (2026-12-25), draft pull request #495, not merged. Has not run on a deployed server.
 
+### **ST-185 · The password of a curl, sqlcmd or schtasks command, and a recovery key written with spaces, are masked**
+- **Why:** Technicians type a password on these command lines, and read a BitLocker recovery key from a page that sets its groups apart with spaces.
+- **Acceptance criteria:**
+  - AC1 `curl -u user:password`, `-uuser:password` and `--user user:password`, and the same for a proxy (`-U`, `--proxy-user`), quoted or not and anywhere on the line: the password is masked in the stored text and in the picture. The command and the options stay. In a screenshot the user name goes with the password, since the two are one word there.
+  - AC2 `sqlcmd -P password` and `-Ppassword`, and the new password after `-z` or `-Z`, quoted or not, are masked. A small `-p` is read as `-P` only on a command that names a login.
+  - AC3 `schtasks /rp password`, and `/p password` where the command has `/u`, in any case, quoted or not, are masked. `/rp *` and `/p *` are left alone.
+  - AC4 Eight groups of six digits with spaces, or spaces and dashes, are masked when at least five different ones are multiples of 11 below 720,896, so a key with up to three groups misread is masked whole.
+  - AC5 Smart quotes, a long dash for a hyphen, wide spaces, a prompt before the command and a command wrapped over two rows do not change AC1 to AC4.
+  - AC5a A quote or an escaped space inside the password does not end it: all of the password is masked.
+  - AC6 Text about these commands, the same options of other tools (`scp -P 2222`, `docker run -P`, `docker run -u 1000:1000`) on a line of their own, after a prompt or after a separator, and tables of ticket numbers, dates, phone and serial numbers are left as they are. Another command's name inside an argument does not stop the masking, and where it is unclear which command an option belongs to its value is masked.
+  - AC7 Text made to be slow for each new rule is searched within the 700 ms a frame may take, and the existing cases stay within it.
+  - AC8 The data-flow document and the security questionnaire say what is masked.
+  - AC9 (Windows) Each form typed in a real console and in a remote session, at 100% and 150% scale: the value is painted over and is not in the stored text. The laptop's masking speed run is no slower than before.
+- **Blocked By:** Nothing.
+- **Laptop:** AC9
+- **Status:** Building.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
