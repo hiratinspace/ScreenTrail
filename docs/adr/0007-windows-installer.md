@@ -94,7 +94,11 @@ later version. Moving up is a decision for the owner once there is revenue.
   test program with `EnableDiagnostics=0` in its runtime configuration still opened the diagnostics
   channel; `DOTNET_EnableDiagnostics=0` in the environment closed it. The runtime reads that switch and
   the profiler variables from the environment only, before any managed code runs. `RunningHonestly`
-  stays the check at the top of `Main`. Closing this fully would need Native AOT, which WPF does not
+  stays the check at the top of `Main`. Where it would refuse the installed service, the service starts
+  one copy of itself without those settings and with diagnostics off, and ends (ST-184, `CleanCopy`), so
+  a setting left on the PC does not keep capture from running. The copy is marked `--clean-copy`, which
+  only keeps it from starting another: one that still finds such a setting refuses, exit code 4. The
+  `--capabilities` and `--transcribe` modes refuse as before, and the UI does. Closing this fully would need Native AOT, which WPF does not
   support.
 - **The installed service is a Windows program, not a console program**, so starting at sign-in opens
   no console window. Its `--capabilities` and `--transcribe` modes still write to redirected output.
