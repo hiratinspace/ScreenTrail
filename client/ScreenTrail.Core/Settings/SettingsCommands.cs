@@ -28,8 +28,8 @@ namespace ScreenTrail.Core.Settings;
 /// fixed label and never its value (ST-045, INV-10). The store, in the service.
 /// </param>
 /// <param name="builtInRulesLocked">
-/// An installed build (DEC-06): until the tenant's policy carries a floor that only a tenant admin can
-/// lower, the four built-in rules stay on, and a save that switches one off is refused.
+/// An installed build (DEC-06): the four built-in rules stay on whatever the tenant's policy says, and a
+/// save that switches one off is refused.
 /// </param>
 /// <param name="log">Told, by the fault's type alone, of a save whose audit row could not be written.</param>
 /// <param name="unrecorded">
@@ -94,6 +94,8 @@ public sealed class SettingsCommands(
                         EffectiveLocalOnly = applied.LocalOnly,
                         EffectiveRetentionDays = applied.Retention.Days,
                         BuiltInRulesLocked = builtInRulesLocked,
+                        SendHoldMinimumSeconds = PolicyApplication.SendHoldMinimumSeconds(tenant),
+                        RequiredMasking = PolicyApplication.RequiredMasking(tenant),
                     };
                 }
 
@@ -166,6 +168,10 @@ public sealed class SettingsCommands(
                     try
                     {
                         var before = _store.Load();
+                        if (ClientSettingsRules.RequiredRuleTurnedOff(before, settings, PolicyApplication.RequiredMasking(_policy())) is { } required)
+                        {
+                            return new CommandResult { RequestId = command.RequestId, Ok = false, Error = required };
+                        }
 
                         // A presented token is spent whether or not it was needed: single use.
                         var confirmed = _confirmations.Spend(set.Confirmation, DestructiveAction.ChangeSettings, caller);

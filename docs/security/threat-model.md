@@ -84,8 +84,14 @@ are kept in memory rather than read back from disk, so a lock lands without a re
 that cannot be read at that moment cannot lift local-only. The service opens its pipe only once the
 applier is wired, so no save lands before it, and each save writes and applies as one step, so two at
 once leave the file and what is in force the same. The Mac suite drives it from a fetch or a save
-to a request the guard refuses (2026-10-12 review). What a policy cannot yet carry: exclusions, redaction patterns and telemetry as
-tenant fields (the model has retention, local-only, its lock and the capture scope).
+to a request the guard refuses (2026-10-12 review). What a policy cannot yet carry: exclusions, custom redaction patterns and telemetry as
+tenant fields.
+
+**The policy's required masking rules only add masking** (ST-192). `PolicyApplier` turns a rule on when the
+technician chose it, the policy requires it or an installed copy keeps it on, so no answer can turn one off.
+An answer that leaves a rule out keeps what was last said, one of the wrong type is refused whole, and a
+kept policy that is lost or damaged requires every rule until the next answer. During a session a
+requirement is only ever added; one that was lifted is let go of when the session has ended.
 
 **The `netstat` evidence in ST-012's acceptance criteria** is a source-level guard here (T13, T14). A run
 of the service with no listening ports is worth adding to the laptop's hardware checks once the service

@@ -137,6 +137,56 @@ public sealed class PrivacyPanelTests
     }
 
     [Fact]
+    public async Task ARuleTheCompanyRequiresShowsOnAndReadOnlyAndTheTechniciansChoiceIsKept()
+    {
+        // ST-192, INV-11.
+        var own = new ClientSettings { Cards = false, Passwords = true, Emails = false };
+        var gateway = new FakePrivacy { Snapshot = new SettingsSnapshot(own, false, true, "p1", false, 7, RequiredMasking: new RequiredMasking { Cards = true, Emails = true }) };
+        var panel = new PrivacyPanel(gateway);
+        await panel.LoadAsync();
+
+        Assert.True(panel.Cards && panel.Emails);
+        Assert.Equal((true, false, true, true, false), (panel.SsnEditable, panel.CardsEditable, panel.ApiKeysEditable, panel.PasswordsEditable, panel.EmailsEditable));
+        Assert.True(panel.ABuiltInRuleSetByAdmin);
+        Assert.False(panel.HasUnsavedEdits);
+        panel.Cards = false;
+        panel.Emails = false;
+        Assert.True(panel.Cards && panel.Emails);
+
+        panel.Passwords = false;
+        Assert.True(await panel.SaveAsync());
+        Assert.Equal((false, false, false), (gateway.Saved!.Cards, gateway.Saved.Emails, gateway.Saved.Passwords));
+
+        // The company lets go of both: the technician's own choices are back.
+        gateway.Snapshot = new SettingsSnapshot(gateway.Saved, false, true, "p2", false, 7);
+        await panel.LoadAsync();
+        Assert.False(panel.Cards || panel.Emails || panel.ABuiltInRuleSetByAdmin);
+        Assert.True(panel.CardsEditable && panel.EmailsEditable);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InAnInstalledCopyOnlyTheEmailRuleIsTheCompanysToAdd(bool required)
+    {
+        // ST-192. The four are on because the copy keeps them on, which is what their line says; the email
+        // rule is the technician's until the company requires it.
+        var gateway = new FakePrivacy { Snapshot = new SettingsSnapshot(new ClientSettings { Passwords = false }, false, true, "p1", false, 7, BuiltInRulesLocked: true, RequiredMasking: required ? RequiredMasking.All : RequiredMasking.None) };
+        var panel = new PrivacyPanel(gateway);
+        await panel.LoadAsync();
+
+        Assert.False(panel.SsnEditable || panel.CardsEditable || panel.ApiKeysEditable || panel.PasswordsEditable);
+        Assert.False(panel.ABuiltInRuleSetByAdmin);
+        Assert.Equal((required, !required), (panel.Emails, panel.EmailsEditable));
+
+        // The service refuses a save with one of the four off in an installed copy, so they are sent on.
+        panel.Telemetry = true;
+        Assert.True(await panel.SaveAsync());
+        Assert.True(gateway.Saved!.Passwords);
+        Assert.False(gateway.Saved.Emails);
+    }
+
+    [Fact]
     public async Task ReloadingFollowsThePolicyAndLiftingTheLockBringsBackTheTechniciansOwnValues()
     {
         // The Settings pane is kept and reloaded on every visit, so one panel sees the policy change.
@@ -317,6 +367,81 @@ public sealed class PrivacyPanelTests
         panel.Telemetry = true;
         Assert.True(await panel.SaveAsync());
         Assert.False(panel.HasUnsavedEdits);
+    }
+
+    [Fact]
+    public async Task TheWaitBeforeSendingOffersNothingUnderTheCompanysShortest()
+    {
+        // ST-190, INV-11.
+        var (panel, gateway) = await WaitAsync(own: 60, minimum: 45);
+
+        Assert.Equal([45, 60, 90, 120], panel.SendHoldChoices.Select(c => c.Seconds));
+        Assert.Equal((60, "60 seconds"), (panel.SelectedSendHold.Seconds, panel.SelectedSendHold.Label));
+        Assert.Equal("Your company's shortest wait is 45 seconds. You can choose a longer one.", panel.SendHoldMinimumLine);
+
+        panel.SendHoldSeconds = 10;
+        Assert.Equal(45, panel.SendHoldSeconds);
+        panel.SelectedSendHold = panel.SendHoldChoices[^1];
+        Assert.True(await panel.SaveAsync());
+        Assert.Equal(120, gateway.Saved!.SendHoldSeconds);
+    }
+
+    [Theory]
+    [InlineData(0, "no wait")]
+    [InlineData(10, "10 seconds")]
+    public async Task ATechniciansShorterWaitIsShownRaisedWithTheReasonAndKeptForLater(int own, string said)
+    {
+        var (panel, gateway) = await WaitAsync(own, minimum: 30);
+
+        Assert.Equal(30, panel.SelectedSendHold.Seconds);
+        Assert.Equal($"Your company's shortest wait is 30 seconds. You can choose a longer one. Your own choice, {said}, is shorter, so it is not used.", panel.SendHoldMinimumLine);
+        Assert.False(panel.HasUnsavedEdits);
+
+        // Saving something else does not write the company's wait over the technician's own.
+        panel.Telemetry = true;
+        Assert.True(await panel.SaveAsync());
+        Assert.Equal(own, gateway.Saved!.SendHoldSeconds);
+
+        // Choosing one does, and the line stops speaking of the old choice.
+        panel.SendHoldSeconds = 90;
+        Assert.DoesNotContain("not used", panel.SendHoldMinimumLine, StringComparison.Ordinal);
+        Assert.True(await panel.SaveAsync());
+        Assert.Equal(90, gateway.Saved!.SendHoldSeconds);
+        panel.SendHoldSeconds = 30;
+        Assert.True(await panel.SaveAsync());
+        Assert.Equal(30, gateway.Saved!.SendHoldSeconds);
+    }
+
+    [Fact]
+    public async Task WithNoCompanyWaitEveryWaitIsOfferedAndAnUnusualOneStays()
+    {
+        var (panel, _) = await WaitAsync(own: 50, minimum: 0);
+
+        Assert.Equal([0, 15, 30, 45, 50, 60, 90, 120], panel.SendHoldChoices.Select(c => c.Seconds));
+        Assert.Equal("No wait", panel.SendHoldChoices[0].Label);
+        Assert.Equal(string.Empty, panel.SendHoldMinimumLine);
+        panel.SendHoldSeconds = 0;
+        Assert.Equal(0, panel.SelectedSendHold.Seconds);
+        Assert.Contains(panel.SendHoldChoices, c => c.Seconds == 50);
+        panel.Undo();
+        Assert.Equal(50, panel.SendHoldSeconds);
+    }
+
+    [Fact]
+    public async Task TheLongestCompanyWaitLeavesOneChoiceAndDoesNotOfferALongerOne()
+    {
+        var (panel, _) = await WaitAsync(own: 30, minimum: 120);
+
+        Assert.Equal(120, Assert.Single(panel.SendHoldChoices).Seconds);
+        Assert.StartsWith("Your company's shortest wait is 120 seconds, the longest there is.", panel.SendHoldMinimumLine, StringComparison.Ordinal);
+    }
+
+    private static async Task<(PrivacyPanel Panel, FakePrivacy Gateway)> WaitAsync(int own, int minimum)
+    {
+        var gateway = new FakePrivacy { Snapshot = new SettingsSnapshot(new ClientSettings { SendHoldSeconds = own }, false, true, "p1", false, 7, SendHoldMinimumSeconds: minimum) };
+        var panel = new PrivacyPanel(gateway);
+        await panel.LoadAsync();
+        return (panel, gateway);
     }
 
     [Fact]

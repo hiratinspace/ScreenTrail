@@ -50,6 +50,9 @@ public enum SettingChange
 
     AllWindowsOn,
     AllWindowsOff,
+
+    /// <summary>The technician's own wait before a session is sent (ST-190). <c>count</c> is the seconds now.</summary>
+    SendWait,
 }
 
 /// <summary>
@@ -78,6 +81,11 @@ public static class SettingChanges
         if (before.RetentionDays != after.RetentionDays)
         {
             changes.Add((SettingChange.Retention, after.RetentionDays));
+        }
+
+        if (before.SendHoldSeconds != after.SendHoldSeconds)
+        {
+            changes.Add((SettingChange.SendWait, after.SendHoldSeconds));
         }
 
         Switch(changes, before.Ssn, after.Ssn, SettingChange.SsnOn, SettingChange.SsnOff);

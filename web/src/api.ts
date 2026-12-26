@@ -95,6 +95,18 @@ export interface Policy {
   updateChannelLocked: boolean;
   updateCheckHours: number;
   updateChecksUnderLocalOnly: boolean;
+  /** Time entries are rounded up to a multiple of this, 1 to 60. */
+  timeIncrementMinutes: number;
+  /** The shortest time entry: 0 for none, or a multiple of the increment up to 240. */
+  timeMinimumMinutes: number;
+  /** The shortest wait before a session is sent for drafting, in seconds: 0 for none, up to 120. */
+  sendHoldSeconds: number;
+  /** The masking rules every PC keeps on. False turns nothing off: installed copies keep the first four on by themselves. */
+  redactSsnRequired: boolean;
+  redactCardsRequired: boolean;
+  redactApiKeysRequired: boolean;
+  redactPasswordsRequired: boolean;
+  redactEmailsRequired: boolean;
 }
 
 export type PolicyChange = Omit<Policy, 'version'> & { confirmAllWindows: boolean };

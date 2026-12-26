@@ -18,7 +18,15 @@ public sealed record TenantPolicyResponse(
     string UpdateChannel,
     bool UpdateChannelLocked,
     int UpdateCheckHours,
-    bool UpdateChecksUnderLocalOnly);
+    bool UpdateChecksUnderLocalOnly,
+    int TimeIncrementMinutes,
+    int TimeMinimumMinutes,
+    int SendHoldSeconds,
+    bool RedactSsnRequired,
+    bool RedactCardsRequired,
+    bool RedactApiKeysRequired,
+    bool RedactPasswordsRequired,
+    bool RedactEmailsRequired);
 
 public static class PolicyEndpoint
 {
@@ -32,13 +40,13 @@ public static class PolicyEndpoint
             return Results.Ok(Describe(latest));
         })
         .WithName("GetPolicy")
-        .WithSummary("The tenant's policy for this device: retention, local-only and whether it is locked, capture scope, and updates.");
+        .WithSummary("The tenant's policy for this device: retention, local-only and whether it is locked, capture scope, updates, how time entries are rounded, the shortest wait before a session is sent for drafting, and the masking rules every PC keeps on.");
 
         return group;
     }
 
     /// <summary>A policy row on the wire, or the defaults for none. The web admin reads the same shape (ST-099).</summary>
     public static TenantPolicyResponse Describe(Policy? latest) => latest is null
-        ? new TenantPolicyResponse(Policies.DefaultVersion, 7, false, false, false, "stable", false, 24, false)
-        : new TenantPolicyResponse(latest.Version, latest.RetentionDays, latest.LocalOnly, latest.LocalOnlyLocked, latest.CaptureAllWindows, latest.UpdateChannel, latest.UpdateChannelLocked, latest.UpdateCheckHours, latest.UpdateChecksUnderLocalOnly);
+        ? new TenantPolicyResponse(Policies.DefaultVersion, 7, false, false, false, "stable", false, 24, false, 15, 15, Policies.SendHoldDefault, true, true, true, true, false)
+        : new TenantPolicyResponse(latest.Version, latest.RetentionDays, latest.LocalOnly, latest.LocalOnlyLocked, latest.CaptureAllWindows, latest.UpdateChannel, latest.UpdateChannelLocked, latest.UpdateCheckHours, latest.UpdateChecksUnderLocalOnly, latest.TimeIncrementMinutes, latest.TimeMinimumMinutes, latest.SendHoldSeconds, latest.RedactSsnRequired, latest.RedactCardsRequired, latest.RedactApiKeysRequired, latest.RedactPasswordsRequired, latest.RedactEmailsRequired);
 }

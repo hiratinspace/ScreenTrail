@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using ScreenTrail.Core.Audit;
+using ScreenTrail.Core.Intel;
 using ScreenTrail.Core.Store;
 using ScreenTrail.Shared.Settings;
 
@@ -17,9 +18,17 @@ namespace ScreenTrail.Core.Net;
 /// The four update fields (ST-113) are optional, with the product's defaults, so a backend from before
 /// them still syncs: the stable channel, the technician's to change, a check a day, and no update checks
 /// under local-only. Only the admin can allow those (<paramref name="UpdateChecksUnderLocalOnly"/>).
+/// The two time fields (ST-187) are optional the same way: 15 and 15. So is the shortest wait before a
+/// session is sent for drafting (ST-190): 30 seconds.
+///
+/// The five masking fields (ST-192) are optional too, and null when the backend did not say: then what was
+/// last said stands (<see cref="PolicySync"/>), and <see cref="PolicyApplication.RequiredMasking"/> is what applies.
 /// </summary>
 /// <param name="UpdateChannel">"stable" or "pilot"; the admin's choice when <paramref name="UpdateChannelLocked"/>.</param>
 /// <param name="UpdateCheckHours">How often the client checks for an update, in hours; 0 turns checks off.</param>
+/// <param name="TimeIncrementMinutes">What a time entry is rounded up to a multiple of. As it arrived; <see cref="PolicyApplication.TimeEntries"/> is what applies.</param>
+/// <param name="TimeMinimumMinutes">The shortest time entry, 0 for none. As it arrived, the same way.</param>
+/// <param name="SendHoldSeconds">The shortest wait before a session is sent for drafting, 0 for none. As it arrived; <see cref="PolicyApplication.SendHold"/> is what applies.</param>
 public sealed record TenantPolicy(
     string Version,
     int RetentionDays,
@@ -29,16 +38,33 @@ public sealed record TenantPolicy(
     string UpdateChannel = "stable",
     bool UpdateChannelLocked = false,
     int UpdateCheckHours = 24,
-    bool UpdateChecksUnderLocalOnly = false)
+    bool UpdateChecksUnderLocalOnly = false,
+    int TimeIncrementMinutes = 15,
+    int TimeMinimumMinutes = 15,
+    int SendHoldSeconds = ClientSettings.DefaultSendHoldSeconds,
+    bool? RedactSsnRequired = null,
+    bool? RedactCardsRequired = null,
+    bool? RedactApiKeysRequired = null,
+    bool? RedactPasswordsRequired = null,
+    bool? RedactEmailsRequired = null)
 {
-    /// <summary>What applies until a policy has ever been synced: the product's own defaults, named as such.</summary>
-    public static TenantPolicy Default { get; } = new("default", 7, false, false, false);
+    /// <summary>What applies until a policy has ever been synced: the product's own defaults, named as such. No company, so no masking rule is required.</summary>
+    public static TenantPolicy Default { get; } = new("default", 7, false, false, false, RedactSsnRequired: false, RedactCardsRequired: false, RedactApiKeysRequired: false, RedactPasswordsRequired: false, RedactEmailsRequired: false);
+
+    /// <summary>
+    /// What applies when a policy was synced and the copy kept of it is lost (ST-192): the defaults, with
+    /// every masking rule required, since what the company required is not known until the next answer.
+    /// </summary>
+    public static TenantPolicy Lost { get; } = Default with { RedactSsnRequired = true, RedactCardsRequired = true, RedactApiKeysRequired = true, RedactPasswordsRequired = true, RedactEmailsRequired = true };
 }
 
 /// <summary>Where the last synced policy lives between runs, so a backend that does not answer changes nothing (AC2).</summary>
 public interface IPolicyCache
 {
     TenantPolicy? Load();
+
+    /// <summary>Whether there is a kept policy at all, readable or not (ST-192).</summary>
+    bool Exists => Load() is not null;
 
     void Save(TenantPolicy policy);
 }
@@ -48,8 +74,8 @@ public interface IPolicyCache
 ///
 /// Read as strictly as the backend's answer (security review F-06): every member the contract requires,
 /// numbers as numbers, a version that is not blank. A file that breaks any of that is no policy, and the
-/// defaults apply until the first fetch, where it used to read a missing lock as unlocked. What this build
-/// writes, and a file from before the update fields (ST-113), still load.
+/// defaults apply until the first fetch, with every masking rule required (<see cref="TenantPolicy.Lost"/>).
+/// What this build writes, and a file from before the update fields (ST-113), still load.
 /// </summary>
 public sealed class FilePolicyCache(string path) : IPolicyCache
 {
@@ -59,6 +85,8 @@ public sealed class FilePolicyCache(string path) : IPolicyCache
         RespectRequiredConstructorParameters = true,
         NumberHandling = JsonNumberHandling.Strict,
     };
+
+    public bool Exists => File.Exists(path);
 
     public TenantPolicy? Load()
     {
@@ -103,6 +131,55 @@ public sealed record AppliedPolicy(string Version, TimeSpan Retention, bool Loca
 /// </summary>
 public static class PolicyApplication
 {
+    /// <summary>How this tenant's time entries are rounded (ST-187): the policy's numbers, or 15 and 15 when they are out of range.</summary>
+    public static TimeEntryOptions TimeEntries(TenantPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        return TimeEntryOptions.OrDefault(policy.TimeIncrementMinutes, policy.TimeMinimumMinutes);
+    }
+
+    /// <summary>
+    /// The company's shortest wait before a session is sent for drafting, in seconds, 0 for none (ST-190).
+    /// Only a policy the admin saved sets one, as with retention. A saved one whose number is out of range,
+    /// or from a backend that does not send it, is the product's 30.
+    /// </summary>
+    public static int SendHoldMinimumSeconds(TenantPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        return policy.Version == TenantPolicy.Default.Version ? 0
+            : policy.SendHoldSeconds is >= 0 and <= ClientSettings.MaxSendHoldSeconds ? policy.SendHoldSeconds
+            : ClientSettings.DefaultSendHoldSeconds;
+    }
+
+    /// <summary>
+    /// How long a session that ends now waits before it is sent (ST-173, ST-190): the technician's own
+    /// wait, and never less than the company's shortest. Asked once, as the draft is queued. The queue then
+    /// keeps the moment it is due, so neither a policy that arrives later nor a restart moves it.
+    /// </summary>
+    public static TimeSpan SendHold(TenantPolicy policy, ClientSettings user)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        return TimeSpan.FromSeconds(Math.Max(SendHoldMinimumSeconds(policy), user.SendHoldSeconds));
+    }
+
+    /// <summary>
+    /// The masking rules the company requires (ST-192), whichever version the policy is: they only ever add
+    /// masking, so nothing has to be saved first. A policy that never said, from a backend or a file from
+    /// before the fields, requires the four built-in rules and not email addresses, as the backend does by default.
+    /// </summary>
+    public static RequiredMasking RequiredMasking(TenantPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        return new()
+        {
+            Ssn = policy.RedactSsnRequired ?? true,
+            Cards = policy.RedactCardsRequired ?? true,
+            ApiKeys = policy.RedactApiKeysRequired ?? true,
+            Passwords = policy.RedactPasswordsRequired ?? true,
+            Emails = policy.RedactEmailsRequired ?? false,
+        };
+    }
+
     public static AppliedPolicy Resolve(TenantPolicy policy, ClientSettings user)
     {
         ArgumentNullException.ThrowIfNull(policy);
@@ -130,7 +207,11 @@ public static class PolicyApplication
 /// Where a policy that took effect is recorded, as <c>policy_applied</c> with its version (ST-045). The
 /// store, in the service.
 /// </param>
-public sealed class PolicySync(HttpClient http, Func<string?> token, IPolicyCache cache, TimeProvider? time = null, IAuditLog? audit = null)
+/// <param name="activated">
+/// Whether this PC belongs to a company, asked when no policy is kept (ST-192): then the copy was lost and
+/// <see cref="TenantPolicy.Lost"/> applies until the next answer, where a PC never activated has the defaults.
+/// </param>
+public sealed class PolicySync(HttpClient http, Func<string?> token, IPolicyCache cache, TimeProvider? time = null, IAuditLog? audit = null, Func<bool>? activated = null)
 {
     public static readonly TimeSpan Every = TimeSpan.FromHours(1);
 
@@ -158,7 +239,8 @@ public sealed class PolicySync(HttpClient http, Func<string?> token, IPolicyCach
     /// <summary>Raised when a fetch brought a policy that differs from the one in force.</summary>
     public event Action<TenantPolicy>? Changed;
 
-    public TenantPolicy Current => _current ??= _cache.Load() ?? TenantPolicy.Default;
+    public TenantPolicy Current => _current ??= _cache.Load()
+        ?? (_cache.Exists || activated?.Invoke() == true ? TenantPolicy.Lost : TenantPolicy.Default);
 
     public DateTimeOffset? LastSyncedAt { get; private set; }
 
@@ -206,6 +288,7 @@ public sealed class PolicySync(HttpClient http, Func<string?> token, IPolicyCach
 
             LastSyncedAt = _time.GetUtcNow();
             var before = Current;
+            policy = KeepingWhatIsNotSaid(policy, before);
             _current = policy;
             _cache.Save(policy);
             if (policy != before || _unapplied)
@@ -224,6 +307,21 @@ public sealed class PolicySync(HttpClient http, Func<string?> token, IPolicyCach
             return true;
         }
     }
+
+    /// <summary>
+    /// A masking field the answer leaves out keeps what was last said (ST-192), so a backend put back to an
+    /// older version does not stop requiring a rule. The product's own defaults are nobody's word.
+    /// </summary>
+    private static TenantPolicy KeepingWhatIsNotSaid(TenantPolicy said, TenantPolicy before) => ReferenceEquals(before, TenantPolicy.Default)
+        ? said
+        : said with
+        {
+            RedactSsnRequired = said.RedactSsnRequired ?? before.RedactSsnRequired,
+            RedactCardsRequired = said.RedactCardsRequired ?? before.RedactCardsRequired,
+            RedactApiKeysRequired = said.RedactApiKeysRequired ?? before.RedactApiKeysRequired,
+            RedactPasswordsRequired = said.RedactPasswordsRequired ?? before.RedactPasswordsRequired,
+            RedactEmailsRequired = said.RedactEmailsRequired ?? before.RedactEmailsRequired,
+        };
 
     /// <summary>
     /// The policy that just took effect, in the audit log (ST-045). Its version is the detail when it is a
@@ -259,7 +357,7 @@ public sealed class PolicySync(HttpClient http, Func<string?> token, IPolicyCach
     /// </summary>
     public async Task RecordInForceAtStartAsync(CancellationToken ct = default)
     {
-        if (Current is { } current && !ReferenceEquals(current, TenantPolicy.Default))
+        if (Current is { } current && !ReferenceEquals(current, TenantPolicy.Default) && !ReferenceEquals(current, TenantPolicy.Lost))
         {
             await RecordAppliedAsync(current, ct).ConfigureAwait(false);
         }

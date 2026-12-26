@@ -72,6 +72,26 @@
             </StackPanel>
         </Border>
 
+        <!-- ST-190: how long a finished session waits before it is sent. Nothing under the company's shortest wait is offered (INV-11). -->
+        <Border Style="{StaticResource Settings.Tile}">
+            <StackPanel>
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Style="{StaticResource Text.TileHeading}" Text="Wait before sending" />
+                    <ContentControl Margin="8,0,0,0" VerticalAlignment="Center" Style="{StaticResource Badge.Changed}" Content="Changed" Visibility="{Binding Changed[WaitBeforeSending]}" />
+                </StackPanel>
+                <Label Margin="0,8,0,4" Style="{StaticResource Field.Label}" Content="How lon_g to wait" Target="{Binding ElementName=SendHold}" />
+                <ComboBox x:Name="SendHold" Width="{DynamicResource Layout.field}" HorizontalAlignment="Left" ItemsSource="{Binding SendHoldChoices}" SelectedItem="{Binding SelectedSendHold}" DisplayMemberPath="Label" AutomationProperties.Name="How long to wait" AutomationProperties.HelpText="{Binding SendHoldMinimumLine}">
+                    <ComboBox.ItemContainerStyle>
+                        <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
+                            <Setter Property="AutomationProperties.Name" Value="{Binding Label}" />
+                        </Style>
+                    </ComboBox.ItemContainerStyle>
+                </ComboBox>
+                <TextBlock Margin="0,4,0,0" Style="{StaticResource Text.Muted}" TextWrapping="Wrap" Text="{Binding SendHoldMinimumLine}" Visibility="{Binding SendHoldMinimumVisibility}" />
+                <TextBlock Margin="0,4,0,0" Style="{StaticResource Text.Muted}" TextWrapping="Wrap" Text="{Binding SendHoldLine}" />
+            </StackPanel>
+        </Border>
+
         <!-- Excluded apps: process names, never captured. The shipped list is the defaults and is not editable here. -->
         <Border Style="{StaticResource Settings.Tile}">
             <StackPanel>
@@ -126,13 +146,15 @@
                     <TextBlock Style="{StaticResource Text.TileHeading}" Text="Redaction patterns" />
                     <ContentControl Margin="8,0,0,0" VerticalAlignment="Center" Style="{StaticResource Badge.Changed}" Content="Changed" Visibility="{Binding Changed[RedactionPatterns]}" />
                 </StackPanel>
-                <CheckBox Margin="0,8,0,0" Content="Social security numbers" IsChecked="{Binding Ssn}" IsEnabled="{Binding BuiltInRulesEditable}" />
-                <CheckBox Margin="0,4,0,0" Content="Card numbers" IsChecked="{Binding Cards}" IsEnabled="{Binding BuiltInRulesEditable}" />
-                <CheckBox Margin="0,4,0,0" Content="API keys, tokens and private keys" IsChecked="{Binding ApiKeys}" IsEnabled="{Binding BuiltInRulesEditable}" />
-                <CheckBox Margin="0,4,0,0" Content="Passwords, when said or typed after a cue" IsChecked="{Binding Passwords}" IsEnabled="{Binding BuiltInRulesEditable}" />
-                <!-- DEC-06: in an installed build the four above stay on until the tenant's policy can set a floor. -->
+                <CheckBox Margin="0,8,0,0" Content="Social security numbers" IsChecked="{Binding Ssn}" IsEnabled="{Binding SsnEditable}" />
+                <CheckBox Margin="0,4,0,0" Content="Card numbers" IsChecked="{Binding Cards}" IsEnabled="{Binding CardsEditable}" />
+                <CheckBox Margin="0,4,0,0" Content="API keys, tokens and private keys" IsChecked="{Binding ApiKeys}" IsEnabled="{Binding ApiKeysEditable}" />
+                <CheckBox Margin="0,4,0,0" Content="Passwords, when said or typed after a cue" IsChecked="{Binding Passwords}" IsEnabled="{Binding PasswordsEditable}" />
+                <!-- DEC-06: in an installed build the four above stay on. ST-192: elsewhere, the ones the company requires do. -->
                 <ContentControl Style="{StaticResource Settings.Locked}" Content="{Binding BuiltInRulesLockedLine}" Visibility="{Binding BuiltInRulesLockVisibility}" />
-                <CheckBox Margin="0,4,0,0" Content="Email addresses" IsChecked="{Binding Emails}" />
+                <ContentControl Style="{StaticResource Settings.Locked}" Content="{Binding LockedBecause}" ToolTip="{Binding LockedDetail}" AutomationProperties.HelpText="{Binding LockedDetail}" Visibility="{Binding BuiltInRulesAdminVisibility}" />
+                <CheckBox Margin="0,4,0,0" Content="Email addresses" IsChecked="{Binding Emails}" IsEnabled="{Binding EmailsEditable}" />
+                <ContentControl Style="{StaticResource Settings.Locked}" Content="{Binding LockedBecause}" ToolTip="{Binding LockedDetail}" AutomationProperties.HelpText="{Binding LockedDetail}" Visibility="{Binding EmailsLockVisibility}" />
 
                 <TextBlock Margin="0,16,0,8" Style="{StaticResource Text.Label}" Text="Custom patterns (regular expressions)" />
                 <controls:Repeater x:Name="PatternList" ItemsSource="{Binding CustomPatterns}">

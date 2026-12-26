@@ -2911,6 +2911,57 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** Nothing.
 - **Status:** Built (2026-12-25), draft pull request #506, not merged. Merge after ST-181. Has not run on a deployed server.
 
+### **ST-187 · A company chooses how time entries are rounded**
+- **Why:** Companies bill in different steps, a tenth of an hour or a quarter, and some have a minimum charge. The minutes Review suggests follow the company's own rule.
+- **Acceptance criteria:**
+  - AC1 The policy carries `timeIncrementMinutes` (1 to 60) and `timeMinimumMinutes` (0 to 240, 0 or a multiple of the increment), 15 and 15 by default. The owner's save and `--set-policy` refuse anything else, in words that name the nearest values that fit.
+  - AC2 Review suggests the session's active minutes rounded up to the increment and never less than the shortest entry (INV-11).
+  - AC3 GIVEN a policy without the two fields, from a backend or from the file on the PC, THEN 15 and 15 apply. GIVEN a pair out of range, THEN 15 and 15 apply, Review opens, and the rest of the policy is in force.
+  - AC4 GIVEN an open draft, WHEN another policy arrives, THEN the minutes on screen, edited or not, do not change. The next session opened uses the new policy.
+  - AC5 GIVEN a policy page opened before this setting existed, WHEN it saves, THEN nothing is saved and it says to reload the page.
+  - AC6 A new policy row keeps every column its writer was not asked to change.
+  - AC7 The web admin's Policy page has both fields, with an example that follows the numbers, and passes the browser test's accessibility check.
+  - AC8 The pipe contract and the documents describe it.
+  - AC9 (Windows) With 6 and 12 set in the web admin, a short session opens in Review with 12 minutes and "Rounded up from" its own time.
+- **Blocked By:** ST-180 (it adds the two columns).
+- **Laptop:** AC9
+- **Status:** Built (2026-12-25), draft pull request #500, not merged. Waiting on the Windows checks.
+
+### **ST-190 · A company sets the shortest wait before a session is sent for drafting**
+- **Why:** After a session ends its technician has a moment to discard it with nothing sent. A company can say how long that moment is at the least, and a technician can still take longer.
+- **Acceptance criteria:**
+  - AC1 The policy carries `sendHoldSeconds`, 0 to 120, 30 by default, 0 for no shortest wait. The owner's save and `--set-policy send-wait=` refuse anything else, in words.
+  - AC2 GIVEN a saved policy, WHEN a session ends, THEN it waits the technician's own wait or the company's shortest, whichever is longer (INV-11). Send now still ends the wait for one session.
+  - AC3 GIVEN no saved policy, THEN the technician's own wait applies unchanged, as with retention.
+  - AC4 GIVEN a saved policy without the field or with one out of range, from a backend or from the file on the PC, THEN 30 applies and the rest of the policy is in force. GIVEN no network, THEN the last synced policy applies.
+  - AC5 GIVEN a session that is waiting, WHEN a policy with a shorter or a longer wait arrives, or the service restarts, THEN its wait does not change. The next session uses the new policy.
+  - AC6 Settings, Privacy has the wait. It offers nothing under the company's shortest, says what that is, and shows a technician's shorter choice raised, with the reason. That choice is kept and applies again if the company's allows it.
+  - AC7 A change to the technician's own wait leaves a row in the audit log.
+  - AC8 GIVEN a policy page opened before this setting existed, WHEN it saves, THEN nothing is saved and it says to reload the page. A save that does not name the wait keeps it.
+  - AC9 The web admin's Policy page has the field and passes the browser test's accessibility check.
+  - AC10 The pipe contract (v26) and the documents describe it.
+  - AC11 (Windows) With 60 set in the web admin, a session that ends counts down from 60 on the pill, and Settings, Privacy offers 60, 90 and 120. The picker by keyboard and with Narrator, in both themes.
+- **Blocked By:** ST-187 (both change the policy and the pipe contract), ST-173 (the wait itself).
+- **Laptop:** AC11
+- **Status:** Built (2026-12-25), draft pull request #502, not merged. Merge after ST-187. AC11 needs Windows.
+
+### **ST-192 · A company decides which masking rules are always on**
+- **Why:** An installed copy keeps four masking rules on by itself. Email addresses are each technician's choice. A company that has to mask them everywhere can now say so once, and nobody can switch a required rule off on their PC.
+- **Acceptance criteria:**
+  - AC1 The policy carries the five rules: social security numbers, cards, API keys, passwords, email addresses. The owner's save and `--set-policy mask-ssn|mask-cards|mask-api-keys|mask-passwords|mask-emails=true|false` set them. With nothing set, the first four are required and email addresses are not.
+  - AC2 GIVEN a frame or something said, WHEN the service masks it, THEN a rule applies if the technician switched it on, or the company requires it, or the installed copy keeps it on (INV-11). A policy never turns a rule off.
+  - AC3 GIVEN no network, a failed or refused answer, or an answer that leaves a rule out, THEN the last requirement stands, after a restart too. GIVEN a kept policy that is damaged, or is gone from a PC that is activated, THEN all five are required until the next answer.
+  - AC4 GIVEN a running session, WHEN a policy that requires more arrives, THEN it masks more from then on. WHEN one that requires less arrives, THEN the session goes on as it was, through a pause and until its last frame is read, and the next session follows the new policy.
+  - AC5 Settings, Privacy shows a required rule on and read-only with "Set by your ScreenTrail admin". The technician's own choice is kept and applies again when the company lets go of the rule.
+  - AC6 GIVEN any program on the pipe, WHEN a save turns a required rule from on to off, THEN the service refuses it by name and saves nothing.
+  - AC7 GIVEN a policy page opened before this setting existed, WHEN it saves, THEN nothing is saved and it says to reload the page. A save that does not name a rule keeps it.
+  - AC8 The web admin's Policy page has the one rule an owner decides, email addresses. It says that installed copies always mask the other four, and what a running session does. A save keeps the other four as they were. It passes the browser test's accessibility check.
+  - AC9 The pipe contract (v27) and the documents describe it.
+  - AC10 (Windows) With email addresses required in the web admin, an installed copy shows the switch on and read-only after the next sync, and an address on screen and one said aloud are masked in Review. The five switches by keyboard and with Narrator, in both themes.
+- **Blocked By:** ST-187 and ST-190 (all three change the policy and the pipe contract).
+- **Laptop:** AC10
+- **Status:** Built (2026-12-25), draft pull request #507, not merged. Merge after ST-190. AC10 needs Windows.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)

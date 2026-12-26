@@ -362,6 +362,17 @@ public sealed record SessionLoaded : IpcEvent
     /// <summary>What left this PC for the session (ST-166, contract v21). Null when the audit log could not be read.</summary>
     [JsonPropertyName("sent")]
     public SentReported? Sent { get; init; }
+
+    /// <summary>
+    /// What the time entry is rounded up to a multiple of, in minutes: the tenant's policy as it is when the
+    /// session is opened (ST-187, contract v25).
+    /// </summary>
+    [JsonPropertyName("time_increment_minutes")]
+    public int TimeIncrementMinutes { get; init; } = 15;
+
+    /// <summary>The shortest time entry, in minutes, 0 for none (ST-187, contract v25).</summary>
+    [JsonPropertyName("time_minimum_minutes")]
+    public int TimeMinimumMinutes { get; init; } = 15;
 }
 
 /// <summary>One session's audit rows added up: hosts and numbers only (INV-10).</summary>
@@ -693,11 +704,26 @@ public sealed record SettingsReported : IpcEvent
 
     /// <summary>
     /// An installed build (contract v17, DEC-06): the four built-in rules (social security numbers, cards,
-    /// API keys, passwords) stay on until the tenant's policy can set a floor, and a save that switches one
+    /// API keys, passwords) stay on whatever the tenant's policy says, and a save that switches one
     /// off is refused. <see cref="Settings"/> stays the technician's own, as for the other locks.
     /// </summary>
     [JsonPropertyName("built_in_rules_locked")]
     public bool BuiltInRulesLocked { get; init; }
+
+    /// <summary>
+    /// The company's shortest wait before a session is sent for drafting, in seconds, 0 for none (ST-190,
+    /// contract v26). <see cref="Settings"/> keeps the technician's own, which may be shorter; the longer
+    /// of the two applies.
+    /// </summary>
+    [JsonPropertyName("send_hold_minimum_seconds")]
+    public int SendHoldMinimumSeconds { get; init; }
+
+    /// <summary>
+    /// The masking rules the company requires (ST-192, contract v27): on whatever <see cref="Settings"/>
+    /// says, which keeps the technician's own choice. A save that switches one from on to off is refused.
+    /// </summary>
+    [JsonPropertyName("required_masking")]
+    public Settings.RequiredMasking RequiredMasking { get; init; } = new();
 }
 
 /// <summary>The whole document, every time. Refused with the first problem as a failed <c>result</c>.</summary>

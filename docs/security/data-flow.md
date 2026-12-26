@@ -446,7 +446,8 @@ For drafting, the note can be produced two ways:
   and takes the destination's purpose from the calling code rather than guessing it from the URL (INV-8).
   A tenant can lock this on for every machine.
 - **By a hosted model.** A redacted bundle is sent for one request, when the session ends: the draft is
-  queued as the session finishes and held for 30 seconds before it is sent (a setting on the PC, 0 to 120).
+  queued as the session finishes and held for 30 seconds before it is sent (a setting on
+  the PC, 0 to 120; the company's policy can set the shortest, and the longer of the two applies, ST-190).
   Discard, on the recording pill and in the tray, takes the request out of the queue during that time and
   deletes the session, so no request is made; Send now ends the wait. It
   carries up to 25 of the session's screenshots. So a screenshot the technician excludes or blurs in
@@ -543,8 +544,8 @@ earned; the backend turns the ones it knows into sentences of its own and refuse
 nothing a client sends can become a line of the prompt.
 
 **The tenant's policy is the one thing fetched in local-only mode** (ST-047). It is a handful of
-settings (retention days, local-only and whether the admin locked it, capture scope) with no content,
-fetched from the configured backend host under its own egress purpose, at start and hourly. It has to
+settings (retention days, local-only and whether the admin locked it, capture scope, which masking rules
+are required) with no content, fetched from the configured backend host under its own egress purpose, at start and hourly. It has to
 be, because the policy that turns local-only on is the only thing that can turn it off. The last copy
 that arrived is kept on disk and applies when the backend does not answer.
 
@@ -632,8 +633,9 @@ This document describes what is enforced today. These are named here rather than
   in the web admin (ST-099) and not yet switched on: they stay off until the deployment is given a
   Google client id. The invite email is not built; it waits for a mail provider, so a code is handed on
   by the person who issued it.
-- **Tenant policy sync is built** (ST-047; see the questionnaire's 3.4). Exclusions, redaction patterns
-  and telemetry are not yet fields of the policy.
+- **Tenant policy sync is built** (ST-047; see the questionnaire's 3.4), the masking rules a company
+  requires included (ST-192). Exclusions, custom redaction patterns and telemetry are not yet fields of the
+  policy.
 - **The egress allowlist** (INV-8) is in the path: every HTTP client the service builds goes through it,
   it refuses anything that is not HTTPS, and the list holds only the speech-model host and the backend
   address an operator configured. The UI process makes no HTTP calls.

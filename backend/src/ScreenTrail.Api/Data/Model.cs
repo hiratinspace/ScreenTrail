@@ -398,10 +398,23 @@ public sealed class Policy
     /// <summary>Whether update checks may leave a device that is in local-only mode. Off unless the admin says so.</summary>
     public bool UpdateChecksUnderLocalOnly { get; set; }
 
-    // ST-180. Stored, and not yet part of the policy: no answer carries these and nothing sets them, so
-    // every row holds the defaults. Each joins the policy with the client that enforces it (INV-11).
+    /// <summary>ST-187: time entries are rounded up to a whole number of these, in minutes.</summary>
+    public int TimeIncrementMinutes { get; set; } = 15;
 
-    /// <summary>The masking switches a technician may not turn off, one for each the client has.</summary>
+    /// <summary>The shortest time entry, in minutes: 0 for none, or a whole number of increments.</summary>
+    public int TimeMinimumMinutes { get; set; } = 15;
+
+    /// <summary>
+    /// ST-190: the shortest wait, in seconds, before a finished session is sent for drafting. A technician
+    /// may choose a longer one. 0 for none.
+    /// </summary>
+    public int SendHoldSeconds { get; set; } = 30;
+
+    /// <summary>
+    /// ST-192: the masking rules that are on for every technician, one for each switch the client has. False
+    /// leaves a rule to the technician and to the installed client, which keeps the first four on by itself;
+    /// it turns nothing off.
+    /// </summary>
     public bool RedactSsnRequired { get; set; } = true;
 
     public bool RedactCardsRequired { get; set; } = true;
@@ -412,17 +425,11 @@ public sealed class Policy
 
     public bool RedactEmailsRequired { get; set; }
 
+    // ST-180. Stored, and not yet part of the policy: no answer carries it and nothing sets it; a new row
+    // keeps what the latest one holds (Policies.SetAsync). It joins the policy with the client that enforces it (INV-11).
+
     /// <summary>Whether a technician looks through a session's screenshots before it is sent for drafting.</summary>
     public bool ReviewBeforeDrafting { get; set; }
-
-    /// <summary>The shortest wait, in seconds, before a session is sent for drafting.</summary>
-    public int SendHoldSeconds { get; set; } = 30;
-
-    /// <summary>What a time entry is rounded to, in minutes.</summary>
-    public int TimeIncrementMinutes { get; set; } = 15;
-
-    /// <summary>The shortest time entry, in minutes.</summary>
-    public int TimeMinimumMinutes { get; set; } = 15;
 
     public DateTimeOffset CreatedAt { get; set; }
 }

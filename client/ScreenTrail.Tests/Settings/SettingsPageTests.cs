@@ -37,6 +37,11 @@ public sealed class SettingsPageTests
             [("Capture", "Starting and stopping"), ("Privacy", "Retention"), ("Privacy", "Usage telemetry")],
             page.AllChanges.Select(c => (c.Section, c.Change)).OrderBy(c => c.Section, StringComparer.Ordinal).ThenBy(c => c.Change, StringComparer.Ordinal));
 
+        // ST-190: the wait before sending counts under its card's name, and back is no change.
+        privacy.SendHoldSeconds = 60;
+        Assert.Contains((("Privacy", "Wait before sending")), page.AllChanges.Select(c => (c.Section, c.Change)));
+        privacy.SendHoldSeconds = 30;
+
         // Back to what was loaded is no change at all.
         capture.AutoStart = true;
         Assert.Equal(2, page.PendingCount);

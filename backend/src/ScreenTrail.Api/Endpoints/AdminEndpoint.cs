@@ -60,7 +60,15 @@ public sealed record UpdatePolicyRequest(
     string? UpdateChannel,
     bool? UpdateChannelLocked,
     int? UpdateCheckHours,
-    bool? UpdateChecksUnderLocalOnly);
+    bool? UpdateChecksUnderLocalOnly,
+    int? TimeIncrementMinutes,
+    int? TimeMinimumMinutes,
+    int? SendHoldSeconds,
+    bool? RedactSsnRequired,
+    bool? RedactCardsRequired,
+    bool? RedactApiKeysRequired,
+    bool? RedactPasswordsRequired,
+    bool? RedactEmailsRequired);
 
 public sealed record DownloadResponse(string? Url, string Message);
 
@@ -254,9 +262,18 @@ public static class AdminEndpoint
                     UpdateChannelLocked: { } channelLocked,
                     UpdateCheckHours: { } hours,
                     UpdateChecksUnderLocalOnly: { } underLocalOnly,
+                    TimeIncrementMinutes: { } increment,
+                    TimeMinimumMinutes: { } minimum,
+                    SendHoldSeconds: { } sendHold,
+                    RedactSsnRequired: { } maskSsn,
+                    RedactCardsRequired: { } maskCards,
+                    RedactApiKeysRequired: { } maskApiKeys,
+                    RedactPasswordsRequired: { } maskPasswords,
+                    RedactEmailsRequired: { } maskEmails,
                 })
             {
-                return Results.BadRequest(new { error = "incomplete_policy", message = "Send every policy field. A field left out is not read as off." });
+                // Read by the owner of a page opened before a setting was added, who can only reload it.
+                return Results.BadRequest(new { error = "incomplete_policy", message = "Some of the policy's settings were missing, so nothing was saved. Reload the page and save again." });
             }
 
             if (retention is < RetentionMin or > RetentionMax)
@@ -274,6 +291,17 @@ public static class AdminEndpoint
                 return Results.BadRequest(new { error = "bad_update_hours", message = $"Check for updates every 1 to {UpdateHoursMax} hours, or 0 for never." });
             }
 
+            var timeEntries = new Policies.TimeEntrySettings(increment, minimum);
+            if (timeEntries.Problem() is { } problem)
+            {
+                return Results.BadRequest(new { error = "bad_time_rounding", message = problem });
+            }
+
+            if (Policies.SendHoldProblem(sendHold) is { } holdProblem)
+            {
+                return Results.BadRequest(new { error = "bad_send_wait", message = holdProblem });
+            }
+
             // INV-5: every window, not just the remote tools, is an opt-in somebody confirmed. Turning it
             // on needs the confirmation; leaving it on, once it is on, does not ask again.
             var current = await Policies.LatestAsync(db, owner.TenantId, ct).ConfigureAwait(false);
@@ -284,7 +312,7 @@ public static class AdminEndpoint
 
             try
             {
-                var saved = await Policies.SetAsync(db, owner.TenantId, retention, localOnly, localOnlyLocked, allWindows, new Policies.UpdateSettings(channel, channelLocked, hours, underLocalOnly), time, ct).ConfigureAwait(false);
+                var saved = await Policies.SetAsync(db, owner.TenantId, retention, localOnly, localOnlyLocked, allWindows, new Policies.UpdateSettings(channel, channelLocked, hours, underLocalOnly), timeEntries, sendHold, new Policies.MaskingSettings(maskSsn, maskCards, maskApiKeys, maskPasswords, maskEmails), time, ct).ConfigureAwait(false);
                 return Results.Ok(PolicyEndpoint.Describe(saved));
             }
             catch (PolicyVersionConflictException)

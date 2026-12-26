@@ -310,7 +310,7 @@ public sealed class PublishPanel
         Integrations = integrations;
 
         var draft = session.Draft;
-        Minutes = draft is null ? 0 : TimeEntryCalculator.SuggestMinutes(TimeSpan.FromMinutes(DraftMinutes(draft)), _rounding);
+        Minutes = draft is null ? 0 : Suggested(DraftMinutes(draft));
         KbArticle = draft?.KbCandidate ?? false;
         KbReason = draft?.KbReason;
         _marks = NeedsALook.Find(draft);
@@ -658,7 +658,7 @@ public sealed class PublishPanel
             }
 
             var captured = DraftMinutes(draft);
-            var suggested = TimeEntryCalculator.SuggestMinutes(TimeSpan.FromMinutes(captured), _rounding);
+            var suggested = Suggested(captured);
             return suggested == captured ? $"{captured} min"
                 : suggested > captured ? $"Rounded up from {captured} min"
                 : $"Rounded down from {captured} min";
@@ -1110,6 +1110,10 @@ public sealed class PublishPanel
 
     /// <summary>The longest time a draft may suggest: a day, as the note schema and the backend's publish limit say.</summary>
     private const long MostDraftMinutes = 24 * 60;
+
+    /// <summary>The time entry for so many active minutes, the tenant's way, and never past the day the backend takes.</summary>
+    private int Suggested(long activeMinutes) =>
+        (int)Math.Min(MostDraftMinutes, TimeEntryCalculator.SuggestMinutes(TimeSpan.FromMinutes(activeMinutes), _rounding));
 
     /// <summary>
     /// The draft's minutes, held between nothing and a day. A draft stored by an older backend may carry

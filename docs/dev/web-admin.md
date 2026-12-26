@@ -88,8 +88,17 @@ Open `http://localhost:5173`, sign in with an address on the allowlist, name the
 2. On a Windows PC with the client, **Settings → This device**, enter the code. Within fifteen seconds
    (or on **Refresh**) the device appears under Technicians and devices, and the seat count goes up.
    What the list says about each PC is described below.
-3. **Policy**: change retention or lock local-only and **Save policy**. Devices pick it up within the
-   hour (ST-047's sync).
+3. **Policy**: change retention, lock local-only, set the shortest wait before a session is sent, choose which
+   masking rules every PC keeps on or how time entries are rounded, and **Save policy**. Devices pick it up within the hour (ST-047's sync).
+   **Time entries** (ST-187) takes the step time is rounded up to (1 to 60 minutes) and the shortest entry
+   (0 to 240, a multiple of the step), 15 and 15 to begin with, and shows an example that follows the
+   numbers. **Wait before sending** (ST-190) takes 0 to 120 seconds, 30 to begin with: a technician can
+   choose a longer wait in Settings, Privacy, not a shorter one, and it holds once a policy is saved.
+   **Masking** (ST-192) has one tick, email addresses, unticked to begin with: ticked, no technician can switch
+   that rule off. Installed copies always mask social security numbers, cards, API keys and passwords, so the
+   page says so and has no tick for them; `--set-policy` can still set them, which matters only for a
+   development copy. A page
+   opened before a setting was added is told to reload when it saves, and nothing is saved.
 
 **What Technicians and devices says about a PC** (ST-191), besides when it was activated and last seen:
 
@@ -214,8 +223,11 @@ browser".
 **What it covers:** the sign-in page with and without a client id, a refused address, first-run signup,
 the single-use token and the CSRF header, an invite (a validation error, the code shown once, copied to
 the clipboard and gone after Done and after a reload), a device activating with that code and connecting
-ConnectWise, the device's version in the list, revoke on the second click (Cancel revokes nothing) and the reason shown after it, the policy editor (a validation error, a
-save, every-window capture only once confirmed, and the backend refusing it unconfirmed, INV-5),
+ConnectWise, the device's version in the list, revoke on the second click (Cancel revokes nothing) and the
+reason shown after it, the policy editor (a validation error,
+the shortest wait before sending, the masking rules, how time entries are rounded, a save, a page from
+before a setting refused, every-window capture only once
+confirmed, and the backend refusing it unconfirmed, INV-5),
 Integrations showing no credential, the download link, and sign-out (the cookie gone, and a copy of it
 refused). On every page: the response headers (written out in the test as well as compared with
 `security-headers.ts`), zero CSP violations (a test proves the watch hears one), and axe-core with no

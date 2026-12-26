@@ -1,3 +1,4 @@
+using ScreenTrail.Core.Intel;
 using ScreenTrail.Core.Net;
 
 namespace ScreenTrail.Tests.Net;
@@ -31,7 +32,7 @@ public sealed class PolicyCacheTests : IDisposable
     public void TheCacheThisBuildWritesLoadsBack()
     {
         var path = Path.Combine(_folder, "policy.json");
-        var policy = new TenantPolicy("p20260925140200000", 3, true, true, false, "pilot", true, 6, true);
+        var policy = new TenantPolicy("p20260925140200000", 3, true, true, false, "pilot", true, 6, true, 6, 12, 45, false, true, false, true, true);
         new FilePolicyCache(path).Save(policy);
 
         Assert.Equal(policy, new FilePolicyCache(path).Load());
@@ -51,5 +52,27 @@ public sealed class PolicyCacheTests : IDisposable
             """)).Load();
 
         Assert.Equal(new TenantPolicy("p20260925140200000", 3, true, true, false), loaded);
+    }
+
+    [Fact]
+    public void ACacheFromBeforeTheTimeFieldsStillLoadsAndRoundsToFifteen()
+    {
+        // ST-187. The file the version before this one wrote.
+        var loaded = new FilePolicyCache(File("""
+            {
+              "version": "p20261101120000000",
+              "retentionDays": 3,
+              "localOnly": true,
+              "localOnlyLocked": true,
+              "captureAllWindows": false,
+              "updateChannel": "pilot",
+              "updateChannelLocked": true,
+              "updateCheckHours": 6,
+              "updateChecksUnderLocalOnly": true
+            }
+            """)).Load();
+
+        Assert.Equal((15, 15, 30), (loaded!.TimeIncrementMinutes, loaded.TimeMinimumMinutes, loaded.SendHoldSeconds));
+        Assert.Equal(new TimeEntryOptions(), PolicyApplication.TimeEntries(loaded));
     }
 }

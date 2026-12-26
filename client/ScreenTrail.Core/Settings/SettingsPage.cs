@@ -270,6 +270,7 @@ public sealed class PrivacySection(PrivacyPanel panel) : ISettingsSection
     public const string RedactionPatterns = "Redaction patterns";
     public const string Retention = "Retention";
     public const string Telemetry = "Usage telemetry";
+    public const string SendWait = "Wait before sending";
 
     private readonly PrivacyPanel _panel = panel ?? throw new ArgumentNullException(nameof(panel));
 
@@ -288,6 +289,7 @@ public sealed class PrivacySection(PrivacyPanel panel) : ISettingsSection
             var then = _panel.Baseline;
             var changes = new List<string>();
             CaptureSection.Add(changes, LocalOnly, now.LocalOnly != then.LocalOnly);
+            CaptureSection.Add(changes, SendWait, now.SendHoldSeconds != then.SendHoldSeconds);
             CaptureSection.Add(changes, ExcludedApps, !now.ExcludedProcesses.SequenceEqual(then.ExcludedProcesses, StringComparer.OrdinalIgnoreCase));
             CaptureSection.Add(changes, RedactionPatterns, now.Ssn != then.Ssn || now.Cards != then.Cards || now.ApiKeys != then.ApiKeys || now.Passwords != then.Passwords || now.Emails != then.Emails
                 || !now.CustomPatterns.SequenceEqual(then.CustomPatterns, StringComparer.Ordinal));

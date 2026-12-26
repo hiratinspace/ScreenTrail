@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using ScreenTrail.Core.Capture;
+using ScreenTrail.Core.Privacy;
 using ScreenTrail.Core.Sessions;
 using ScreenTrail.Core.Store;
 
@@ -46,7 +47,8 @@ internal sealed class MachineHarness : IAsyncDisposable
     /// and publishes, and the rule would discard those before any of it ran. <see cref="EmptySessionTests"/>
     /// runs the machine with the production minimum.
     /// </param>
-    public static async Task<MachineHarness> StartAsync(TimeProvider? time = null, ICaptureSources? sources = null, int pendingDepth = 1000, TimeSpan? redactionGrace = null, IDrafter? drafter = null, TimeSpan? emptySessionMinimum = null)
+    /// <param name="scrubber">What masks speech. An engine with the shipped rules by default.</param>
+    public static async Task<MachineHarness> StartAsync(TimeProvider? time = null, ICaptureSources? sources = null, int pendingDepth = 1000, TimeSpan? redactionGrace = null, IDrafter? drafter = null, TimeSpan? emptySessionMinimum = null, RedactionEngine? scrubber = null)
     {
         var path = Path.Combine(Path.GetTempPath(), "screentrail-tests", $"{Guid.NewGuid():N}.db");
         var store = await SqliteSessionStore.OpenAsync(path, new FixedKey(RandomNumberGenerator.GetBytes(32)));
@@ -64,6 +66,7 @@ internal sealed class MachineHarness : IAsyncDisposable
                 RedactionGrace = redactionGrace ?? TimeSpan.FromMilliseconds(100),
                 RedactionPoll = TimeSpan.FromMilliseconds(20),
                 Pending = pending,
+                Scrubber = scrubber ?? new RedactionEngine(),
                 EmptySessionMinimum = emptySessionMinimum ?? TimeSpan.Zero,
             });
         return new MachineHarness(path, store, machine, pending);
