@@ -102,7 +102,7 @@ the other languages the sign-in check knows), every cell of a table's Password c
 web address, a Wi-Fi key as Windows lists it, the password on a `net use`, `net user`, `psexec -p`,
 `cmdkey`, `-Password`, `--password`, `ConvertTo-SecureString`, `curl -u` (or `--proxy-user`),
 `sqlcmd -P` (or `-z`) or `schtasks /rp` (or `/p`) command line (after `net use`, `net user` and `psexec
--p`, and unquoted on a `sqlcmd` or `schtasks` line, only when it looks like a password), and any patterns the technician adds in
+-p`, and unquoted on a `sqlcmd` or `schtasks` line that names no account, only when it looks like a password), and any patterns the technician adds in
 Settings (the tenant's policy does not carry patterns yet). In an installed copy the four built-in
 switches (cards, social security numbers, API keys, passwords) cannot be switched off, whatever the
 tenant's policy says. Email addresses are masked when the technician switches that on, or for every

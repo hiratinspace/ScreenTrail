@@ -136,7 +136,7 @@ are written for the United States. What they mask:
   the password of `net use`, `net user`, `psexec -p`, `cmdkey /pass:`, `-Password`, `--password`,
   `ConvertTo-SecureString`, `curl -u user:password` (and `--user`, `-U` and `--proxy-user`), `sqlcmd -P`,
   `-z` and `-Z`, and `schtasks /rp` and `/p`. After `net use`, `net user` and `psexec -p`, and after a
-  space and without quotes on a `sqlcmd` or `schtasks` line, the value is masked only when it looks like a
+  space and without quotes on a `sqlcmd` or `schtasks` line that names no account (`-U`, `/ru`), the value is masked only when it looks like a
   password (a digit, a capital inside it, a symbol, or twelve characters or more), so a plain word given
   there is not. `runas` takes no password on its command line; the password it asks for is masked like any
   other beside its label, if the window shows it.

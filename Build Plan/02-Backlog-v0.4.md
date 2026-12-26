@@ -3038,7 +3038,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Acceptance criteria:**
   - AC1 `curl -u user:password`, `-uuser:password` and `--user user:password`, and the same for a proxy (`-U`, `--proxy-user`), quoted or not and anywhere on the line: the password is masked in the stored text and in the picture. The command and the options stay. In a screenshot the user name goes with the password, since the two are one word there.
   - AC2 `sqlcmd -P password` and `-Ppassword`, and the new password after `-z` or `-Z`, quoted or not, are masked. A small `-p` is read as `-P` only on a command that names a login.
-  - AC3 `schtasks /rp password`, and `/p password` where the command has `/u`, in any case, quoted or not, are masked. `/rp *` and `/p *` are left alone.
+  - AC3 `schtasks /rp password`, and `/p password` where the command has `/u`, in any case, quoted or not, are masked. `/rp *` and `/p *` are left alone. For AC2 and AC3 a plain word counts too where the command names the account (`-U`, `/u`, `/ru`); where it names none, the value is masked when it looks like a password.
   - AC4 Eight groups of six digits with spaces, or spaces and dashes, are masked when at least five different ones are multiples of 11 below 720,896, so a key with up to three groups misread is masked whole.
   - AC5 Smart quotes, a long dash for a hyphen, wide spaces, a prompt before the command and a command wrapped over two rows do not change AC1 to AC4.
   - AC5a A quote or an escaped space inside the password does not end it: all of the password is masked, also after `-Password`, `--password` and `ConvertTo-SecureString`.

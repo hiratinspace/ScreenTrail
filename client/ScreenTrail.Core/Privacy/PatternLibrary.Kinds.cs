@@ -203,9 +203,9 @@ internal static partial class PatternLibrary
 
     /// <summary>
     /// Whether what stands after a password option is a password. In quotes, or run together with the
-    /// option, it is whatever it looks like (group <c>loose</c> marks the other form): after a space it must
-    /// look like a secret, as for the commands above, because the next word may be the next line's, or a
-    /// sentence's about the option. A mark alone is not one ("/rp *" asks for it), nor is a documentation
+    /// option, it is whatever it looks like (group <c>loose</c> marks the other form), and so it is after a
+    /// space where the command names the account the password is for. Where it names none it must look like
+    /// a secret, as for the commands above: the next word may be a sentence's about the option. A mark alone is not one ("/rp *" asks for it), nor is a documentation
     /// page's placeholder in angle brackets.
     /// </summary>
     /// <param name="command">Where the name of the command the option goes with ends in the text.</param>
@@ -225,7 +225,9 @@ internal static partial class PatternLibrary
         // sqlcmd's own -p prints statistics and takes at most a 1. It is read as -P only on a command that
         // names a login, which is what a password goes with.
         var small = option.Groups["small"].Success;
-        if (small && (value is "1" || !NamesALogin(text.AsSpan(command, option.Index - command))))
+        var before = text.AsSpan(command, option.Index - command);
+        var after = text.AsSpan(option.Index + option.Length, Math.Min(AccountReach, text.Length - option.Index - option.Length));
+        if (small && (value is "1" || !NamesALogin(before)))
         {
             return false;
         }
@@ -233,14 +235,31 @@ internal static partial class PatternLibrary
         // schtasks takes /p only with /u, either side of it; without one it is another tool's ("dir /p").
         if (option.Groups["remote"].Success)
         {
-            var after = option.Index + option.Length;
-            if (!NamesARemoteUser(text.AsSpan(command, option.Index - command)) && !NamesARemoteUser(text.AsSpan(after, Math.Min(RemoteUserReach, text.Length - after))))
+            if (!NamesAnAccount(before, "/u") && !NamesAnAccount(after, "/u"))
             {
                 return false;
             }
         }
 
-        return !(small || option.Groups["loose"].Success) || LooksLikeSecret(value.Trim(",.;:()").ToString());
+        if (!option.Groups["loose"].Success || LooksLikeSecret(value.Trim(",.;:()").ToString()))
+        {
+            return true;
+        }
+
+        if (ASentenceGoesOn(after))
+        {
+            return false;
+        }
+
+        // For these two the account was looked for above.
+        if (small || option.Groups["remote"].Success)
+        {
+            return true;
+        }
+
+        return text[option.Index] == '/'
+            ? NamesAnAccount(before, "/ru") || NamesAnAccount(after, "/ru")
+            : NamesALogin(before) || NamesALogin(after);
     }
 
     /// <summary>Whether a sqlcmd command's options so far have -U among them, its hyphen read as any dash.</summary>
@@ -257,21 +276,43 @@ internal static partial class PatternLibrary
         return false;
     }
 
-    /// <summary>How many characters after a schtasks command's /p its /u is looked for.</summary>
-    private const int RemoteUserReach = 100;
-
-    /// <summary>Whether /u, in either case, stands among a schtasks command's options.</summary>
-    private static bool NamesARemoteUser(ReadOnlySpan<char> options)
+    /// <summary>
+    /// Whether a word in small letters follows on the same line, as in "/p for the remote computer". After a
+    /// command's password stands another option, a prompt, a separator or nothing.
+    /// </summary>
+    private static bool ASentenceGoesOn(ReadOnlySpan<char> after)
     {
-        for (var i = options.IndexOf("/u", StringComparison.OrdinalIgnoreCase); i >= 0;)
+        var start = 0;
+        while (start < after.Length && after[start] is (' ' or '\t'))
         {
-            if ((i == 0 || char.IsWhiteSpace(options[i - 1])) && i + 2 < options.Length && char.IsWhiteSpace(options[i + 2]))
+            start++;
+        }
+
+        var end = start;
+        while (end < after.Length && char.IsLower(after[end]))
+        {
+            end++;
+        }
+
+        return start > 0 && end > start && (end == after.Length || char.IsWhiteSpace(after[end]) || after[end] is (',' or '.' or ';'));
+    }
+
+    /// <summary>How many characters after a password option the account's option is looked for.</summary>
+    private const int AccountReach = 100;
+
+    /// <summary>Whether /u or /ru, in either case, stands among a schtasks command's options.</summary>
+    private static bool NamesAnAccount(ReadOnlySpan<char> options, string account)
+    {
+        for (var i = options.IndexOf(account, StringComparison.OrdinalIgnoreCase); i >= 0;)
+        {
+            var end = i + account.Length;
+            if ((i == 0 || char.IsWhiteSpace(options[i - 1])) && end < options.Length && char.IsWhiteSpace(options[end]))
             {
                 return true;
             }
 
-            var next = options[(i + 2)..].IndexOf("/u", StringComparison.OrdinalIgnoreCase);
-            i = next < 0 ? -1 : i + 2 + next;
+            var next = options[end..].IndexOf(account, StringComparison.OrdinalIgnoreCase);
+            i = next < 0 ? -1 : end + next;
         }
 
         return false;

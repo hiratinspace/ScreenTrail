@@ -53,6 +53,13 @@ public sealed class CommandLineSecretTests
     [InlineData("sqlcmd -U sa -P “correct horse” -S sql01", "correct horse")]
     [InlineData("sqlcmd  -U  sa  -P   Harbour7Lamp", "Harbour7Lamp")]
     [InlineData("sqlcmd -U sa -Psunshine", "sunshine")]
+    [InlineData("sqlcmd -S srv01 -U sa -P letmein", "letmein")]
+    [InlineData("sqlcmd -S srv01 -U sa -P Welcome -d master", "Welcome")]
+    [InlineData("sqlcmd -S srv01 -P sunshine -U sa", "sunshine")]
+    [InlineData("sqlcmd -S srv01 -U sa -p sunshine", "sunshine")]
+    [InlineData("sqlcmd -S srv01 -U jo -z sunshine", "sunshine")]
+    [InlineData("sqlcmd -S srv01 -U sa -P letmein C:\\> dir", "letmein")]
+    [InlineData("sqlcmd -S srv01 -U sa -P letmein\nselect the rows", "letmein")]
 
     // The option's capital read as a small letter: masked where the command names a login.
     [InlineData("sqlcmd -S sql01 -U sa -p Harbour7Lamp", "Harbour7Lamp")]
@@ -128,6 +135,9 @@ public sealed class CommandLineSecretTests
     [InlineData("ssh jo@web01; sqlcmd -S sql01 -U sa -P Harbour7Lamp", "Harbour7Lamp")]
 
     // schtasks.
+    [InlineData("schtasks /create /tn j /ru svc /rp letmein", "letmein")]
+    [InlineData("schtasks /create /tn j /rp letmein /ru svc", "letmein")]
+    [InlineData(@"schtasks /create /s pc /u corp\bob /p Summer /tn j", "Summer")]
     [InlineData(@"schtasks /create /ru CORP\svc /rp Harbour7Lamp /tn Nightly /sc daily", "Harbour7Lamp")]
     [InlineData(@"C:\> schtasks.exe /Change /TN Nightly /RU svc /Rp Harbour7Lamp", "Harbour7Lamp")]
     [InlineData("schtasks /create /ru svc /rp “correct horse” /tn Nightly", "correct horse")]
@@ -208,6 +218,7 @@ public sealed class CommandLineSecretTests
     [InlineData("sqlcmd -S sql01 -U sa -p1 -i nightly.sql")]
     [InlineData("sqlcmd -S sql01 -U sa -p -i nightly.sql")]
     [InlineData("sqlcmd -S sql01 -U sa -P -Q \"select 1\"")]
+    [InlineData("With sqlcmd use -P password only on a test server")]
     [InlineData("With sqlcmd the -P option, in capitals, gives the password; -p prints statistics")]
     [InlineData("sqlcmd -S server -U login -P <your-value-1>")]
     [InlineData("sqlcmd [-U login id] [-P value] [-S server]")]
