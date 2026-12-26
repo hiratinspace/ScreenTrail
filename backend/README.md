@@ -7,7 +7,9 @@ that drafts a session note (ST-008 onward).
 
 **INV-7: no capture is ever persisted here.** There is no table for a frame, a transcript, an OCR string
 or a note. `session_metrics` holds counts and durations and is shaped so there is nowhere to put one by
-accident. A summarization request holds its bundle in memory for the length of one call and lets it go,
+accident. `publish_events` holds one row for each publish sent on (ST-188): ids, a time, the ticket's id, the
+note type, the destinations, the minutes and two counts, kept 400 days and then deleted by a daily task
+(`PublishRecordSweep`). The owner reads it at `GET /v1/admin/publishes`. A summarization request holds its bundle in memory for the length of one call and lets it go,
 and `SummarizationPersistsNothingTests` counts every row in every table before and after a request to
 prove it.
 

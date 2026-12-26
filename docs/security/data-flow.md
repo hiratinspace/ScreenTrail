@@ -463,6 +463,17 @@ For drafting, the note can be produced two ways:
   Anthropic model in the same call; Anthropic then keeps a content-hash routing record (not the content)
   for about an hour, except for zero-data-retention organizations.
 
+**The backend keeps a record of each publish, and none of its text** (ST-188). One row for each press of
+Publish or Retry that it sends on: the technician and the PC (by id), when, the session's id, the ticket's
+id, the note type (internal or discussion), which of the note, the time entry and the article were sent,
+the time entry's minutes, and how many of them landed and failed. Not the note, a screenshot, the ticket's
+summary or the customer's name: the table has no column for any of them (INV-7, INV-10), and a test
+publishes marked text and looks for it in every table. The company's owner reads the list in the web admin,
+on the Integrations page; technicians cannot. A row is kept for 400 days. After that it is no longer shown,
+and it is deleted within a day or so by a daily task. Deleting a company deletes its rows at once; a
+database backup made before either still holds them until the backup expires. "Delete everything" on a PC
+does not reach these rows: they are the company's, not the PC's.
+
 **Every call to the backend also carries the ScreenTrail version** (three numbers, in the header
 `X-ScreenTrail-Client-Version`), so a deployment can tell an old installation to update. It is not sent to
 any other host, and no call is made for it.

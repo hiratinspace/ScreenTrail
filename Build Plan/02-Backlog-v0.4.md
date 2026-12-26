@@ -2962,6 +2962,21 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** AC10
 - **Status:** Built (2026-12-25), draft pull request #507, not merged. Merge after ST-190. AC10 needs Windows.
 
+### **ST-188 · A record of each publish, for the owner**
+- **Why:** An owner can answer "who posted this to the ticket, and when" from the web admin.
+- **Acceptance criteria:**
+  - AC1 Each publish the backend sends on to the PSA is one row: technician, PC, time, session id, ticket id, note type, destinations, minutes, how many landed and failed. A retry is a row of its own, with the same session id. A request that is refused sends nothing and is no row.
+  - AC2 No text: not the note, the ticket's summary, a company's name or a screenshot (INV-7, INV-10). A test publishes marked text and looks for it in every table.
+  - AC3 A row that cannot be written, or a database that does not answer, changes nothing about the publish: it is sent once and the technician gets its result. The server's log says so, with ids only.
+  - AC4 Every value in the row is checked before anything is sent. A session id that is not an identifier is refused with 400.
+  - AC5 A destination that never answered counts as neither landed nor failed, and the list says "not confirmed". A publish whose caller went away is recorded the same way.
+  - AC6 The owner sees the list on the Integrations page, newest first, a page at a time, with loading, empty and error states. A technician's sign-in cannot read it, and an owner reads only their own company's rows.
+  - AC7 A row is kept for 400 days, then not shown and deleted by a daily task, also for a company that publishes nothing more. Deleting a company deletes its rows.
+  - AC8 The data-flow document, the questionnaire, the threat model and the pilot runbook say what is kept and for how long.
+- **Blocked By:** ST-180 (the table).
+- **Laptop:** Nothing.
+- **Status:** Built (2026-12-25), draft pull request #504, not merged. No database migration.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)

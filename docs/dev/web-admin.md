@@ -99,6 +99,8 @@ Open `http://localhost:5173`, sign in with an address on the allowlist, name the
    page says so and has no tick for them; `--set-policy` can still set them, which matters only for a
    development copy. A page
    opened before a setting was added is told to reload when it saves, and nothing is saved.
+4. **Integrations → Publishes** lists what technicians published, newest first (ST-188). With the demo PSA
+   on, nothing is recorded, so the list stays empty.
 
 **What Technicians and devices says about a PC** (ST-191), besides when it was activated and last seen:
 

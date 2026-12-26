@@ -1,5 +1,5 @@
 import { vi, type Mock } from 'vitest';
-import type { AdminApi, Integration, Integrations, Policy, SignedIn, Technicians } from '../api';
+import type { AdminApi, Integration, Integrations, Policy, PublishRecord, SignedIn, Technicians } from '../api';
 
 export const session: SignedIn = {
   csrf: 'csrf-value',
@@ -107,6 +107,20 @@ export const integrations: Integrations = {
   ],
 };
 
+/** A publish whose note and time entry both landed. */
+export const published: PublishRecord = {
+  at: recently,
+  technician: 'Tomas Ortiz',
+  device: 'TECH-LAPTOP',
+  ticketId: '48213',
+  noteType: 'internal',
+  destinations: ['ticket_note', 'time_entry'],
+  minutes: 30,
+  landed: 2,
+  failed: 0,
+  unconfirmed: 0,
+};
+
 export type FakeApi = { [K in keyof AdminApi]: Mock<AdminApi[K]> };
 
 /** The backend, as each test says it answers. Every call is a mock the test can inspect. */
@@ -129,6 +143,7 @@ export function fakeApi(overrides: Partial<{ [K in keyof AdminApi]: AdminApi[K] 
     connectIntegration: vi.fn(async () => undefined),
     disconnectIntegration: vi.fn(async () => undefined),
     checkIntegration: vi.fn(async () => ({ ok: true, message: 'ScreenTrail reached the site and the key works.', checkedAt: recently })),
+    publishes: vi.fn(async () => ({ publishes: [published], next: null })),
     download: vi.fn(async () => ({ url: null, message: 'No client download is published for this deployment yet.' })),
   };
   for (const [key, value] of Object.entries(overrides)) {

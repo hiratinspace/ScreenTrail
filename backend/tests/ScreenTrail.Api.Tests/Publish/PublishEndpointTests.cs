@@ -28,7 +28,8 @@ namespace ScreenTrail.Api.Tests.Publish;
 /// <summary>
 /// POST /v1/sessions/publish (ST-093, ST-094): the reviewed note, its screenshots and the time entry
 /// reach the tenant's PSA, each destination answered on its own so a retry sends only what failed, and
-/// nothing about the session is written here (INV-7).
+/// nothing of the note or the session is written here (INV-7); the record of the publish is
+/// <see cref="PublishRecordTests"/>'s.
 /// </summary>
 public sealed class PublishEndpointTests(ApiFixture api) : IClassFixture<ApiFixture>
 {
@@ -623,18 +624,21 @@ public sealed class PublishEndpointTests(ApiFixture api) : IClassFixture<ApiFixt
     }
 
     [Fact]
-    public async Task PublishingLeavesTheDatabaseExactlyAsItWas()
+    public async Task PublishingLeavesTheDatabaseAsItWasButForItsRecord()
     {
-        // INV-7: the note and the screenshots pass through and are not kept.
+        // INV-7: the note and the screenshots pass through and are not kept. The one row is the publish's
+        // record (ST-188), which has nowhere to put either.
         var cw = new ScriptedConnectWise();
         using var host = Host(cw);
         using var client = await ConnectedClientAsync(host);
         var before = await CountEverythingAsync();
+        var records = await api.UseAsync(db => db.PublishEvents.CountAsync(TestContext.Current.CancellationToken));
 
         using var response = await client.PostAsJsonAsync(new Uri("/v1/sessions/publish", UriKind.Relative), Bundle() with { Frames = [Frame("f-1")] }, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(before, await CountEverythingAsync());
+        Assert.Equal(records + 1, await api.UseAsync(db => db.PublishEvents.CountAsync(TestContext.Current.CancellationToken)));
     }
 
     [Fact]

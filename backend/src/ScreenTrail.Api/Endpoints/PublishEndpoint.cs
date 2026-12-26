@@ -10,8 +10,9 @@ namespace ScreenTrail.Api.Endpoints;
 
 /// <summary>
 /// POST /v1/sessions/publish (ST-093, ST-094). The reviewed note, its screenshots and the time entry go
-/// to the tenant's PSA; each destination is answered on its own, within the publish's own deadline;
-/// nothing is written here (INV-7).
+/// to the tenant's PSA; each destination is answered on its own, within the publish's own deadline.
+/// Nothing of the note is written here (INV-7); that it was published is, as ids, times and counts
+/// (<see cref="PublishRecords"/>, ST-188).
 /// </summary>
 public static class PublishEndpoint
 {
@@ -28,7 +29,7 @@ public static class PublishEndpoint
     {
         ArgumentNullException.ThrowIfNull(group);
 
-        group.MapPost("/sessions/publish", async (HttpContext http, PublishBundle bundle, Caller who, ScreenTrailContext db, IPsaProviderFactory providers, IDocProviderFactory docProviders, DemoOptions demo, TimeProvider time, IOptions<PublishOptions> publish, ILoggerFactory loggers, CancellationToken ct) =>
+        group.MapPost("/sessions/publish", async (HttpContext http, PublishBundle bundle, Caller who, ScreenTrailContext db, IPsaProviderFactory providers, IDocProviderFactory docProviders, DemoOptions demo, TimeProvider time, IOptions<PublishOptions> publish, IServiceScopeFactory scopes, ILoggerFactory loggers, CancellationToken ct) =>
         {
             // The gate runs before the body is bound, so this cannot stop a body being read. It stops a
             // deployment that lost the middleware line from publishing without a limit.
@@ -59,25 +60,41 @@ public static class PublishEndpoint
             var docs = bundle.Destinations.Contains(Destinations.KbArticle, StringComparer.Ordinal)
                 ? await docProviders.ForTenantAsync(who.TenantId, ct).ConfigureAwait(false)
                 : null;
-            // The deadline counts from when the request arrived, as the request's timeout and the
-            // client's do, so the time the body took to upload is already spent (S-68).
-            return Results.Ok(await Publisher.PublishAsync(
-                psa,
-                reviewed,
-                docs,
-                // While the demo is on, the tenant's real mappings are neither read, written nor deleted.
-                demo.Demo ? new DemoCompanyMappings() : new CompanyMappings(db, who.TenantId, time),
-                publish.Value,
-                time,
-                spent: RequestStart.Elapsed(http, time),
-                log: loggers.CreateLogger(typeof(Publisher)),
-                ct).ConfigureAwait(false));
+            var log = loggers.CreateLogger(typeof(Publisher));
+            var at = time.GetUtcNow();
+            PublishResponse? answer = null;
+            try
+            {
+                // The deadline counts from when the request arrived, as the request's timeout and the
+                // client's do, so the time the body took to upload is already spent (S-68).
+                answer = await Publisher.PublishAsync(
+                    psa,
+                    reviewed,
+                    docs,
+                    // While the demo is on, the tenant's real mappings are neither read, written nor deleted.
+                    demo.Demo ? new DemoCompanyMappings() : new CompanyMappings(db, who.TenantId, time),
+                    publish.Value,
+                    time,
+                    spent: RequestStart.Elapsed(http, time),
+                    log: log,
+                    ct).ConfigureAwait(false);
+                return Results.Ok(answer);
+            }
+            finally
+            {
+                // Also when there is no answer because the caller has gone: something may have landed. The
+                // demo reaches no PSA and writes nothing about itself to the database (ST-090).
+                if (!demo.Demo)
+                {
+                    await PublishRecords.WriteAsync(scopes, who, bundle, at, answer, publish.Value.RecordLimit, log).ConfigureAwait(false);
+                }
+            }
         })
         .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(MaxRequestBytes))
         .WithMetadata(PublishConcurrency.Gated)
         .WithMetadata(new CallerLimits.Spends(CallerLimits.Publishes, CallerLimits.TenantPublishes))
         .WithName("Publish")
-        .WithSummary("Publish a reviewed note, its screenshots and a time entry to the tenant's PSA. Each destination is answered on its own; nothing is stored (INV-7).");
+        .WithSummary("Publish a reviewed note, its screenshots and a time entry to the tenant's PSA. Each destination is answered on its own; no text or screenshot is stored (INV-7).");
 
         return group;
     }

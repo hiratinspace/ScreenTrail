@@ -501,8 +501,8 @@ public sealed class DraftCost
 
 /// <summary>
 /// One publish (ST-180): who, when, to which ticket, and what became of it. Ids, times and counts only:
-/// there is no column for a note, a ticket's summary or a company's name (INV-7, INV-10). Nothing writes
-/// one yet.
+/// there is no column for a note, a ticket's summary or a company's name (INV-7, INV-10). Written as the
+/// publish ends and kept 400 days (<see cref="Publish.PublishRecords"/>, ST-188).
 /// </summary>
 public sealed class PublishEvent
 {
@@ -538,6 +538,6 @@ public sealed class PublishEvent
     /// <summary>How many destinations took it.</summary>
     public int Landed { get; set; }
 
-    /// <summary>How many did not.</summary>
+    /// <summary>How many did not. One that never answered is in neither count: it may be on the ticket.</summary>
     public int Failed { get; set; }
 }

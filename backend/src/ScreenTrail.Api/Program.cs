@@ -12,6 +12,7 @@ using ScreenTrail.Api.Providers.ConnectWise;
 using ScreenTrail.Api.Providers.Demo;
 using ScreenTrail.Api.Providers.Hudu;
 using ScreenTrail.Api.Providers.Llm;
+using ScreenTrail.Api.Publish;
 using ScreenTrail.Api.Summarize;
 using ScreenTrail.Api.Tenancy;
 using ScreenTrail.Api.Vault;
@@ -238,6 +239,9 @@ builder.Services.AddScoped<IIntegrationVault, IntegrationVault>();
 // 2026-11-15 review. Once at startup, credentials stored before secrets were bound to their row are sealed
 // again bound, if Vault:AllowLegacyRows (off by default) is on. docs/security/key-rotation.md.
 builder.Services.AddHostedService<VaultSweep>();
+
+// ST-188. Publish records are kept 400 days; this deletes the older ones, once a day.
+builder.Services.AddHostedService<PublishRecordSweep>();
 
 // Security check 2026-10-14. A tenant chooses its provider's site, so the PSA and documentation clients
 // connect only to public addresses, checked at connect time (PublicNetwork). The option that lifts this
@@ -544,7 +548,7 @@ _ = app.MapGroup("/v1/admin").AllowAnonymous().WithMetadata(new RequestSizeLimit
 // Every body these two groups read is a few fields, so each route reads at most 16 KB unless it says
 // otherwise: drafting and publishing declare their own, larger limits, which win over the group's
 // (D-01). Without it a route was left on the server's 30 MB default.
-_ = app.MapGroup("/v1/admin").RequireAuthorization(OwnerPolicy.Name).WithMetadata(new RequestSizeLimitAttribute(BodyLimits.Default)).MapAdmin().MapAdminIntegrations();
+_ = app.MapGroup("/v1/admin").RequireAuthorization(OwnerPolicy.Name).WithMetadata(new RequestSizeLimitAttribute(BodyLimits.Default)).MapAdmin().MapAdminIntegrations().MapAdminPublishes();
 
 var v1 = app.MapGroup("/v1").RequireAuthorization(CallerPolicy.Name).WithMetadata(new RequestSizeLimitAttribute(BodyLimits.Default), new CallerLimits.Spends(CallerLimits.Requests), new ClientVersionFloor.Applies());
 _ = v1.MapMe();

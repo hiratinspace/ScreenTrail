@@ -144,6 +144,9 @@ public sealed class DemoPsaTests(ApiFixture api) : IClassFixture<ApiFixture>
         // No link: the client labels one "Open in ConnectWise", and this is not ConnectWise.
         Assert.All(results, r => Assert.Equal(JsonValueKind.Null, r.GetProperty("link").ValueKind));
 
+        // Nor a record of it for the owner (ST-188): nothing about the demo is written to the database.
+        Assert.Equal(0, await api.UseAsync(db => db.PublishEvents.CountAsync(p => p.TenantId == tenantId, TestContext.Current.CancellationToken)));
+
         using var anonymous = host.CreateClient();
         var shown = await anonymous.GetFromJsonAsync<JsonElement>(new Uri("/dev/demo-psa/tickets/48213", UriKind.Relative), TestContext.Current.CancellationToken);
         Assert.Equal(DemoNames.PsaTitle, shown.GetProperty("provider").GetString());
