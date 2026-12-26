@@ -2879,7 +2879,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC7 (Windows) The same with real DPAPI and a file held open by another program, and the installer's smoke test finds no backup after the uninstall.
 - **Blocked By:** ST-179.
 - **Laptop:** Nothing. AC7 runs on hosted Windows CI.
-- **Status:** Building.
+- **Status:** Built (2026-12-25), draft pull request #496, not merged. Waiting on the Windows checks.
 
 ---
 
