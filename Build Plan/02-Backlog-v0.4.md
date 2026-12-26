@@ -3067,7 +3067,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC12 (Windows) With it on in the web admin, a recorded session ends with "waiting for your review" on the pill and one toast. The pane, the screenshots, leaving one out, Send for drafting, then the note, in both themes, by keyboard and with Narrator. The same after a restart of the PC and offline.
 - **Blocked By:** ST-180 (the column), ST-173, ST-190 and ST-192 (the wait, the policy and the pipe contract).
 - **Laptop:** AC12
-- **Status:** Building.
+- **Status:** Built (2026-12-25), draft pull request #512, not merged. AC12 needs Windows.
 
 ---
 
