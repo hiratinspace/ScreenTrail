@@ -21,6 +21,12 @@ public interface ICaptureSources
 public interface IDrafter
 {
     Task<DraftOutcome> DraftAsync(string sessionId, CancellationToken ct = default);
+
+    /// <summary>
+    /// The same for a session whose draft failed, because the technician asked (ST-174): with no hold, since
+    /// it may have been sent once already and they have just said to send it.
+    /// </summary>
+    Task<DraftOutcome> DraftAgainAsync(string sessionId, CancellationToken ct = default) => DraftAsync(sessionId, ct);
 }
 
 /// <param name="Reason">Plain-language reason shown in Review when <paramref name="Draft"/> is null; no content.</param>

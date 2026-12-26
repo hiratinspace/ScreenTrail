@@ -28,6 +28,14 @@ internal static class AxeScan
 
     public static TimeSpan Spent { get; private set; }
 
+    private const string PassedOverPrefix = "PASSED-OVER ";
+
+    /// <summary>
+    /// How many errors the runner passed over as the scanner's own misreading, over the whole suite, for
+    /// the cost line: a count that climbs is a reason to look at the rule again.
+    /// </summary>
+    public static int PassedOver { get; private set; }
+
     public static async Task<List<string>> ErrorsAsync(IntPtr window)
     {
         await OneAtATime.WaitAsync().ConfigureAwait(false);
@@ -69,6 +77,15 @@ internal static class AxeScan
                 if (line.StartsWith("ERROR ", StringComparison.Ordinal))
                 {
                     throw new InvalidOperationException($"The axe-windows runner could not scan: {line[6..]}");
+                }
+
+                // Not a finding: the runner's count of errors that were the scanner's own misreading of an
+                // off-screen row with no clickable point (ScanFindings, held by the Mac suite).
+                if (line.StartsWith(PassedOverPrefix, StringComparison.Ordinal))
+                {
+                    var count = line[PassedOverPrefix.Length..].Split(' ')[0];
+                    PassedOver += int.Parse(count, CultureInfo.InvariantCulture);
+                    continue;
                 }
 
                 findings.Add(line);

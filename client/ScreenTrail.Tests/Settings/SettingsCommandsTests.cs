@@ -248,7 +248,199 @@ public sealed class SettingsCommandsTests : IDisposable
         Assert.True(reported.Settings.Emails);
     }
 
+    [Theory]
+    [InlineData("local-only on")]
+    [InlineData("local-only off")]
+    [InlineData("telemetry on")]
+    [InlineData("retention")]
+    [InlineData("ssn off")]
+    [InlineData("cards off")]
+    [InlineData("api keys off")]
+    [InlineData("passwords off")]
+    [InlineData("emails on")]
+    [InlineData("pattern added")]
+    [InlineData("pattern removed")]
+    [InlineData("app added")]
+    [InlineData("app removed")]
+    public async Task ASavedChangeLeavesARowOrARecordForTheNextStart(string change)
+    {
+        // F-04 follow-up (questionnaire 5.1): a change saved in Settings is in the audit log. When its row
+        // cannot be written the save is either not kept at all, or the copy beside the file still says what
+        // the rows were last written against, so the next start writes the row.
+        var before = new ClientSettings { LocalOnly = change == "local-only off", CustomPatterns = ["ACME-[0-9]{6}"], ExcludedProcesses = ["acmevault"] };
+        Save(before);
+        var after = change switch
+        {
+            "local-only on" => before with { LocalOnly = true },
+            "local-only off" => before with { LocalOnly = false },
+            "telemetry on" => before with { Telemetry = true },
+            "retention" => before with { RetentionDays = 3 },
+            "ssn off" => before with { Ssn = false },
+            "cards off" => before with { Cards = false },
+            "api keys off" => before with { ApiKeys = false },
+            "passwords off" => before with { Passwords = false },
+            "emails on" => before with { Emails = true },
+            "pattern added" => before with { CustomPatterns = ["ACME-[0-9]{6}", "INV-[0-9]{4}"] },
+            "pattern removed" => before with { CustomPatterns = [] },
+            "app added" => before with { ExcludedProcesses = ["acmevault", "keepass"] },
+            _ => before with { ExcludedProcesses = [] },
+        };
+        var label = Assert.Single(SettingChanges.Between(before, after)).Change.ToString();
+        var audit = new FailingAudit();
+        var commands = Commands(TenantPolicy.Default, audit: audit);
+        var window = Guid.NewGuid();
+        var token = commands.Confirm(new RequestConfirmationCommand { RequestId = 1, Action = SettingsCommands.ConfirmAction }, window)!.Token;
+
+        var result = await commands.HandleAsync(new SetSettingsCommand { RequestId = 2, Settings = after, Confirmation = token }, window, TestContext.Current.CancellationToken);
+
+        var store = new ClientSettingsStore(Path.Combine(_dir, "settings.json"));
+        if (!result!.Ok)
+        {
+            Assert.Empty(SettingChanges.Between(before, store.Load()));
+            return;
+        }
+
+        audit.Refuses = _ => false;
+        _ = await AtStartAsync(audit);
+        Assert.Contains(label, audit.Rows);
+    }
+
+    [Fact]
+    public async Task ASaveThatLowersProtectionIsPutBackAndNotSavedWhenItsAuditRowCannotBeWritten()
+    {
+        // F-04 follow-up, owner 2026-11-28: a change that needs the confirmation (ClientSettingsRules.
+        // NeedsConfirmation) and cannot be recorded is not kept: the file and the copy beside it are as
+        // they were, nothing new was ever in force, and the technician is told nothing was saved.
+        var before = new ClientSettings { CustomPatterns = ["ACME-[0-9]{6}"] };
+        Save(before);
+        var applied = new List<ClientSettings>();
+        var told = 0;
+        var commands = Commands(TenantPolicy.Default, applied.Add, audit: new FailingAudit(), unrecorded: () => told++);
+        var window = Guid.NewGuid();
+        var token = commands.Confirm(new RequestConfirmationCommand { RequestId = 1, Action = SettingsCommands.ConfirmAction }, window)!.Token;
+
+        var result = await commands.HandleAsync(new SetSettingsCommand { RequestId = 2, Settings = before with { Passwords = false }, Confirmation = token }, window, TestContext.Current.CancellationToken);
+
+        Assert.False(result!.Ok);
+        Assert.Equal("This change to what is masked could not be recorded in the audit log, so nothing was saved. Save again from Settings.", result.Error);
+        Assert.Equal(SettingsCommands.UnrecordedLine, result.Error);
+        Assert.Empty(applied);
+        Assert.Equal(0, told); // the technician is told; nothing is owed to the next start
+        var store = new ClientSettingsStore(Path.Combine(_dir, "settings.json"));
+        Assert.True(store.Load().Passwords);
+        Assert.True(store.LoadApplied()!.Passwords);
+        Assert.Equal(before.CustomPatterns, store.Load().CustomPatterns);
+    }
+
+    [Fact]
+    public async Task ASaveThatKeepsProtectionIsSavedAndItsRowIsWrittenAtTheNextStart()
+    {
+        // F-04 follow-up, owner 2026-11-28: any other change is saved and answered as saved, and the copy
+        // beside the file is held back until its rows are written, so the next start records it.
+        Save(new ClientSettings());
+        var applied = new List<ClientSettings>();
+        var audit = new FailingAudit();
+        var told = 0;
+        var commands = Commands(TenantPolicy.Default, applied.Add, audit: audit, unrecorded: () => told++);
+
+        var result = await commands.HandleAsync(new SetSettingsCommand { RequestId = 2, Settings = new ClientSettings { Telemetry = true } }, TestContext.Current.CancellationToken);
+
+        Assert.True(result!.Ok, result.Error);
+        Assert.True(Assert.Single(applied).Telemetry);
+        Assert.Equal(1, told); // the Application log, in the service
+        var store = new ClientSettingsStore(Path.Combine(_dir, "settings.json"));
+        Assert.True(store.Load().Telemetry);
+        Assert.False(store.LoadApplied()!.Telemetry);
+
+        audit.Refuses = _ => false;
+        Assert.True(await AtStartAsync(audit));
+        Assert.Equal(["TelemetryOn"], audit.Rows);
+        Assert.True(store.LoadApplied()!.Telemetry);
+    }
+
+    [Fact]
+    public async Task ALaterSaveAlsoRecordsWhatAnEarlierSaveCouldNot()
+    {
+        // The copy is behind the file after a save whose rows failed. The next save's rows are worked out
+        // from the copy, or the second save would hide the first one's change.
+        Save(new ClientSettings());
+        var audit = new FailingAudit();
+        var commands = Commands(TenantPolicy.Default, audit: audit);
+
+        Assert.True((await commands.HandleAsync(new SetSettingsCommand { RequestId = 2, Settings = new ClientSettings { Telemetry = true } }, TestContext.Current.CancellationToken))!.Ok);
+        audit.Refuses = _ => false;
+        Assert.True((await commands.HandleAsync(new SetSettingsCommand { RequestId = 3, Settings = new ClientSettings { Telemetry = true, RetentionDays = 3 } }, TestContext.Current.CancellationToken))!.Ok);
+
+        Assert.Equal(["Retention", "TelemetryOn"], audit.Rows.Order(StringComparer.Ordinal));
+
+        // Written once: the start after finds the copy up to date.
+        Assert.True(await AtStartAsync(audit));
+        Assert.Equal(2, audit.Rows.Count);
+    }
+
+    [Fact]
+    public async Task OneRowThatCannotBeWrittenDoesNotSkipTheRest()
+    {
+        Save(new ClientSettings());
+        var audit = new FailingAudit { Refuses = call => call == 1 };
+        var commands = Commands(TenantPolicy.Default, audit: audit);
+
+        var result = await commands.HandleAsync(new SetSettingsCommand { RequestId = 2, Settings = new ClientSettings { Telemetry = true, RetentionDays = 3 } }, TestContext.Current.CancellationToken);
+
+        Assert.True(result!.Ok, result.Error);
+        Assert.Equal(["Retention"], audit.Rows);
+    }
+
+    [Fact]
+    public async Task ALoweringSaveThatCannotBePutBackIsKeptAndRecordedAtTheNextStart()
+    {
+        // The file cannot be put back as it was (here its temporary file is a folder from the moment the row
+        // fails). The settings on disk are the new ones, so they are what is in force, and the copy beside
+        // the file is still the old one: the next start records the change.
+        Save(new ClientSettings());
+        var settingsPath = Path.Combine(_dir, "settings.json");
+        var applied = new List<ClientSettings>();
+        var audit = new FailingAudit { Failing = () => Directory.CreateDirectory(settingsPath + ".tmp") };
+        var told = 0;
+        var commands = Commands(TenantPolicy.Default, applied.Add, audit: audit, unrecorded: () => told++);
+        var window = Guid.NewGuid();
+        var token = commands.Confirm(new RequestConfirmationCommand { RequestId = 1, Action = SettingsCommands.ConfirmAction }, window)!.Token;
+
+        var result = await commands.HandleAsync(new SetSettingsCommand { RequestId = 2, Settings = new ClientSettings { Passwords = false }, Confirmation = token }, window, TestContext.Current.CancellationToken);
+
+        Assert.True(result!.Ok, result.Error);
+        Assert.Equal(1, told);
+        var store = new ClientSettingsStore(settingsPath);
+        Assert.False(store.Load().Passwords);
+        Assert.False(applied[^1].Passwords);
+        Directory.Delete(settingsPath + ".tmp");
+        audit.Refuses = _ => false;
+        _ = await AtStartAsync(audit);
+        Assert.Contains("PasswordsOff", audit.Rows);
+    }
+
+    [Fact]
+    public void TheServiceWritesASaveItCouldNotRecordToTheApplicationLog()
+    {
+        // An installed build's standard error goes nowhere (ServiceStart.cs), so the log line alone reaches
+        // nobody. The save hands the service's Application log writer in, as the pipe's held name does.
+        var host = File.ReadAllText(Repo.File("client", "ScreenTrail.Service", "Host", "CaptureHost.cs"));
+        var settings = host.IndexOf("new SettingsCommands(", StringComparison.Ordinal);
+        var wired = host.IndexOf("unrecorded: () => _ = Platform.Lifecycle.RefusalEventLog.WriteSettingsUnrecorded()", settings, StringComparison.Ordinal);
+        Assert.True(settings >= 0 && wired > settings && wired < host.IndexOf("new CaptureSettingsCommands(", settings, StringComparison.Ordinal), "the privacy save does not write to the Application log");
+        var log = File.ReadAllText(Repo.File("client", "ScreenTrail.Platform", "Lifecycle", "RefusalEventLog.cs"));
+        Assert.Contains("public static bool WriteSettingsUnrecorded() => Write(SettingsUnrecorded, SettingsUnrecordedEventId);", log, StringComparison.Ordinal);
+    }
+
     private void Save(ClientSettings settings) => Assert.True(new ClientSettingsStore(Path.Combine(_dir, "settings.json")).Save(settings));
+
+    /// <summary>The service's start over the files in this test's folder, as CaptureHost runs it.</summary>
+    private Task<bool> AtStartAsync(IAuditLog audit)
+    {
+        var settings = new ClientSettingsStore(Path.Combine(_dir, "settings.json"));
+        var capture = new CaptureSettingsStore(Path.Combine(_dir, "capture.json"));
+        return SettingsAtStart.RecordAsync(audit, settings, settings.Load(), capture, capture.Load(), TestContext.Current.CancellationToken);
+    }
 
     [Fact]
     public async Task AnExportThatCouldNotBeWrittenIsRefusedWithItsReason()
@@ -265,11 +457,66 @@ public sealed class SettingsCommandsTests : IDisposable
         Assert.Equal("The audit log could not be exported.", (await commands.HandleAsync(new ExportAuditCommand { RequestId = 6 }))!.Error);
     }
 
-    private SettingsCommands Commands(TenantPolicy policy, Action<ClientSettings>? apply = null, AuditExportResult? export = null) => new(
+    private SettingsCommands Commands(TenantPolicy policy, Action<ClientSettings>? apply = null, AuditExportResult? export = null, IAuditLog? audit = null, Action? unrecorded = null) => new(
         new ClientSettingsStore(Path.Combine(_dir, "settings.json")),
         () => policy,
         apply ?? (_ => { }),
-        _ => Task.FromResult(export ?? new AuditExportResult("/data/exports/audit.json", 0, new AuditVerification(true, 0, 0, null), null)));
+        _ => Task.FromResult(export ?? new AuditExportResult("/data/exports/audit.json", 0, new AuditVerification(true, 0, 0, null), null)),
+        audit,
+        unrecorded: unrecorded);
+
+    /// <summary>
+    /// An audit log whose store refuses the rows <see cref="Refuses"/> names by their number, counted from 1,
+    /// and keeps the rest: a store that failed for a moment. <see cref="Rows"/> is each kept row's detail.
+    /// </summary>
+    internal sealed class FailingAudit : IAuditLog
+    {
+        private int _calls;
+
+        public Func<int, bool> Refuses { get; set; } = _ => true;
+
+        /// <summary>Run as a row is refused, before the fault: what else failed with the store.</summary>
+        public Action? Failing { get; init; }
+
+        public List<string?> Rows { get; } = [];
+
+        public Task RecordAsync(string type, string? sessionId = null, long? count = null, string? detail = null, CancellationToken ct = default)
+        {
+            if (Refuses(Interlocked.Increment(ref _calls)))
+            {
+                Failing?.Invoke();
+                throw new InvalidOperationException("the audit table is locked");
+            }
+
+            lock (Rows)
+            {
+                Rows.Add(detail);
+            }
+
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>A file in the repository, found from the test binary the way ClientSources finds projects.</summary>
+    private static class Repo
+    {
+        public static string File(params string[] parts)
+        {
+            var directory = new DirectoryInfo(AppContext.BaseDirectory);
+            while (directory is not null)
+            {
+                var candidate = Path.Combine([directory.FullName, .. parts]);
+                if (System.IO.File.Exists(candidate) && Directory.Exists(Path.Combine(directory.FullName, "client")))
+                {
+                    return candidate;
+                }
+
+                directory = directory.Parent;
+            }
+
+            throw new FileNotFoundException($"{string.Join('/', parts)} was not found above {AppContext.BaseDirectory}; these tests run from a checkout.");
+        }
+    }
 
     /// <summary>The pipe's gateway without the pipe: each reply goes through the wire framing, as it would between the two processes.</summary>
     private sealed class CommandsGateway(SettingsCommands commands) : IPrivacyGateway

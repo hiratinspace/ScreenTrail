@@ -8,7 +8,8 @@ namespace ScreenTrail.Core.Net;
 /// show the device's standing. Same two entry points as the other command classes: a question answered
 /// with its event, and the reason kept by request id for when there was no answer.
 /// </summary>
-public sealed class DeviceCommands(DeviceSession session)
+/// <param name="activated">Told once an activation succeeded, so the state stops saying drafts wait (ST-175).</param>
+public sealed class DeviceCommands(DeviceSession session, Action? activated = null)
 {
     private readonly DeviceSession _session = session ?? throw new ArgumentNullException(nameof(session));
     private readonly ConcurrentDictionary<int, string> _refusals = new();
@@ -26,6 +27,7 @@ public sealed class DeviceCommands(DeviceSession session)
                     var answer = await _session.ActivateAsync(activate.Code, activate.DeviceName, ct).ConfigureAwait(false);
                     if (answer.Ok)
                     {
+                        activated?.Invoke();
                         return new DeviceActivated { RequestId = command.RequestId, TenantName = answer.Value!.TenantName, DeviceId = answer.Value.DeviceId };
                     }
 

@@ -52,6 +52,7 @@ namespace ScreenTrail.Service.Host;
 /// (security review B-03). The service sets it; a test that verifies nothing leaves it off.
 /// </param>
 /// <param name="audit">Where a change of the connection reporting the indicator is recorded (B-03).</param>
+/// <param name="sendHeldNow">Wakes the outbox once a held draft was released (ST-173).</param>
 internal sealed class CaptureController(
     SessionMachine machine,
     ICapabilityProbe capabilities,
@@ -69,7 +70,8 @@ internal sealed class CaptureController(
     Func<StartCommand, CancellationToken, Task<CommandResult>>? trayStart = null,
     CoverageCommands? coverage = null,
     bool indicatorWindowRequired = false,
-    Core.Audit.IAuditLog? audit = null) : IIpcCommandHandler
+    Core.Audit.IAuditLog? audit = null,
+    Action? sendHeldNow = null) : IIpcCommandHandler
 {
     private readonly ManualStart _start = new(machine, () => indicators.Showing, sessionPolicy);
 
@@ -88,6 +90,8 @@ internal sealed class CaptureController(
     /// issuer: a token for the tray's discard is no use there, and theirs is no use here.
     /// </summary>
     private readonly DiscardCommands _discards = new(machine);
+
+    private readonly DraftCommands _drafts = new(machine, sendHeldNow);
 
     /// <summary>
     /// Issues a token for something irreversible, and says what the technician has to type.
@@ -207,6 +211,12 @@ internal sealed class CaptureController(
         if (await _discards.HandleAsync(command, caller, ct).ConfigureAwait(false) is { } discarded)
         {
             return discarded;
+        }
+
+        // ST-173: the draft waiting out its hold. No token: nothing of the session has left this PC.
+        if (await _drafts.HandleAsync(command, ct).ConfigureAwait(false) is { } drafted)
+        {
+            return drafted;
         }
 
         var accepted = command switch

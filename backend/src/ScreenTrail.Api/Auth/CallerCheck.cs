@@ -61,7 +61,18 @@ public static class CallerCheck
     public static async Task<Caller?> ReadAsync(
         ClaimsPrincipal principal,
         ScreenTrailContext db,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        (await ReadStandingAsync(principal, db, ct).ConfigureAwait(false)).Caller;
+
+    /// <summary>
+    /// The same check, with the one reason that is given (ST-171): <c>TenantPaused</c> is true only for a
+    /// device and a technician that are both still good, in a tenant that is switched off. The PC then keeps
+    /// its enrolment and says so. Every other refusal stays without a reason.
+    /// </summary>
+    internal static async Task<(Caller? Caller, bool TenantPaused)> ReadStandingAsync(
+        ClaimsPrincipal principal,
+        ScreenTrailContext db,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(principal);
         ArgumentNullException.ThrowIfNull(db);
@@ -71,7 +82,7 @@ public static class CallerCheck
             || !Guid.TryParse(principal.FindFirstValue(ScreenTrailClaims.DeviceId), out var deviceId))
         {
             // A token that passed every signature check and still does not say who it is for.
-            return null;
+            return (null, false);
         }
 
         // The technician's tenant as well as the device's: a device row that paired one tenant with another
@@ -88,14 +99,14 @@ public static class CallerCheck
 
         if (device is null || device.RevokedAt is not null || device.User is null || device.User.DisabledAt is not null)
         {
-            return null;
+            return (null, false);
         }
 
         // The tenant as well as the device. An MSP that stopped paying, or was disabled for cause, stops
         // spending our provider budget at the same moment. A tenant row that is not there refuses too.
         var tenant = device.User.Tenant;
-        return tenant is null || tenant.Id != tenantId || tenant.DisabledAt is not null
-            ? null
-            : new Caller(tenantId, userId, deviceId, device, device.User, tenant);
+        return tenant is null || tenant.Id != tenantId ? (null, false)
+            : tenant.DisabledAt is not null ? (null, true)
+            : (new Caller(tenantId, userId, deviceId, device, device.User, tenant), false);
     }
 }

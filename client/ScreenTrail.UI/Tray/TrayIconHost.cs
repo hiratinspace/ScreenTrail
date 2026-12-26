@@ -46,7 +46,7 @@ public sealed class TrayIconHost : IDisposable
     private IReadOnlyList<TrayRow> _rows = [];
     private ShellSnapshot _snapshot = new(ServiceConnection.Connecting, null, ShellView.Review, null);
     private TrayPresence? _shown;
-    private NotificationAction? _pending;
+    private Notification? _pending;
     private bool _lightTaskbar;
     private bool _pillHidden;
     private Bitmap? _stateGlyph;
@@ -98,9 +98,9 @@ public sealed class TrayIconHost : IDisposable
         {
             // Spec §6 gives every message at most one action, so there is only ever one thing this can
             // mean. None means the notification was informational and pressing it opens nothing.
-            if (_pending is { } action && action != NotificationAction.None)
+            if (_pending is { } notice && notice.Action != NotificationAction.None)
             {
-                NotificationClicked?.Invoke(action);
+                NotificationClicked?.Invoke(notice);
             }
         };
     }
@@ -131,6 +131,11 @@ public sealed class TrayIconHost : IDisposable
 
     public event Action? Discard;
 
+    /// <summary>The two rows shown while a finished session's draft is held (ST-173).</summary>
+    public event Action? DiscardHeld;
+
+    public event Action? SendHeld;
+
     public event Action? ShowDiagnostics;
 
     /// <summary>"Start the capture service", while it is not running (review finding E-13).</summary>
@@ -138,6 +143,9 @@ public sealed class TrayIconHost : IDisposable
 
     /// <summary>The menu's "Try opening saved sessions again", while the service's store would not open (F-10).</summary>
     public event Action? RetryStore;
+
+    /// <summary>Activate this PC, in Settings (ST-175).</summary>
+    public event Action? Activate;
 
     /// <summary>The icon double-clicked: the shell, as it was left.</summary>
     public event Action? Open;
@@ -167,7 +175,7 @@ public sealed class TrayIconHost : IDisposable
     public event Action? Quit;
 
     /// <summary>The technician pressed the notification. Carries what it was about.</summary>
-    public event Action<NotificationAction>? NotificationClicked;
+    public event Action<Notification>? NotificationClicked;
 
     /// <summary>
     /// Whether the technician has put the pill away, so the menu offers to bring it back. The shell says
@@ -267,12 +275,12 @@ public sealed class TrayIconHost : IDisposable
 
         // Review findings C-T6 and D-10: a real toast, titled by its event with one named button, where
         // Windows will show one; otherwise the balloon below, as before.
-        if (WindowsToasts.TryShow(notice, _dispatcher, action => NotificationClicked?.Invoke(action)))
+        if (WindowsToasts.TryShow(notice, _dispatcher, () => NotificationClicked?.Invoke(notice)))
         {
             return;
         }
 
-        _pending = notice.Action;
+        _pending = notice;
         // The event as the title and the body says what a click does (review finding E-14); the icon
         // marks the two that need a look.
         _icon.BalloonTipTitle = notice.Title;
@@ -734,6 +742,8 @@ public sealed class TrayIconHost : IDisposable
             TrayCommand.Resume => Resume,
             TrayCommand.Stop => Stop,
             TrayCommand.Discard => Discard,
+            TrayCommand.DiscardHeld => DiscardHeld,
+            TrayCommand.SendHeld => SendHeld,
             TrayCommand.OpenLastDraft => OpenLastDraft,
             TrayCommand.History => History,
             TrayCommand.Diagnostics => ShowDiagnostics,
@@ -744,6 +754,7 @@ public sealed class TrayIconHost : IDisposable
             TrayCommand.Quit => Quit,
             TrayCommand.StartService => StartService,
             TrayCommand.RetryStore => RetryStore,
+            TrayCommand.Activate => Activate,
             _ => null,
         };
         handler?.Invoke();

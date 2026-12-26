@@ -1,3 +1,4 @@
+using ScreenTrail.Core.Hud;
 using ScreenTrail.Shared.Ipc;
 
 namespace ScreenTrail.Core.Shell;
@@ -27,7 +28,7 @@ public sealed record TrayPresence(TrayIcon Icon, string Tooltip, string StateLin
 {
     /// <summary>
     /// Between sessions, what waits: "2 drafts ready, 1 publish not confirmed", the menu's header's second
-    /// line in small muted text; null when nothing does, and always while a session is captured (INV-4).
+    /// line in small muted text; null when nothing does. While a session is captured, only a held draft (ST-173).
     /// It was joined to the state with middle dots, a run-on that set the menu's width and buried "Not
     /// recording" (review finding C-T5).
     /// </summary>
@@ -70,6 +71,7 @@ public sealed record TrayPresence(TrayIcon Icon, string Tooltip, string StateLin
             "draft_failed" => (TrayIcon.DraftReady, "Draft failed"),
             // "Not recording", as the pill and the shell say it (review finding E-01): "Not capturing" is
             // kept for a running session that skips a window, and always names the app.
+            CaptureStates.DraftPending when capture.DraftsWait is not null => (TrayIcon.Idle, DraftsWaitWords.Line),
             CaptureStates.DraftPending => (TrayIcon.Idle, "Not recording: drafting the note"),
             CaptureStates.Idle => (drafts > 0 ? TrayIcon.DraftReady : TrayIcon.Idle, "Not recording"),
 
@@ -104,13 +106,29 @@ public sealed record TrayPresence(TrayIcon Icon, string Tooltip, string StateLin
 
         if (!resting)
         {
-            return new TrayPresence(icon, $"ScreenTrail · {detail}", detail, drafts);
+            // The one thing said beside a session being captured (ST-173): the last session's draft is about
+            // to go, and the pill, which is this session's, does not say it.
+            return new TrayPresence(icon, $"ScreenTrail · {detail}", detail, drafts)
+            {
+                Counts = capture is { HeldSessionId: not null, HeldMs: > 0 and var other } ? $"The last session's draft is sent in {HudState.Left(other)}" : null,
+            };
+        }
+
+        if (HudState.Held(capture) is { } left)
+        {
+            detail = $"Not recording: sending the draft in {HudState.Left(left)}";
         }
 
         // Between sessions, how many drafts wait, in words: the badge glyph has no number in it (Spec §5 S1,
         // as built v0.6.10). "Draft ready" already says one. Then the publishes not confirmed. The menu's
         // row says all of it; the tooltip says as much as fits whole, dropping from the end.
         var parts = new List<string> { detail };
+        if (capture.DraftsWait is { } reason)
+        {
+            // First of them (ST-175): it is the only one that stops every later note too.
+            parts.Add(DraftsWaitWords.Count(reason));
+        }
+
         if (DraftsCount(capture.State == CaptureStates.DraftReady && drafts == 1 ? 0 : drafts) is { } waiting)
         {
             parts.Add(waiting);

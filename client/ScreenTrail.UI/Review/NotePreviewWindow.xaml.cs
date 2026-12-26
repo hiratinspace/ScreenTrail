@@ -81,7 +81,7 @@ public partial class NotePreviewWindow : Window
             ("draft-pending", fixture with { Draft = null }),
         })
         {
-            Pane.DataContext = new NoteEditorViewModel(session, retryDraft: _ => Task.CompletedTask, draftPending: name == "draft-pending");
+            Pane.DataContext = new NoteEditorViewModel(session, retryDraft: _ => Task.CompletedTask, draftHere: _ => Task.CompletedTask, draftPending: name == "draft-pending");
             foreach (var theme in RenderThemes.All)
             {
                 RenderThemeApplier.Apply(theme, Application.Current.Resources);

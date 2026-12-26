@@ -27,7 +27,7 @@ otherwise:
 
 | Budget | Measured by | Enforced | Latest on the laptop |
 |---|---|---|---|
-| Idle wakeups, service | the same test | Yes, on the laptop, a ceiling of 40 a second (set from the laptop, not named by ST-031) | 17 a second net (14 to 17 across four runs), down from 129 |
+| Idle wakeups, service | the same test | Yes, on the laptop, a ceiling of 40 a second (set from the laptop, not named by ST-031). On the virtual test machine the pool's workers are held by their work instead, see "How the measurements work" | 17 a second net (14 to 17 across four runs), down from 129 |
 | Idle wakeups, service, on a busy desktop | `ServiceCostTests.WithNoSessionABusyDesktopDoesNotWakeTheService`, `IdleHookTests` | Each watcher's pump thread under 10 a second, everywhere (hosted runner included); the whole service under the same ceiling of 40, on the laptop | Hosted: 0.0 a second for each pump with 68 renames a second behind the window in front. Laptop (41349604369): pumps 2.3 and 0.0, the service 25.0 net |
 | Idle wakeups, UI | the shell test | Reported only | 1.4 a second net (the pill reports every 2 s) |
 | Disk under 40 MB per 20 minutes | the same test | Yes, on the laptop: the measured frame size times the 85-frame session `SessionStoreTests` assumes | 70 KB a stored frame, 5.8 MB for 85 frames. At the test's own rate of one text frame every 6 s it is 1.5 MB per session-minute, about 30 MB per 20 minutes; that figure is reported, not enforced |
@@ -513,6 +513,22 @@ the pattern search alone ran about 1.6 times slower in Debug, measured on a Mac.
 - **Wakeups from the kernel.** Context switches per thread, read with `NtQuerySystemInformation`. The
   reader checks every thread record names this process, so a wrong layout fails instead of reporting
   nonsense.
+- **On the virtual test machine the pool is counted by its work (ST-168, 2026-12-24).** Since the
+  spare laptop went, the hardware checks run on Windows 11 on Arm in a virtual machine. There a wait
+  that spins before it blocks is counted as many switches, not one: a wait on an event read as 1
+  switch, a `SemaphoreSlim` wait as 11, and one piece of thread pool work that does nothing as 30 to 57
+  on the pool's workers, the same per piece at 5 pieces a second and at 58. A loop of nothing but
+  `await Task.Delay(200)` read as 411 "wakeups" a second. The idle service does the same work on both
+  machines (its timers fire about five times a second, and the pool finishes 3 to 4 pieces of work a
+  second), and read as 13 wakeups a second on the laptop and 120 to 180 on the virtual machine, all of
+  the difference on the pool's workers. So each idle test first measures what one piece of pool work
+  costs the workers (`PoolWorkCost`, a second and a half). On a virtual machine where that is over 10
+  switches, the whole-process ceiling of 40 is reported and not enforced, and two ceilings are
+  enforced in its place: 40 a second on every thread that is not one of the pool's workers (measured
+  7 quiet, 16 on a busy desktop) and 12 pieces of pool work a second (measured 3.4 to 4.0; a loop
+  polling ten times a second adds ten). On any machine that is not virtual the whole-process ceiling
+  is enforced whatever it measures. The processor budget and the watchers' own ceilings are the same
+  everywhere. The measurement line says which rule held and why.
 - **No skips, no pictures, no titles.** The tests run on every job. On a hosted runner the windows are
   half a second, nothing is enforced, and the speech test says it did not measure rather than download
   148 MB. The laptop keeps its model copy in `%LOCALAPPDATA%\ScreenTrail.Tests\models`. Measurements are

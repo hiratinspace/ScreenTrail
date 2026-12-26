@@ -2625,6 +2625,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Blocked By:** Nothing
 - **Laptop:** No
 - **Status:** Built (2026-12-24), branch `st-161-change-seats`, not merged. `OperatorCommands.SetSeatsAsync` reads the old seats, counts the devices in use and writes the new number in one transaction that takes the tenant's row lock first, as activation does. No migration, no route and no web change. 20 new tests: 1883 in all, 1871 passing on the Mac and 12 skipped. Two of the skipped ones are the new Postgres races (an activation during a change, and a change during an activation); waiting on the hosted Backend job to run them.
+
 ### **ST-170 · Client tests: the bulk-discard test does not time the machine**
 - **Why:** `APasswordFieldIsSuppressedPromptlyDuringALargeBulkDiscard` asked for under 100 ms of real time. On a busy hosted runner it took 329 ms once and failed a pull request that had changed nothing near it. The test holds the deleting itself, so finishing before the deleting is released already proves the rule.
 - **Acceptance criteria:**
@@ -2634,6 +2635,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Blocked By:** Nothing
 - **Laptop:** No
 - **Status:** Built (2026-12-24), draft pull request #474, not merged. The 100 ms figure is gone; the test holds the deleting until the suppression has answered, which is the rule itself. 5815 client tests pass, three runs.
+
 ### **ST-164 · The release checklist**
 - **Why:** The steps that give a customer a new installer are spread over several pages. One list, followed each time, makes a release the same careful steps every time.
 - **Acceptance criteria:**
@@ -2645,6 +2647,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Blocked By:** AC5 needs the signing identity and a download address
 - **Laptop:** No
 - **Status:** Written (2026-12-24), draft pull request #475, not merged. Read against the workflows, not yet followed: AC5 waits for the signing identity and a download address.
+
 ### **ST-162 · A minimum client version**
 - **Why:** A deployment needs a way to retire an old installation, and the technician needs to be told to update rather than watch drafts wait.
 - **Acceptance criteria:**
@@ -2659,6 +2662,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Blocked By:** Nothing
 - **Laptop:** AC8 only
 - **Status:** Built (2026-12-24), draft pull request #476, not merged. No minimum is set. The tray and the rail do not show the PC's standing, so the sentence is in Settings, activation, ticket search and Publish. AC8, one look by hand, is open.
+
 ### **ST-163 · Save a support file from Diagnostics**
 - **Why:** When a session did not record, support needs to see what happened without seeing a screenshot, a note or a customer's name. An installed copy also needs a log to look at.
 - **Acceptance criteria:**
@@ -2673,6 +2677,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Blocked By:** Nothing
 - **Laptop:** AC8
 - **Status:** Built (2026-12-24), draft pull request #477, not merged. The service also keeps two days of its scrubbed log on the PC, since an installed copy kept none. AC8 needs Windows.
+
 ### **ST-167 · Settings, About**
 - **Why:** "Which version are you on, and which backend?" is the first question support asks, and the answer should be one glance and one copy away. An approver should be one click from the pages that say where data goes.
 - **Acceptance criteria:**
@@ -2686,6 +2691,22 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Blocked By:** Nothing. The links wait for the pages to be published.
 - **Laptop:** AC7
 - **Status:** Built (2026-12-24), draft pull request #478, not merged. Contract v20. No security page is published, so no link shows. AC7 needs Windows.
+
+### **ST-166 · What left this PC**
+- **Why:** A technician, and the person who approves the tool, should see for each session what was sent and where, without exporting the audit log.
+- **Acceptance criteria:**
+  - AC1 Review's last line, and the receipt's, says how much was sent for the session and to which host. It opens to each host's bytes, items masked, screenshots left out by the technician, and screenshots not kept because masking could not finish.
+  - AC2 The receipt's line is read again after a publish or a retry.
+  - AC3 A local-only session that sent nothing reads "Nothing left this PC". Any other that sent nothing says which parts did not leave, because a suggested ticket number may have been looked up.
+  - AC4 A draft or a count that went out and got no answer has its own audit row (`send_unanswered`) and is said, never added to the total. A connection that never opened is no row.
+  - AC5 An audit log that cannot be read, or that has no row for a session with a note or a publish, is said as that, never as nothing sent.
+  - AC6 Every figure comes from the audit rows or the session's own counts. No path, title, note or ticket text (INV-10), and no new request (INV-8).
+  - AC7 `session` gains `sent` (contract v21).
+  - AC8 (Windows) The line in both themes and high contrast, at 1024 wide and 150%, and one real session compared with its audit export.
+- **Blocked By:** ST-167 (the same contract file).
+- **Laptop:** AC8
+- **Status:** Built (2026-12-24), draft pull request #479, not merged. Contract v21. Merge after ST-167. AC8 needs Windows.
+
 ### **ST-165 · The pilot runbook**
 - **Why:** A pilot MSP's admin and technicians need one page that takes them from the installer to the day they stop, and the people answering their questions need the same page.
 - **Acceptance criteria:**
@@ -2698,6 +2719,21 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Blocked By:** ST-162 and ST-163 (part 4 describes them). AC6 needs a signed installer and a real backend address.
 - **Laptop:** AC6
 - **Status:** Drafted (2026-12-24), draft pull request #480, not merged. Merge after ST-162 and ST-163. Five lines wait for the owner. AC6, the walk-through on a clean Windows PC, is not done.
+
+### **ST-171 · Pause a company and bring it back**
+- **Why:** A customer sometimes has to be paused, for non-payment or for cause, and brought back without setting every PC up again. The technician should read why nothing is being sent.
+- **Acceptance criteria:**
+  - AC1 `--suspend-tenant <id> --confirm <name>` pauses a tenant. Without its exact name nothing changes. `--resume-tenant <id>` ends the pause. Neither deletes or revokes anything, and both say when there was nothing to do.
+  - AC2 While paused, every route under /v1 answers a PC in good standing with 403 and the code `tenant_suspended`. A revoked PC or a switched-off technician still gets the refusal that gives no reason.
+  - AC3 The PC shows one fixed sentence in Settings, on activation, on a ticket search and on Publish, never the backend's text, and keeps its activation.
+  - AC4 While paused, a draft and a count wait on the PC and spend no attempt. Retention and "Delete everything" are unchanged (INV-12).
+  - AC5 Once resumed, the PC signs in with the same activation and waiting drafts go.
+  - AC6 The commands are in `docs/dev/deploy.md`.
+  - AC7 (Windows) The sentence in Settings in both themes.
+- **Blocked By:** ST-161 and ST-162 (the same files).
+- **Laptop:** AC7
+- **Status:** Built (2026-12-24), draft pull request #481, not merged. Merge after ST-161 and ST-162. AC7 needs Windows.
+
 ### **ST-172 · Switch a technician back on**
 - **Why:** Switching a technician off by mistake, or one who comes back, could only be undone in the database.
 - **Acceptance criteria:**
@@ -2720,16 +2756,6 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** Nothing.
 - **Status:** Built (2026-12-24), draft pull request #490, not merged. The site's remaining notices come through Astro's image tool and wait for an Astro release.
 
-### **ST-179 · A sign-in answered late does not replace a newer one**
-- **Why:** A PC renews its sign-in in the background. When it is activated again while a renewal waits, the late answer belongs to the credential it had before.
-- **Acceptance criteria:**
-  - AC1 GIVEN a renewal in flight, WHEN another credential is saved and then the answer arrives, THEN the stored credential and the token in use do not change.
-  - AC2 GIVEN the same, WHEN the late answer is a refusal, THEN the PC is not shown as revoked.
-  - AC3 A renewal nobody overtook behaves as before.
-- **Blocked By:** Nothing.
-- **Laptop:** Nothing.
-- **Status:** Built (2026-12-24), draft pull request #494, not merged.
-
 ### **ST-178 · A Discussion note says in the open that the customer reads it**
 - **Why:** A draft is written for the technician's own team. Posting it as Discussion shows it to the customer, and only a tooltip asked for a second look.
 - **Acceptance criteria:**
@@ -2740,6 +2766,91 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Blocked By:** Nothing.
 - **Laptop:** One look (AC4).
 - **Status:** Built (2026-12-24), draft pull request #491, not merged. AC4 waits for a look on Windows. The same branch lets three test files wait longer for a pipe server they have just started.
+
+### **ST-179 · A sign-in answered late does not replace a newer one**
+- **Why:** A PC renews its sign-in in the background. When it is activated again while a renewal waits, the late answer belongs to the credential it had before.
+- **Acceptance criteria:**
+  - AC1 GIVEN a renewal in flight, WHEN another credential is saved and then the answer arrives, THEN the stored credential and the token in use do not change.
+  - AC2 GIVEN the same, WHEN the late answer is a refusal, THEN the PC is not shown as revoked.
+  - AC3 A renewal nobody overtook behaves as before.
+- **Blocked By:** Nothing.
+- **Laptop:** Nothing.
+- **Status:** Built (2026-12-24), draft pull request #494, not merged.
+
+### **ST-173 · A 30-second hold with Discard before a session is sent for drafting**
+- **Why:** A technician who pressed Stop by mistake, or whose session caught something private, gets a moment to throw it away before anything leaves the PC.
+- **Acceptance criteria:**
+  - AC1 After Stop no draft request is made for 30 seconds. The pill and the tray count down.
+  - AC2 Discard during the hold is one press. The session and its queued request are deleted, the audit log gets one row with no content, and no request is ever made.
+  - AC3 Send now sends at once.
+  - AC4 Once the hold has ended, discarding needs the typed word, and the dialog says the request has left the PC. Before that it does not.
+  - AC5 A restart of the service during the hold neither shortens it nor loses the session.
+  - AC6 A new session during the hold is what the pill shows (INV-4). The countdown stays in the tray.
+  - AC7 A local-only session has no hold (INV-8).
+  - AC8 The length is a setting, 0 to 120 seconds. 0 sends at once. Anything else is refused.
+  - AC9 The pipe contract and the UX specification describe it.
+  - AC10 (Windows) On a real remote session: Stop, the countdown, Discard, then the audit export shows nothing sent. The two buttons by keyboard and with Narrator.
+- **Blocked By:** ST-166 (it adds the record of what was sent, and both change the pipe contract).
+- **Laptop:** AC10
+- **Status:** Built (2026-12-24), draft pull request #483, not merged. Merge after ST-166. AC10 needs Windows.
+
+### **ST-174 · Two ways on from a draft that failed**
+- **Why:** Review said a session could not be drafted and offered nothing to do about it, so the technician wrote the note from memory.
+- **Acceptance criteria:**
+  - AC1 "Try drafting again" sends the session again at once, with no hold. The pill, the tray and Review follow it as they did the first time.
+  - AC2 It shows only when a second try could work: not without a provider, and not once the session's content has been removed.
+  - AC3 "Draft it on this PC" writes the same note local-only mode writes, marked as drafted here, and sends nothing.
+  - AC4 An earlier session's failed draft can be tried again too. While another session is recorded or drafted, sending again is refused in words; drafting here is not.
+  - AC5 Only a session whose draft has failed is touched. A refusal is said under the buttons.
+  - AC6 The pipe contract (v23) and the UX specification describe it.
+  - AC7 (Windows) On a real failed draft: both buttons, by keyboard and with Narrator, and in a narrow window.
+- **Blocked By:** ST-173 (both change the pipe contract, and a second try skips the hold it adds).
+- **Laptop:** AC7
+- **Status:** Built (2026-12-24), draft pull request #484, not merged. Merge after ST-173. AC7 needs Windows.
+
+### **ST-175 · Say it when notes wait because the PC is not activated**
+- **Why:** Activation can be skipped at setup. The PC then records as usual, every note waits, and nothing says why.
+- **Acceptance criteria:**
+  - AC1 The window's banner says notes are not drafted and why, with Activate, which opens Settings at Activation. A stopped capture service is said first.
+  - AC2 Between sessions the tray says it and offers Activate this PC. While a session is captured neither the tray nor the pill mentions it (INV-4).
+  - AC3 The pill, the tray and Review do not say the note is being drafted while it cannot be. Review says why, with no ring.
+  - AC4 A PC whose access was revoked is told to ask the admin.
+  - AC5 Activating clears it at once, and Review is read again.
+  - AC6 Nothing is said under local-only or with no backend: notes are written on the PC there.
+  - AC7 The pipe contract (v24) and the UX specification describe it.
+  - AC8 (Windows) Skip activation, record a session, then activate from the banner and from the tray. The note arrives. By keyboard and with Narrator.
+- **Blocked By:** ST-174 (both change the pipe contract and the same Review pane).
+- **Laptop:** AC8
+- **Status:** Built (2026-12-24), draft pull request #485, not merged. Merge after ST-174. AC8 needs Windows.
+
+### **ST-176 · Say it when a publish out of sight did not wholly work**
+- **Why:** Only the receipt in Review said that a time entry had failed. A technician who had moved on was told nothing.
+- **Acceptance criteria:**
+  - AC1 When a publish or a retry ends without wholly working and its receipt is not in front, a notice names what went, what failed and what is not confirmed.
+  - AC2 Pressing it opens that session in Review.
+  - AC3 Nothing is said while a session is captured. The notice waits, and comes once.
+  - AC4 Nothing is said for a publish that wholly worked, or when the receipt is on screen. A retry that works takes back a waiting notice.
+  - AC5 The notice has the ticket's number and no customer, title or provider message.
+  - AC6 The UX specification describes it.
+  - AC7 (Windows) Publish with one destination failing, switch to another program, and press the notice.
+- **Blocked By:** ST-175 (both change the shell and the UX specification).
+- **Laptop:** AC7
+- **Status:** Built (2026-12-24), draft pull request #486, not merged. Merge after ST-175. AC7 needs Windows.
+
+---
+
+### **ST-168 · Windows tests: hold on the virtual test machine**
+- **Why:** The spare laptop that ran the hardware checks is gone. A Windows 11 Arm virtual machine with four cores, 8 GB and, on purpose, no microphone runs them now. On it 658 of the 667 Windows tests pass, the four input-injection tests skip as they should, and five fail: the idle service's two wake-up ceilings, a classic console's retitles reaching the foreground watcher, one accessibility rule on the review timeline, and the sign-out stop that asks for a microphone. Each failure is either something the product should do better or something only this machine differs in, and the run has to say which, so that a red run means a regression again.
+- **Acceptance criteria:**
+  - AC1 Each of the five has a cause written down with the measurement that shows it.
+  - AC2 Where the product was at fault it is fixed, with a test written first, platform-neutral where the rule can be.
+  - AC3 Where only the machine differs, the test says so precisely and keeps enforcing everything that still means something there: the processor budgets and the per-thread ceilings stay enforced on every machine, the measurement is still recorded, and no budget is raised for real hardware.
+  - AC4 A check a virtual machine without a microphone cannot make is reported as skipped by name, with its reason, in the skip gate; `skip-baseline.json` names it, and a real laptop cannot use the allowance.
+  - AC5 No assertion is deleted, and the skip budgets' numbers do not go up.
+  - AC6 A full hardware-checks run on the virtual machine is green.
+- **Blocked By:** Nothing
+- **Laptop:** Yes (the virtual test machine)
+- **Status:** Built (2026-12-24), draft pull request #489, not merged. No product fault was found. Idle wake-ups: on the virtual machine one piece of thread pool work that does nothing costs the pool's workers 30 to 57 counted switches, so there the pool is held by the work it finished (ceiling 12 pieces a second, measured 3.4 to 4.0) and every other thread by the same ceiling of 40; any machine that is not virtual keeps the whole-process ceiling. Console: Windows named the console as the window in front without raising a foreground event when the test brought it forward with its input attached, so the test now makes sure the event was raised and fails by name when it was not. Accessibility: the scanner read a scrolled-away row's missing clickable point as the desktop's corner; exactly that reading is passed over and counted. Microphone: the sign-out case holds everything else and is reported as skipped by name, listed by the skip gate outside the budget, whose numbers are unchanged. A test holds that list to this one entry. The processor budgets on the virtual machine move with how busy the Mac under it is.
 
 ---
 

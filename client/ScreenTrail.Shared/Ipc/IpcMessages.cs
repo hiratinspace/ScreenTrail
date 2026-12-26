@@ -14,6 +14,10 @@ namespace ScreenTrail.Shared.Ipc;
 [JsonDerivedType(typeof(StopCommand), "stop")]
 [JsonDerivedType(typeof(DiscardCommand), "discard")]
 [JsonDerivedType(typeof(DiscardSessionsCommand), "discard_sessions")]
+[JsonDerivedType(typeof(SendHeldDraftCommand), "send_held_draft")]
+[JsonDerivedType(typeof(DiscardHeldDraftCommand), "discard_held_draft")]
+[JsonDerivedType(typeof(RetryDraftCommand), "retry_draft")]
+[JsonDerivedType(typeof(DraftHereCommand), "draft_here")]
 [JsonDerivedType(typeof(MarkMomentCommand), "mark_moment")]
 [JsonDerivedType(typeof(GetStateCommand), "get_state")]
 [JsonDerivedType(typeof(GetCapabilitiesCommand), "get_capabilities")]
@@ -102,6 +106,38 @@ public sealed record PauseCommand : IpcCommand;
 public sealed record ResumeCommand : IpcCommand;
 
 public sealed record StopCommand : IpcCommand;
+
+/// <summary>Sends a held draft now instead of when its hold ends (ST-173, contract v22). Refused once nothing is held for that session.</summary>
+public sealed record SendHeldDraftCommand : IpcCommand
+{
+    [JsonPropertyName("session_id")]
+    public required string SessionId { get; init; }
+}
+
+/// <summary>
+/// Throws away a session whose draft is still held (ST-173, contract v22). One step, with no confirmation
+/// token: nothing of the session has left this PC, and the service refuses once the hold has ended, when
+/// <see cref="DiscardSessionsCommand"/> and its typed word are the way.
+/// </summary>
+public sealed record DiscardHeldDraftCommand : IpcCommand
+{
+    [JsonPropertyName("session_id")]
+    public required string SessionId { get; init; }
+}
+
+/// <summary>Sends a session whose draft failed for drafting again (ST-174, contract v23). Refused for any other session.</summary>
+public sealed record RetryDraftCommand : IpcCommand
+{
+    [JsonPropertyName("session_id")]
+    public required string SessionId { get; init; }
+}
+
+/// <summary>Writes a plain note on this PC for a session whose draft failed (ST-174, contract v23). Nothing is sent.</summary>
+public sealed record DraftHereCommand : IpcCommand
+{
+    [JsonPropertyName("session_id")]
+    public required string SessionId { get; init; }
+}
 
 /// <summary>
 /// Throws away the session being recorded, and everything captured in it.
@@ -322,6 +358,29 @@ public sealed record SessionLoaded : IpcEvent
 
     [JsonPropertyName("publish_outcomes")]
     public IReadOnlyDictionary<string, string>? PublishOutcomes { get; init; }
+
+    /// <summary>What left this PC for the session (ST-166, contract v21). Null when the audit log could not be read.</summary>
+    [JsonPropertyName("sent")]
+    public SentReported? Sent { get; init; }
+}
+
+/// <summary>One session's audit rows added up: hosts and numbers only (INV-10).</summary>
+public sealed record SentReported
+{
+    /// <summary>Bytes sent, by destination host. Empty when nothing was recorded as sent.</summary>
+    [JsonPropertyName("hosts")]
+    public required IReadOnlyDictionary<string, long> Hosts { get; init; }
+
+    /// <summary>Requests that went out and got no answer, so whether they arrived is unknown.</summary>
+    [JsonPropertyName("unanswered")]
+    public required int Unanswered { get; init; }
+
+    [JsonPropertyName("items_masked")]
+    public required long ItemsMasked { get; init; }
+
+    /// <summary>Screenshots deleted because they could not be masked.</summary>
+    [JsonPropertyName("screenshots_purged")]
+    public required long ScreenshotsPurged { get; init; }
 }
 
 /// <summary>Asks for one redacted frame's image. Answered by a <see cref="FrameLoaded"/>.</summary>
@@ -1129,7 +1188,44 @@ public sealed record CaptureStateSnapshot
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DraftCompany { get; init; }
 
+    /// <summary>
+    /// The finished session whose draft is held before it is sent (ST-173, contract v22), with
+    /// <see cref="HeldMs"/>. It may not be <see cref="SessionId"/>: another session can start meanwhile.
+    /// </summary>
+    [JsonPropertyName("held_session_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? HeldSessionId { get; init; }
+
+    /// <summary>How much of the hold was left when this snapshot was made. Absent when nothing is held.</summary>
+    [JsonPropertyName("held_ms")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? HeldMs { get; init; }
+
+    /// <summary>
+    /// Why no draft can be sent from this PC until somebody acts (ST-175, contract v24): one of
+    /// <see cref="DraftsWaitReasons"/>. Absent when drafts can go, and where they are written on this PC.
+    /// </summary>
+    [JsonPropertyName("drafts_wait")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DraftsWait { get; init; }
+
     public static CaptureStateSnapshot Idle { get; } = new() { State = CaptureStates.Idle };
+}
+
+/// <summary>The values of <c>drafts_wait</c>.</summary>
+public static class DraftsWaitReasons
+{
+    /// <summary>No invite code was ever entered here.</summary>
+    public const string NotActivated = "not_activated";
+
+    /// <summary>The backend no longer accepts this PC's activation.</summary>
+    public const string Revoked = "revoked";
+
+    /// <summary>The organization is paused (ST-171). Only its ScreenTrail admin can do anything.</summary>
+    public const string Paused = "paused";
+
+    /// <summary>The backend no longer serves this version (ST-162). The admin installs a newer one.</summary>
+    public const string TooOld = "too_old";
 }
 
 /// <summary>State names on the wire (Spec §5 S1/S2; ST-020 owns the machine).</summary>

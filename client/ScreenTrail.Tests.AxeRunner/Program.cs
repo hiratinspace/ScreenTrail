@@ -11,6 +11,10 @@ using Axe.Windows.Automation.Data;
 // mode each scan's lines end with "END", or "ERROR <why>" when it could not scan, so the suite starts one
 // process for its whole run rather than one per window. Exits 0, or 2 when it could not scan.
 //
+// An error that is the scanner misreading an off-screen row's missing clickable point as the desktop's
+// corner is not printed as an error (ScanFindings, ST-168). It is counted, and a scan that passed any over
+// says how many on a line of its own, "PASSED-OVER <count> ...", before its END.
+//
 // Nothing is written to disk: the output format is None, so no .a11ytest file and no screenshot is made,
 // and the scratch folder axe-windows is given is deleted. A line names the element's role, class and
 // automation id, and its name unless it is a window, whose name is its title (INV-10 holds for the suite's
@@ -77,14 +81,26 @@ static string? Scan(IScanner scanner, long handle)
     {
         var output = scanner.Scan(new ScanOptions("st-084", new IntPtr(handle)));
         var windows = 0;
+        var passedOver = 0;
         foreach (var scanned in output.WindowScanOutputs)
         {
             windows++;
             foreach (var error in scanned.Errors)
             {
+                if (ScreenTrail.Tests.Accessibility.ScanFindings.IsNoClickablePointReadAsTheCorner(error.Rule.ID.ToString(), error.Element.Properties))
+                {
+                    passedOver++;
+                    continue;
+                }
+
                 // One line per error, whatever an element's name holds, so a scan's output ends where END says.
                 Console.WriteLine($"{error.Rule.ID}: {error.Rule.Description} ({Element(error.Element.Properties)})".ReplaceLineEndings(" "));
             }
+        }
+
+        if (passedOver > 0)
+        {
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"PASSED-OVER {passedOver} off-screen element(s) with no clickable point, which the scanner read as the desktop's corner"));
         }
 
         return windows == 0 ? "axe-windows found no window to scan" : null;

@@ -55,6 +55,12 @@ public sealed record DraftFailure(string Reason, bool CanRetryNow)
     /// </summary>
     public string? Plain => IsNotSetUp ? NotSetUpReason : Reason == Unknown ? null : Reason;
 
+    /// <summary>Retention took the session's content first, so there is nothing to draft from by any means (ST-174).</summary>
+    public bool IsGone => Reason == Sessions.SessionMachine.PurgedBeforeDraftedReason;
+
+    /// <summary>Whether this PC can still write its own plain note (ST-174): whenever the session's content is there.</summary>
+    public bool CanDraftHere => !IsGone && !IsOffline;
+
     private const string Unknown = "The draft could not be created.";
 
     // These three are unconditional, which is the property worth keeping rather than the one worth
@@ -101,5 +107,6 @@ public sealed record DraftFailure(string Reason, bool CanRetryNow)
     /// </summary>
     public static bool CanRetry(string? reason) =>
         !string.IsNullOrWhiteSpace(reason)
-        && !reason.StartsWith(NoProvider, StringComparison.OrdinalIgnoreCase);
+        && !reason.StartsWith(NoProvider, StringComparison.OrdinalIgnoreCase)
+        && reason != Sessions.SessionMachine.PurgedBeforeDraftedReason;
 }

@@ -48,9 +48,10 @@ function Write-Trx {
 }
 
 function Write-Baseline {
-    param([string]$Path, [int]$MaxSkipped, [string[]]$MustRun)
+    param([string]$Path, [int]$MaxSkipped, [string[]]$MustRun, [object[]]$MachineLacks)
     $environment = [ordered]@{ maxSkipped = $MaxSkipped; why = 'synthetic' }
     if ($MustRun) { $environment.mustRun = $MustRun }
+    if ($MachineLacks) { $environment.machineLacks = @($MachineLacks) }
     $json = [ordered]@{ environments = [ordered]@{ hosted = $environment } } | ConvertTo-Json -Depth 5
     [System.IO.File]::WriteAllText($Path, $json, (New-Object System.Text.UTF8Encoding($false)))
 }
@@ -61,9 +62,9 @@ function FailedTest { param([string]$Name) [pscustomobject]@{ Name = $Name; Outc
 
 $cases = @()
 function Case {
-    param([string]$Name, [int]$ExpectExit, [int]$MaxSkipped, [string[]]$MustRun, [object[][]]$Reports, [string]$MustSay)
+    param([string]$Name, [int]$ExpectExit, [int]$MaxSkipped, [string[]]$MustRun, [object[][]]$Reports, [string]$MustSay, [object[]]$MachineLacks)
     $script:cases += [pscustomobject]@{
-        Name = $Name; ExpectExit = $ExpectExit; MaxSkipped = $MaxSkipped; MustRun = $MustRun; Reports = $Reports; MustSay = $MustSay
+        Name = $Name; ExpectExit = $ExpectExit; MaxSkipped = $MaxSkipped; MustRun = $MustRun; Reports = $Reports; MustSay = $MustSay; MachineLacks = $MachineLacks
     }
 }
 
@@ -98,6 +99,34 @@ Case -Name 'a run in which everything skipped fails, however generous the budget
 Case -Name 'a budget nobody has reached is pointed out' -ExpectExit 0 -MaxSkipped 3 `
     -Reports @(, @((Passed $proof), (Passed $other))) -MustSay 'Lower ''hosted'''
 
+# ST-168. A test a machine cannot run for want of hardware: named in the baseline with the words its skip
+# must say, listed in the run, and outside the budget. Only that test, and only saying those words.
+$signOut = 'ScreenTrail.Tests.Windows.Host.StopTimeTests.AStop(ask: SignOut)'
+$marker = 'NO-MICROPHONE (virtual machine)'
+$lacks = @([ordered]@{ test = 'StopTimeTests.AStop(ask: SignOut)'; mustSay = $marker; why = 'synthetic' })
+# The same method in a class whose name only ends the same way, and the same test's other case.
+$signOutLookalike = 'ScreenTrail.Tests.Windows.Host.XStopTimeTests.AStop(ask: SignOut)'
+$otherCase = 'ScreenTrail.Tests.Windows.Host.StopTimeTests.AStop(ask: CloseMessage)'
+
+Case -Name 'a named test skipping with its words is outside the budget' -ExpectExit 0 -MaxSkipped 0 -MachineLacks $lacks `
+    -Reports @(, @((Passed $proof), (Skipped $signOut "$($marker): AStop: held. Not checked on this machine: the rest."))) -MustSay 'Skip gate passed: 0 of 2 skipped, budget 0; 1 more skipped for hardware this machine lacks'
+Case -Name 'a named test skipping for another reason counts against the budget' -ExpectExit 1 -MaxSkipped 0 -MachineLacks $lacks `
+    -Reports @(, @((Passed $proof), (Skipped $signOut 'no interactive desktop'))) -MustSay 'against a budget of 0'
+Case -Name 'another test saying the words counts against the budget' -ExpectExit 1 -MaxSkipped 0 -MachineLacks $lacks `
+    -Reports @(, @((Passed $proof), (Skipped $third "$($marker): made up"))) -MustSay 'against a budget of 0'
+Case -Name 'a lookalike of the named test counts against the budget' -ExpectExit 1 -MaxSkipped 0 -MachineLacks $lacks `
+    -Reports @(, @((Passed $proof), (Skipped $signOutLookalike "$($marker): made up"))) -MustSay 'against a budget of 0'
+Case -Name 'another case of the named test counts against the budget' -ExpectExit 1 -MaxSkipped 0 -MachineLacks $lacks `
+    -Reports @(, @((Passed $proof), (Skipped $otherCase "$($marker): made up"))) -MustSay 'against a budget of 0'
+Case -Name 'the named skip does not hide a skip over the budget' -ExpectExit 1 -MaxSkipped 1 -MachineLacks $lacks `
+    -Reports @(, @((Passed $proof), (Skipped $signOut "$($marker): held."), (Skipped $other), (Skipped $third))) -MustSay '2 tests skipped on hosted against a budget of 1'
+Case -Name 'the named test running is the ordinary case and is said' -ExpectExit 0 -MaxSkipped 0 -MachineLacks $lacks `
+    -Reports @(, @((Passed $proof), (Passed $signOut))) -MustSay 'Skip gate passed: 0 of 2 skipped, budget 0.'
+Case -Name 'a named skip is not a pass: a run of nothing else fails' -ExpectExit 1 -MaxSkipped 0 -MachineLacks $lacks `
+    -Reports @(, @((Skipped $signOut "$($marker): held."))) -MustSay 'passed. A run in which everything skipped'
+Case -Name 'a must-run test cannot be excused by naming it' -ExpectExit 1 -MaxSkipped 0 -MustRun @('StopTimeTests.AStop(ask: SignOut)') -MachineLacks $lacks `
+    -Reports @(, @((Passed $proof), (Skipped $signOut "$($marker): held."))) -MustSay 'must run and pass'
+
 $bad = 0
 $n = 0
 foreach ($case in $cases) {
@@ -105,7 +134,7 @@ foreach ($case in $cases) {
     $dir = Join-Path $root "case-$n"
     New-Item -ItemType Directory -Force -Path (Join-Path $dir 'trx') | Out-Null
     $baseline = Join-Path $dir 'skip-baseline.json'
-    Write-Baseline -Path $baseline -MaxSkipped $case.MaxSkipped -MustRun $case.MustRun
+    Write-Baseline -Path $baseline -MaxSkipped $case.MaxSkipped -MustRun $case.MustRun -MachineLacks $case.MachineLacks
     $i = 0
     foreach ($report in $case.Reports) {
         $i++

@@ -407,6 +407,12 @@ public sealed class PublishPanel
 
     public bool IsPublishing { get; private set; }
 
+    /// <summary>
+    /// Told each time a send, a retry included, is over (ST-176), whether or not anybody still shows this
+    /// pane: true with an answer in <see cref="Results"/>, false when it threw. On whatever thread the answer came.
+    /// </summary>
+    public Action<bool>? SendEnded { get; set; }
+
     public IReadOnlyList<DestinationResult> Results => [.. _results.Values.OrderBy(r => r.Destination)];
 
     /// <summary>Every chosen destination landed.</summary>
@@ -984,6 +990,7 @@ public sealed class PublishPanel
 
         EarlierRefusal = null;
         IsPublishing = true;
+        var answered = false;
         try
         {
             var results = await _publish(new PublishRequest(_session.SessionId, Ticket!, NoteType, Minutes, destinations, note, frameIds, again), ct).ConfigureAwait(false);
@@ -1010,6 +1017,7 @@ public sealed class PublishPanel
                 }
             }
 
+            answered = true;
             return Results;
         }
         finally
@@ -1019,6 +1027,7 @@ public sealed class PublishPanel
             // Cleared again: a tick given while this send was on its way was about the answer before it,
             // and must not let the send after it through unseen (review of #265).
             TicketChecked = false;
+            SendEnded?.Invoke(answered);
         }
     }
 

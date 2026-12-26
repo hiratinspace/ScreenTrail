@@ -15,7 +15,8 @@ lead. **Corrected 2026-11-27** where it said more than the code does.
 ScreenTrail watches a remote-support session on the **technician's** machine and turns it into a draft ticket
 note. To write the draft, the redacted screenshots, the masked text read from them and the masked transcript
 are sent to the drafting model when the session ends, about 30 seconds after it and before the technician
-opens Review (in local-only mode none of it is sent and the draft is written on the device). The technician then
+opens Review (in local-only mode none of it is sent and the draft is written on the device). In those 30
+seconds the technician can discard the session with one press, and then nothing of it is sent. The technician then
 reviews the note and the screenshots, and nothing reaches the ticket until they press Publish: it never
 publishes on its own. Review governs what is published, not what the drafting model saw.
 
@@ -445,7 +446,9 @@ For drafting, the note can be produced two ways:
   and takes the destination's purpose from the calling code rather than guessing it from the URL (INV-8).
   A tenant can lock this on for every machine.
 - **By a hosted model.** A redacted bundle is sent for one request, when the session ends: the draft is
-  queued as the session finishes and sent within about 30 seconds, before the technician opens Review. It
+  queued as the session finishes and held for 30 seconds before it is sent (a setting on the PC, 0 to 120).
+  Discard, on the recording pill and in the tray, takes the request out of the queue during that time and
+  deletes the session, so no request is made; Send now ends the wait. It
   carries up to 25 of the session's screenshots. So a screenshot the technician excludes or blurs in
   Review may already have gone to the drafting model in its redacted form; Review governs what is published to the ticket, not what the model saw. Holding the
   draft until Review is not built yet (below). **The backend never writes frames to
@@ -556,12 +559,14 @@ holds no value of its own to show, so the panel cannot say one thing while the s
 
 Every session keeps an audit log: when it started, paused, resumed and stopped, and who started and
 stopped it; frames captured, frames lost because they could not be redacted, suppressed intervals and
-why, redactions by kind, bytes sent and to which host, where a publish landed, and every deletion,
+why, redactions by kind, bytes sent and to which host, a draft or a count that was sent and got no answer,
+where a publish landed, and every deletion,
 including a screenshot blurred in Review. A change to a privacy or capture-scope setting saved in
 Settings, and each tenant policy that takes effect, is recorded too, by the setting's name and never its
 value. A frame turned away before it was captured, because redaction had fallen behind, is counted as
 lost and not as captured, so the lost count can be larger than the captured one. "Delete everything"
-removes the log along with the rest of the store.
+removes the log along with the rest of the store. Review and the receipt show each session's share of it
+in one line, "Sent from this PC", which opens to the hosts, the bytes and the counts.
 
 It is **hash-chained** (each row carries the hash of the one before it), so a row removed or altered
 breaks every row after it unless the chain is rewritten too. That matters most for the rows recording

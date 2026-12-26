@@ -37,6 +37,15 @@ public sealed record ShellSnapshot(
     string? Banner,
     string? Reviewing = null)
 {
+    /// <summary>How often the session under review was asked to be read afresh (ST-174). A new number is a new read.</summary>
+    public int ReviewReads { get; init; }
+
+    /// <summary>Whether the banner is about the activation, and its button opens Settings there (ST-175); otherwise it starts the service.</summary>
+    public bool BannerActivates { get; init; }
+
+    /// <summary>Whether the banner has a button at all: none where only the admin can act.</summary>
+    public bool BannerActs { get; init; }
+
     /// <summary>
     /// What capture is doing <i>now</i>, or null when nobody is answering.
     ///
@@ -74,6 +83,7 @@ public sealed class ShellState
     private ServiceConnection _connection = ServiceConnection.Connecting;
     private CaptureStateSnapshot? _capture;
     private ShellView _view = ShellView.Review;
+    private int _reviewReads;
     private string? _reviewing;
     private string? _settingsSection;
 
@@ -122,6 +132,9 @@ public sealed class ShellState
             _view = ShellView.Review;
         });
     }
+
+    /// <summary>The session under review changed under its pane (a failed draft tried again, ST-174): read it afresh.</summary>
+    public void ReadReviewAgain() => Set(() => _reviewReads++);
 
     /// <summary>
     /// A draft that is ready, or failed, is the session to review, over whatever was open before. The
@@ -195,14 +208,20 @@ public sealed class ShellState
         Changed?.Invoke(snapshot);
     }
 
-    private ShellSnapshot Build() => new(_connection, _capture, _view, BannerFor(_connection), _reviewing);
+    private ShellSnapshot Build() => new(_connection, _capture, _view, BannerFor(_connection, _capture), _reviewing)
+    {
+        ReviewReads = _reviewReads,
+        BannerActivates = _connection == ServiceConnection.Connected && DraftsWaitWords.Activates(_capture?.DraftsWait),
+        BannerActs = _connection == ServiceConnection.Unavailable || (_connection == ServiceConnection.Connected && DraftsWaitWords.Activates(_capture?.DraftsWait)),
+    };
 
     /// <summary>
     /// Spec §5 S1's wording, and no banner at all when nothing is wrong: a bar that is always there is a
     /// bar nobody reads, including on the day it says something that matters.
     /// </summary>
-    private static string? BannerFor(ServiceConnection connection) => connection switch
+    private static string? BannerFor(ServiceConnection connection, CaptureStateSnapshot? capture) => connection switch
     {
+        ServiceConnection.Connected when capture?.DraftsWait is { } reason => DraftsWaitWords.Banner(reason),
         ServiceConnection.Unavailable => "Capture service not running. Start it to capture sessions.",
         _ => null,
     };

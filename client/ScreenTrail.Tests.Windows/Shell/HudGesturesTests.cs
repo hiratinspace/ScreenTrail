@@ -47,6 +47,37 @@ public sealed class HudGesturesTests
         Assert.Equal(1, hides);
     }
 
+    [Fact]
+    public void ASecondClickOnStopDoesNotDiscardTheSessionItJustEnded()
+    {
+        // ST-173: Discard comes up where Stop was, and acts at once.
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only.");
+        var time = new HandClock();
+        var state = new ShellState();
+        using var clock = new RecordingClock(state);
+        var model = new HudViewModel(state, clock, time);
+        var discards = 0;
+        model.DiscardHeldRequested += () => discards++;
+        state.Connected(new CaptureStateSnapshot { State = CaptureStates.DraftPending, SessionId = "s1", HeldSessionId = "s1", HeldMs = 30_000 });
+        Assert.True(model.ShowHeldControls);
+
+        model.DiscardHeldCommand.Execute(null);
+        Assert.Equal(0, discards);
+
+        time.Now += HudViewModel.HeldGuard;
+        model.DiscardHeldCommand.Execute(null);
+        Assert.Equal(1, discards);
+    }
+
+    private sealed class HandClock : TimeProvider
+    {
+        public TimeSpan Now { get; set; } = TimeSpan.FromHours(1);
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => Now.Ticks;
+    }
+
     [Theory]
     [InlineData(CaptureStates.Recording)]
     [InlineData(CaptureStates.Paused)]

@@ -219,7 +219,8 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <!-- Spec §5 S1: shown only when the service is not answering. A bar that is always there is a bar
+            <!-- Spec §5 S1: shown only when the service is not answering, or no note can be drafted because this
+                 PC is not activated (ST-175). A bar that is always there is a bar
                  nobody reads, including on the day it says something that matters. -->
             <ContentControl Grid.Row="0"
                     Margin="24,16,24,0"
@@ -242,9 +243,10 @@
                             Margin="12,0,0,0"
                             Style="{StaticResource Button.Secondary}"
                             theme:Density.Compact="True"
-                            Content="Start"
-                            Command="{Binding StartServiceCommand}"
-                            AutomationProperties.Name="Start the capture service" />
+                            Content="{Binding BannerButton}"
+                            Command="{Binding ActOnBannerCommand}"
+                            Visibility="{Binding BannerButtonVisibility}"
+                            AutomationProperties.Name="{Binding BannerButtonName}" />
                 </Grid>
             </ContentControl>
 

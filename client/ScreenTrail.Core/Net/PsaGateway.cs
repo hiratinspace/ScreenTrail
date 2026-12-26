@@ -196,8 +196,7 @@ public sealed class PsaGateway(HttpClient http, Func<string?> token, IAuditLog? 
     /// with a body and no Expect header on HTTP/1.1 (HttpClient's default version), so it is never retried.
     /// </para>
     /// </summary>
-    private static bool NeverSent(HttpRequestException error) =>
-        error.HttpRequestError is HttpRequestError.NameResolutionError or HttpRequestError.ConnectionError or HttpRequestError.SecureConnectionError;
+    private static bool NeverSent(HttpRequestException error) => SentAudit.NeverSent(error);
 
     public Task<GatewayAnswer<CompanyMappingsAnswer>> CompanyMappingsAsync(CancellationToken ct = default) =>
         AskAsync<MappingsAnswer, CompanyMappingsAnswer>(
@@ -422,9 +421,9 @@ public sealed class PsaGateway(HttpClient http, Func<string?> token, IAuditLog? 
     /// <summary>The backend's own sentence when it sent one; the status in words when it did not.</summary>
     private static async Task<string> RefusalAsync(HttpResponseMessage response, CancellationToken ct)
     {
-        if (await ClientTooOld.IsAsync(response, ct).ConfigureAwait(false))
+        if (await RefusalCodes.SentenceAsync(response, ct).ConfigureAwait(false) is { } sentence)
         {
-            return ClientTooOld.Sentence;
+            return sentence;
         }
 
         try

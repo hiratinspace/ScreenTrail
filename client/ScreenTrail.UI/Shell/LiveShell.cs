@@ -102,6 +102,7 @@ public sealed class LiveShell : IAsyncDisposable
     /// without this a dropped pipe would announce a draft that has been ready for an hour.
     /// </summary>
     private readonly Notifier _notifier = new();
+    private readonly UnseenPublishes _unseenPublishes = new();
 
     /// <summary>The state and session the "Draft ready" toasts were last checked against (F-09).</summary>
     private (string? State, string? Session) _toastsLookedAt;
@@ -168,6 +169,8 @@ public sealed class LiveShell : IAsyncDisposable
         _tray.Resume += () => Send(id => new ResumeCommand { RequestId = id });
         _tray.Stop += () => Send(id => new StopCommand { RequestId = id });
         _tray.Discard += DiscardWithConfirmation;
+        _tray.DiscardHeld += () => _ = ActOnHeldAsync(discard: true);
+        _tray.SendHeld += () => _ = ActOnHeldAsync(discard: false);
         _tray.Open += ShowWindow;
         _tray.OpenLastDraft += OpenLastDraft;
         _tray.History += () => ShowView(ShellView.History);
@@ -176,10 +179,23 @@ public sealed class LiveShell : IAsyncDisposable
         _tray.ShowDiagnostics += ShowDiagnostics;
         _tray.StartService += StartCaptureService;
         _tray.RetryStore += () => Send(id => new RetryStoreCommand { RequestId = id });
+        _tray.Activate += () =>
+        {
+            _state.NavigateToSettings(DraftsWaitWords.Section);
+            ShowWindow();
+        };
         _tray.HidePill += HidePillForThisSession;
         _tray.ShowPill += ShowPillAgain;
         NetworkChange.NetworkAvailabilityChanged += OnNetworkChanged;
-        _tray.NotificationClicked += _ => ShowWindow();
+        _tray.NotificationClicked += notice =>
+        {
+            if (notice.SessionId is { } session)
+            {
+                _state.OpenSession(session);
+            }
+
+            ShowWindow();
+        };
         _tray.Quit += QuitWithoutLeavingCaptureRunning;
     }
 
@@ -331,6 +347,7 @@ public sealed class LiveShell : IAsyncDisposable
             WindowsToasts.RemoveStale(snapshot.KnownCapture);
         }
 
+        TellUnseenPublishes(snapshot);
         if (_notifier.Observe(snapshot.Capture) is { } notice)
         {
             _tray.Notify(notice);
@@ -338,6 +355,30 @@ public sealed class LiveShell : IAsyncDisposable
         }
 
         _ = AnnounceUpdateAsync(snapshot.Capture);
+    }
+
+    /// <summary>A publish ended (ST-176). Said when its receipt is not what the technician is looking at.</summary>
+    private void PublishEnded(PublishPanel panel, string sessionId, bool answered)
+    {
+        if (!_dispatcher.CheckAccess())
+        {
+            _ = _dispatcher.BeginInvoke(() => PublishEnded(panel, sessionId, answered));
+            return;
+        }
+
+        if (!_disposed)
+        {
+            _unseenPublishes.Ended(sessionId, PublishNotices.For(panel, sessionId, answered));
+            TellUnseenPublishes(_state.Snapshot);
+        }
+    }
+
+    private void TellUnseenPublishes(ShellSnapshot snapshot)
+    {
+        foreach (var notice in _unseenPublishes.Take(snapshot, _window is { IsActive: true }))
+        {
+            _tray.Notify(notice);
+        }
     }
 
     // ST-113 AC1: an update that is ready is announced once per version, and only when no session is
@@ -599,11 +640,10 @@ public sealed class LiveShell : IAsyncDisposable
         // ST-013: a draft still on its way says so, rather than that it could not be drafted.
         var draftPending = loaded.DraftPending;
 
-        // Why a failed draft failed, said under the heading (review finding E-10). Nothing over the pipe asks
-        // for a draft again yet, so this pane never offers to try: a button that cannot help is worse than
-        // none, and the Publish reason does not tell the technician to press it.
+        // Why a failed draft failed, said under the heading (review finding E-10), and whether asking again
+        // could help: a button that cannot is worse than none.
         var draftFailure = session.Draft is null && !draftPending
-            ? Core.Notifications.DraftFailure.For(loaded.DraftFailure) with { CanRetryNow = false }
+            ? Core.Notifications.DraftFailure.For(loaded.DraftFailure)
             : null;
 
         // The publish pane's delegates, over the pipe. What the tenant has connected is asked now, once,
@@ -620,6 +660,7 @@ public sealed class LiveShell : IAsyncDisposable
             draftFailure: draftFailure,
             earlierOutcomes: PipePublisher.Earlier(loaded.PublishOutcomes),
             reloadEarlier: c => publisher.EarlierAsync(sessionId, c));
+        publish.SendEnded = answered => PublishEnded(publish, sessionId, answered);
 
         // ST-077: the ticket number the coordinator read off the window when the session started. The
         // PSA is asked for it by id so the pane can show its summary and company beside the Suggested
@@ -630,6 +671,11 @@ public sealed class LiveShell : IAsyncDisposable
         // say whether it is.
         // Asked after the pane is returned (review finding D-19), within five seconds, and stopped when the
         // pane goes away (ReviewViewModel.DisposeAsync).
+        var sent = new SentViewModel(
+            session,
+            loaded.Sent,
+            published: loaded.PublishOutcomes is { Count: > 0 },
+            read: async c => (await frames.LoadAsync(sessionId, c).ConfigureAwait(true))?.Sent);
         var review = new ReviewViewModel(
             session,
             frames,
@@ -640,18 +686,22 @@ public sealed class LiveShell : IAsyncDisposable
                     throw new IOException("The capture service did not save the note.");
                 }
             },
-            confirm: confirmation => ConfirmWindow.AskToDiscard(_window, confirmation),
+            confirm: confirmation => ConfirmWindow.AskToDiscard(_window, confirmation, sent.Sent),
             publish: publish,
             timelineExpanded: _preferences.Load().TimelineExpanded,
             timelineToggled: expanded => _ = _preferences.Save(_preferences.Load() with { TimelineExpanded = expanded }),
             draftPending: draftPending,
             draftFailure: draftFailure,
             discard: c => DiscardFromReviewAsync(sessionId, c),
+            draftsWait: _state.Snapshot.KnownCapture?.DraftsWait,
             discardBlocked: () => _discards.ReviewBlockedBecause(sessionId),
 
             // The receipt's Next to check reads History's rows and opens one the way a History row does.
             next: new NextSessions(ListSessionsAsync, _state.OpenSession),
-            openSettings: () => _state.NavigateToSettings("Integrations"));
+            openSettings: () => _state.NavigateToSettings("Integrations"),
+            sent: sent,
+            retryDraft: c => DraftAgainAsync(id => new RetryDraftCommand { RequestId = id, SessionId = sessionId }, c),
+            draftHere: c => DraftAgainAsync(id => new DraftHereCommand { RequestId = id, SessionId = sessionId }, c));
         if (session.SuggestedTicket is { } hinted)
         {
             _ = review.Publish.LookUpSuggestedAsync(
@@ -661,6 +711,18 @@ public sealed class LiveShell : IAsyncDisposable
         }
 
         return review;
+    }
+
+    /// <summary>A failed draft's two ways on (ST-174). Taken, the pane is read again; refused, it says the service's words.</summary>
+    private async Task DraftAgainAsync(Func<int, IpcCommand> build, CancellationToken ct)
+    {
+        var result = await _connection.SendAsync(build, ct).ConfigureAwait(true);
+        if (!result.Ok)
+        {
+            throw new IOException(string.IsNullOrWhiteSpace(result.Error) ? ConfirmedAction.NotConnected : result.Error);
+        }
+
+        _state.ReadReviewAgain();
     }
 
     /// <summary>
@@ -713,11 +775,42 @@ public sealed class LiveShell : IAsyncDisposable
         _ = TrayMenu.DiscardAsync(
             _state.Snapshot.KnownCapture,
             () => _connection.SendAsync(id => new StopCommand { RequestId = id }, CancellationToken.None),
-            () => ConfirmAndSendAsync(
+            async () => await ConfirmAndSendAsync(
                 "discard_session",
-                ConfirmCopy.DiscardSession,
+                ConfirmCopy.DiscardAfter(await SentForRestingSessionAsync().ConfigureAwait(true)),
                 ConfirmCopy.NotDiscarded,
-                token => new DiscardCommand { RequestId = 0, Confirmation = token }));
+                token => new DiscardCommand { RequestId = 0, Confirmation = token }).ConfigureAwait(true));
+    }
+
+    /// <summary>What left this PC for the session the tray would discard (ST-173), or null when the service does not say.</summary>
+    private async Task<SentReported?> SentForRestingSessionAsync() =>
+        _state.Snapshot.KnownCapture?.SessionId is { } id
+            ? (await _connection.RequestAsync<SessionLoaded>(request => new GetSessionCommand { RequestId = request, SessionId = id }, CancellationToken.None).ConfigureAwait(true))?.Sent
+            : null;
+
+    /// <summary>
+    /// Discard or Send now while a finished session's draft is held, from the pill or the tray (ST-173). One
+    /// press: nothing has left this PC. When the hold ended first the service says so, in a balloon, since
+    /// no dialog may cover a remote session.
+    /// </summary>
+    private async Task ActOnHeldAsync(bool discard)
+    {
+        if (_state.Snapshot.KnownCapture?.HeldSessionId is not { } id)
+        {
+            return;
+        }
+
+        var result = await _connection.SendAsync(
+            request => discard ? new DiscardHeldDraftCommand { RequestId = request, SessionId = id } : new SendHeldDraftCommand { RequestId = request, SessionId = id },
+            CancellationToken.None).ConfigureAwait(true);
+        if (result.Ok && discard)
+        {
+            _state.Discarded([id], showHistory: false);
+        }
+        else if (!_disposed && TrayMenu.HeldRefused(result, discard) is { } notice)
+        {
+            _tray.Notify(notice);
+        }
     }
 
     /// <summary>
@@ -890,6 +983,8 @@ public sealed class LiveShell : IAsyncDisposable
             _hud = new HudWindowHolder(_state, _clock, _connection, _preferences);
             _hud.ReviewRequested += OpenTheCurrentSession;
             _hud.HideRequested += HidePillForThisSession;
+            _hud.DiscardHeldRequested += () => _ = ActOnHeldAsync(discard: true);
+            _hud.SendHeldRequested += () => _ = ActOnHeldAsync(discard: false);
             _hud.SetOnline(NetworkInterface.GetIsNetworkAvailable());
         }
 

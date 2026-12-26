@@ -225,6 +225,23 @@
                         </StackPanel>
                     </Border>
 
+                    <!-- ST-173: while a finished session's draft is held, the two things to do about it, in words:
+                         each acts at once, so neither is left to an icon. -->
+                    <Button Margin="12,0,0,0"
+                            Style="{DynamicResource Button.Secondary}"
+                            Command="{Binding DiscardHeldCommand}"
+                            Content="Discard"
+                            ToolTip="Delete this session from this PC. Nothing of it has been sent."
+                            AutomationProperties.Name="Discard"
+                            Visibility="{Binding ShowHeldControls, Converter={StaticResource Visible}}" />
+                    <Button Margin="8,0,0,0"
+                            Style="{DynamicResource Button.Secondary}"
+                            Command="{Binding SendHeldCommand}"
+                            Content="Send now"
+                            ToolTip="Send this session for drafting without waiting."
+                            AutomationProperties.Name="Send now"
+                            Visibility="{Binding ShowHeldControls, Converter={StaticResource Visible}}" />
+
                     <!-- Mark, Pause or Resume, Stop: one click each, 32 px, each offered only where the
                          service would accept it (HudControls). The tooltip names the hotkey. -->
                     <Button Margin="8,0,0,0"

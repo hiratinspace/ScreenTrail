@@ -59,7 +59,7 @@ public sealed class SummarizeAuthorizationTests(ApiFixture api) : IClassFixture<
             .Where(t => t.Id == tenantId)
             .ExecuteUpdateAsync(set => set.SetProperty(t => t.DisabledAt, DateTimeOffset.UtcNow)));
 
-        Assert.Equal(HttpStatusCode.Unauthorized, await DraftAsync(token));
+        Assert.Equal(HttpStatusCode.Forbidden, await DraftAsync(token));
     }
 
     [Fact]

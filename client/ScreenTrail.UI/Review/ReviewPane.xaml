@@ -226,7 +226,11 @@
                      After the panes in the tree, not before them: Tab follows the tree, and the timeline is the
                      bottom row, so it comes last (ST-084 found it first, between Discard and the note). -->
                 <Border x:Name="TimelineRow" Grid.Row="2" Margin="0,16,0,0" SizeChanged="OnFormPartSizeChanged">
-                    <timeline:TimelineView DataContext="{Binding Timeline}" />
+                    <StackPanel>
+                        <timeline:TimelineView DataContext="{Binding Timeline}" />
+                        <!-- ST-166: what left this PC, the pane's last line. -->
+                        <review:SentView Margin="0,8,0,0" DataContext="{Binding Sent}" />
+                    </StackPanel>
                 </Border>
             </Grid>
         </ScrollViewer>

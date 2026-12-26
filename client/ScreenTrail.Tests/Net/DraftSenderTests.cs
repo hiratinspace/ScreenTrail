@@ -335,6 +335,21 @@ public sealed class DraftSenderTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task APausedOrganizationHoldsTheDraftAndSpendsNoAttempt()
+    {
+        // ST-171. A 403 used to fail the draft for good; this one is lifted, so the draft waits.
+        var store = await SessionAsync();
+        var handler = new RecordingHandler(TenantPausedTests.Paused());
+        var sender = Sender(store, handler);
+
+        var first = await sender.SendAsync(Item(), TestContext.Current.CancellationToken);
+        var held = await sender.SendAsync(Item(), TestContext.Current.CancellationToken);
+
+        Assert.All([first, held], outcome => Assert.Equal((OutboxState.Pending, true, TenantPaused.Sentence), (outcome.State, outcome.NothingSent, outcome.Message)));
+        Assert.Equal(1, handler.Requests);
+    }
+
+    [Fact]
     public async Task ARefusalThatNamesAMonthIsHeldForADayAtMost()
     {
         // One header naming a month is a far end having a bad day: the hold is bounded like any
@@ -561,6 +576,29 @@ public sealed class DraftSenderTests : IAsyncDisposable
         _ = await Sender(store, new BrokenHandler()).SendAsync(Item(), TestContext.Current.CancellationToken);
 
         Assert.DoesNotContain(await store.GetAuditRecordsAsync("s1"), r => r.Type == AuditTypes.BundleSent);
+    }
+
+    [Theory]
+    [InlineData(HttpRequestError.ConnectionError, 0)]
+    [InlineData(HttpRequestError.NameResolutionError, 0)]
+    [InlineData(HttpRequestError.ResponseEnded, 1)]
+    public async Task ARequestWithNoAnswerIsWrittenDownAsThatAndOnlyIfItWentOut(HttpRequestError error, int rows)
+    {
+        // ST-166: "What left this PC" must be able to say that something may have.
+        var store = await SessionAsync();
+
+        _ = await Sender(store, new ThrowingHandler(new HttpRequestException(error))).SendAsync(Item(), TestContext.Current.CancellationToken);
+
+        var records = await store.GetAuditRecordsAsync("s1");
+        Assert.DoesNotContain(records, r => r.Type == AuditTypes.BundleSent);
+        var unanswered = records.Where(r => r.Type == AuditTypes.SendUnanswered).ToList();
+        Assert.Equal(rows, unanswered.Count);
+        Assert.All(unanswered, r => Assert.True(r is { Count: > 0, Detail: "api.screentrail.example" }));
+    }
+
+    private sealed class ThrowingHandler(Exception error) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => throw error;
     }
 
     [Fact]

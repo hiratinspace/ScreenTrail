@@ -24,6 +24,11 @@ public static class ClientSettingsRules
             problems.Add($"Retention is between {ClientSettings.MinRetentionDays} and {ClientSettings.MaxRetentionDays} days.");
         }
 
+        if (settings.SendHoldSeconds is < 0 or > ClientSettings.MaxSendHoldSeconds)
+        {
+            problems.Add($"The wait before a draft is sent is between 0 and {ClientSettings.MaxSendHoldSeconds} seconds.");
+        }
+
         foreach (var pattern in settings.CustomPatterns)
         {
             if (RedactionPolicy.ValidateCustomPattern(pattern) is { } problem)
@@ -99,7 +104,7 @@ public static class ClientSettingsRules
     /// <summary>
     /// Whether going from <paramref name="before"/> to <paramref name="after"/> needs a confirmation token on
     /// the pipe (DEC-06, A-03 (d)): any redaction switch changed, either way, or a custom pattern, an excluded
-    /// app or the technician's own local-only taken away. Adding protection needs none.
+    /// app or the technician's own local-only taken away, or the wait before sending made shorter. Adding protection needs none.
     /// </summary>
     public static bool NeedsConfirmation(ClientSettings before, ClientSettings after)
     {
@@ -113,6 +118,7 @@ public static class ClientSettingsRules
             || before.Passwords != after.Passwords
             || before.Emails != after.Emails
             || (before.LocalOnly && !after.LocalOnly)
+            || after.SendHoldSeconds < before.SendHoldSeconds
             || before.CustomPatterns.Except(after.CustomPatterns, StringComparer.Ordinal).Any()
             || before.ExcludedProcesses.Except(after.ExcludedProcesses, StringComparer.OrdinalIgnoreCase).Any();
     }
@@ -132,8 +138,10 @@ public static class ClientSettingsRules
         var defaults = new ClientSettings();
         int[] retentions = [.. new[] { found?.RetentionDays, lastApplied?.RetentionDays }.OfType<int>()];
         var retention = retentions.Where(d => d is >= ClientSettings.MinRetentionDays and <= ClientSettings.MaxRetentionDays).DefaultIfEmpty(defaults.RetentionDays).First();
+        int[] holds = [.. new[] { found?.SendHoldSeconds, lastApplied?.SendHoldSeconds }.OfType<int>().Where(s => s is >= 0 and <= ClientSettings.MaxSendHoldSeconds)];
         return new ClientSettings
         {
+            SendHoldSeconds = holds.Append(defaults.SendHoldSeconds).Max(),
             LocalOnly = true,
             Telemetry = false,
             RetentionDays = retention,
@@ -167,7 +175,8 @@ public sealed record SettingsRead(ClientSettings Settings, bool Refused);
 /// be read, is taken at its strictest (DEC-06): read as the defaults it would lift a local-only, custom
 /// patterns and exclusions the technician had chosen, and the first save would write the defaults over them.
 ///
-/// Beside it, <see cref="AppliedPath"/> keeps the document the service last saved or applied. The strict
+/// Beside it, <see cref="AppliedPath"/> keeps the document the service last saved or applied; a save over the
+/// pipe brings it up to date only once its audit rows are written (F-04). The strict
 /// reading keeps the technician's patterns and exclusions from it, and the start compares against it to
 /// record a change made to the file while the service was not running (A-03 (c)). Both are plain JSON in
 /// the technician's profile: this notices damage and edits, it does not stand against a process running
@@ -223,7 +232,41 @@ public sealed class ClientSettingsStore(string path)
         return true;
     }
 
-    /// <summary>Records what the service applied at start, for the next start to compare against.</summary>
+    /// <summary>
+    /// Writes the file and leaves the copy beside it as it was (F-04). A save over the pipe brings the copy up
+    /// to date with <see cref="RecordApplied"/> once the change's audit rows are written, so a change whose
+    /// rows could not be written is found again by the next start (<see cref="SettingsAtStart"/>). True when
+    /// the file was written.
+    /// </summary>
+    public bool SaveFile(ClientSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return Write(path, settings);
+    }
+
+    /// <summary>
+    /// Puts the file back as a save found it: <paramref name="earlier"/>, the document that was in force, or
+    /// no file when there was none. True when it is back.
+    /// </summary>
+    public bool PutBack(ClientSettings? earlier)
+    {
+        if (earlier is not null)
+        {
+            return Write(path, earlier);
+        }
+
+        try
+        {
+            File.Delete(path);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Records what the service applied at start, or a save whose rows are written, for the next start to compare against.</summary>
     public bool RecordApplied(ClientSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);

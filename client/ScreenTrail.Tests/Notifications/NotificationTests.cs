@@ -182,6 +182,32 @@ public sealed class NotificationTests
     }
 
     [Fact]
+    public void ASecondFailureAfterTryingAgainIsSaidAndARepeatedStateIsNot()
+    {
+        var notifier = new Notifier();
+        var failed = new CaptureStateSnapshot { State = CaptureStates.DraftFailed, SessionId = "s1" };
+
+        Assert.NotNull(notifier.Observe(failed));
+        Assert.Null(notifier.Observe(failed));
+        Assert.Null(notifier.Observe(failed with { State = CaptureStates.DraftPending }));
+        Assert.NotNull(notifier.Observe(failed));
+        Assert.Null(notifier.Observe(failed));
+    }
+
+    [Fact]
+    public void ANoteCanBeWrittenOnThisPcUnlessTheSessionsContentIsGone()
+    {
+        // ST-174: a deployment with no provider cannot retry, and this is what it can do instead.
+        Assert.True(DraftFailure.For("No summarization provider is configured on this deployment.").CanDraftHere);
+        Assert.True(DraftFailure.For(null).CanDraftHere);
+        Assert.False(DraftFailure.Offline.CanDraftHere);
+
+        var gone = DraftFailure.For(Core.Sessions.SessionMachine.PurgedBeforeDraftedReason);
+        Assert.True(gone.IsGone);
+        Assert.Equal((false, false), (gone.CanRetryNow, gone.CanDraftHere));
+    }
+
+    [Fact]
     public void AFailedDraftAlwaysLeavesTheSessionReachable()
     {
         // ST-073's second criterion, and the rule the whole ticket exists for. The screenshots and the

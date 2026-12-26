@@ -26,12 +26,14 @@ namespace ScreenTrail.Service.Intel;
 /// the session is drafted here instead (ST-065 AC3). A backend that is merely offline is not this:
 /// the outbox waits for it. A session whose own record says local-only is drafted here whatever this says.
 /// </param>
+/// <param name="hold">How long a queued draft waits before it is sent (ST-173). None when left out.</param>
 internal sealed partial class BundlingDrafter(
     ISessionStore store,
     ILogger logger,
     Core.Outbox.Outbox? outbox = null,
     BundleOptions? options = null,
-    Func<bool>? canSend = null) : IDrafter
+    Func<bool>? canSend = null,
+    Func<TimeSpan>? hold = null) : IDrafter
 {
     public const string NoProviderReason = "No summarization provider is configured, so this session could not be drafted.";
 
@@ -41,7 +43,14 @@ internal sealed partial class BundlingDrafter(
     /// <summary>The last bundle's shape, for the diagnostics panel. Counts only, never content (INV-10).</summary>
     public BundleReport? Last { get; private set; }
 
-    public async Task<DraftOutcome> DraftAsync(string sessionId, CancellationToken ct = default)
+    /// <summary>What a session says when the queue will not take it a second time.</summary>
+    public const string NotQueuedAgainReason = "This session could not be sent for drafting again.";
+
+    public Task<DraftOutcome> DraftAsync(string sessionId, CancellationToken ct = default) => DraftAsync(sessionId, again: false, ct);
+
+    public Task<DraftOutcome> DraftAgainAsync(string sessionId, CancellationToken ct = default) => DraftAsync(sessionId, again: true, ct);
+
+    private async Task<DraftOutcome> DraftAsync(string sessionId, bool again, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
 
@@ -95,9 +104,15 @@ internal sealed partial class BundlingDrafter(
             return DraftOutcome.Failure(NoProviderReason);
         }
 
-        _ = await outbox.EnqueueAsync(
-            new NewOutboxItem(sessionId, OutboxKind.Draft, $"draft:{sessionId}", "{}"),
+        var queued = await outbox.EnqueueAsync(
+            new NewOutboxItem(sessionId, OutboxKind.Draft, $"draft:{sessionId}", "{}") { Hold = again ? TimeSpan.Zero : hold?.Invoke() ?? TimeSpan.Zero },
             ct).ConfigureAwait(false);
+
+        if (again && !queued)
+        {
+            // Earlier work under the same key is still on record, so nothing new will settle this session.
+            return DraftOutcome.Failure(NotQueuedAgainReason);
+        }
 
         // Queued, which is not failed (ST-013). This used to answer NoProviderReason here, so every session
         // on a device with a backend ended "draft failed: no summarization provider is configured" while its

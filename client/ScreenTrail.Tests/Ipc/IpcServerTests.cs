@@ -992,7 +992,43 @@ public sealed class IpcServerTests : IAsyncDisposable
 
         var reply = await RawHandshakeAsync(new HelloCommand { RequestId = 1, ContractVersion = 19, Token = IpcToken.Encode(_token), ClientName = "v19-ui" });
 
-        Assert.Equal(20, IpcContract.Version);
+        Assert.True(IpcContract.Version >= 20);
+        Assert.Equal(RejectReasons.ContractMismatch, Assert.IsType<Rejected>(reply).Reason);
+    }
+
+    [Fact]
+    public async Task AVersionTwentyOneUiIsTurnedAwayByAVersionTwentyTwoService()
+    {
+        // Contract v22 (ST-173): the state gains the held draft, which a v21 UI would fail to read.
+        await StartServerAsync();
+
+        var reply = await RawHandshakeAsync(new HelloCommand { RequestId = 1, ContractVersion = 21, Token = IpcToken.Encode(_token), ClientName = "v21-ui" });
+
+        Assert.True(IpcContract.Version >= 22);
+        Assert.Equal(RejectReasons.ContractMismatch, Assert.IsType<Rejected>(reply).Reason);
+    }
+
+    [Fact]
+    public async Task AVersionTwentyTwoUiIsTurnedAwayByAVersionTwentyThreeService()
+    {
+        // Contract v23 (ST-174): the two commands for a failed draft, which a v22 service would refuse.
+        await StartServerAsync();
+
+        var reply = await RawHandshakeAsync(new HelloCommand { RequestId = 1, ContractVersion = 22, Token = IpcToken.Encode(_token), ClientName = "v22-ui" });
+
+        Assert.True(IpcContract.Version >= 23);
+        Assert.Equal(RejectReasons.ContractMismatch, Assert.IsType<Rejected>(reply).Reason);
+    }
+
+    [Fact]
+    public async Task AVersionTwentyThreeUiIsTurnedAwayByAVersionTwentyFourService()
+    {
+        // Contract v24 (ST-175): the state gains drafts_wait, which a v23 UI would fail to read.
+        await StartServerAsync();
+
+        var reply = await RawHandshakeAsync(new HelloCommand { RequestId = 1, ContractVersion = 23, Token = IpcToken.Encode(_token), ClientName = "v23-ui" });
+
+        Assert.Equal(24, IpcContract.Version);
         Assert.Equal(RejectReasons.ContractMismatch, Assert.IsType<Rejected>(reply).Reason);
     }
 

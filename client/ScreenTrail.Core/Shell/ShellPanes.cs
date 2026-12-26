@@ -60,6 +60,8 @@ public sealed class ShellPanes
     private string? _review;
     private bool _reviewHadDraft;
     private bool _reviewFailed;
+    private int _reviewReads;
+    private string? _reviewWait;
     private ServiceConnection? _connection;
 
     /// <summary>What All sessions was last read for: the session and whether it was being recorded or had ended.</summary>
@@ -93,6 +95,22 @@ public sealed class ShellPanes
             _reviewFailed = false;
         }
 
+        // Its draft is on its way again (ST-174), so the next one to arrive is news.
+        if (snapshot.Capture is { State: CaptureStates.DraftPending } drafting && drafting.SessionId == _review)
+        {
+            _reviewHadDraft = false;
+        }
+
+        // Asked to be read again, or a note still owed whose reason for waiting has changed (ST-175: this PC
+        // was just activated). Kept until Review is what shows, since activating is done in Settings.
+        var readAgain = false;
+        if (snapshot.View == ShellView.Review)
+        {
+            readAgain = snapshot.ReviewReads != _reviewReads || (!_reviewHadDraft && snapshot.Capture?.DraftsWait != _reviewWait);
+            _reviewReads = snapshot.ReviewReads;
+            _reviewWait = snapshot.Capture?.DraftsWait;
+        }
+
         switch (snapshot.View)
         {
             case ShellView.Review when snapshot.Reviewing is null:
@@ -101,7 +119,7 @@ public sealed class ShellPanes
                 _reviewFailed = false;
                 return new PaneStep(PaneAction.NothingToReview);
 
-            case ShellView.Review when snapshot.Reviewing != _review:
+            case ShellView.Review when snapshot.Reviewing != _review || readAgain:
                 _review = snapshot.Reviewing;
                 _reviewHadDraft = Drafted(snapshot, _review);
                 _reviewFailed = false;
@@ -315,6 +333,7 @@ public static class ShellStatus
             CaptureStates.Finalizing => "Finishing up",
             CaptureStates.DraftReady => "Draft ready",
             CaptureStates.DraftFailed => "Draft failed",
+            CaptureStates.DraftPending when capture.DraftsWait is not null => DraftsWaitWords.Line,
             CaptureStates.DraftPending => "Not recording: drafting the note",
             CaptureStates.Idle => "Not recording",
             CaptureStates.StoreUnavailable => StoreUnavailableWords.Line,

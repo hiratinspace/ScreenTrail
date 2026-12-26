@@ -11,8 +11,8 @@ namespace ScreenTrail.Core.Net;
 ///
 /// The host and the count, never the body or the path (INV-10). Written once the answer has been read,
 /// and a row that cannot be written is reported by its exception's type and changes nothing: the answer
-/// stands. A request that threw before an answer came back is not recorded, because whether its bytes
-/// left is unknown, and the audit log does not guess.
+/// stands. A draft or a metric that got no answer is a <c>send_unanswered</c> row instead (ST-166): whether
+/// its bytes left is unknown, and the audit log does not guess. One whose connection never opened is no row.
 /// </summary>
 internal static partial class SentAudit
 {
@@ -21,7 +21,20 @@ internal static partial class SentAudit
     /// Where it went: the request's own address, absolute once HttpClient has sent it. A relative one is
     /// resolved against <paramref name="baseAddress"/>, for a handler that did not keep the absolute form.
     /// </param>
-    public static async Task RecordAsync(IAuditLog? audit, string sessionId, long? bytes, Uri? destination, Uri? baseAddress, ILogger? logger)
+    public static Task RecordAsync(IAuditLog? audit, string sessionId, long? bytes, Uri? destination, Uri? baseAddress, ILogger? logger) =>
+        WriteAsync(AuditTypes.BundleSent, audit, sessionId, bytes, destination, baseAddress, logger);
+
+    /// <summary>The <c>send_unanswered</c> row, for a request that threw, unless it never reached the network.</summary>
+    public static Task RecordUnansweredAsync(IAuditLog? audit, Exception error, string sessionId, long? bytes, Uri? destination, Uri? baseAddress, ILogger? logger) =>
+        error is HttpRequestException refused && NeverSent(refused)
+            ? Task.CompletedTask
+            : WriteAsync(AuditTypes.SendUnanswered, audit, sessionId, bytes, destination, baseAddress, logger);
+
+    /// <summary>The connection never opened, so not a byte of the request left.</summary>
+    public static bool NeverSent(HttpRequestException error) =>
+        error.HttpRequestError is HttpRequestError.NameResolutionError or HttpRequestError.ConnectionError or HttpRequestError.SecureConnectionError;
+
+    private static async Task WriteAsync(string type, IAuditLog? audit, string sessionId, long? bytes, Uri? destination, Uri? baseAddress, ILogger? logger)
     {
         if (audit is null || bytes is not { } count)
         {
@@ -40,7 +53,7 @@ internal static partial class SentAudit
         {
             // Not cancellable: the bytes have already left, and a shutdown in between should not leave
             // them unrecorded.
-            await audit.RecordAsync(AuditTypes.BundleSent, sessionId, count, HostLabel(absolute), CancellationToken.None).ConfigureAwait(false);
+            await audit.RecordAsync(type, sessionId, count, HostLabel(absolute), CancellationToken.None).ConfigureAwait(false);
         }
 #pragma warning disable CA1031 // The answer is in hand already; nothing about the audit write may undo that.
         catch (Exception ex)
@@ -64,6 +77,6 @@ internal static partial class SentAudit
         return AuditDetail.IsValid(host) && host.Length > 0 ? host : DraftSender.UnnamedHost;
     }
 
-    [LoggerMessage(EventId = 6402, Level = LogLevel.Warning, Message = "A bundle_sent audit row could not be written ({ExceptionType}); the backend's answer is kept.")]
+    [LoggerMessage(EventId = 6402, Level = LogLevel.Warning, Message = "An audit row for a request could not be written ({ExceptionType}); its outcome is kept.")]
     private static partial void LogAuditFailed(ILogger logger, string exceptionType);
 }

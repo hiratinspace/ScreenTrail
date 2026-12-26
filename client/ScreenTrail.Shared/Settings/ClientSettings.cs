@@ -13,6 +13,10 @@ public sealed record ClientSettings
 
     public const int MaxRetentionDays = 30;
 
+    public const int MaxSendHoldSeconds = 120;
+
+    public const int DefaultSendHoldSeconds = 30;
+
     [JsonPropertyName("local_only")]
     public bool LocalOnly { get; init; }
 
@@ -22,6 +26,10 @@ public sealed record ClientSettings
 
     [JsonPropertyName("retention_days")]
     public int RetentionDays { get; init; } = 7;
+
+    /// <summary>How long a finished session waits before its draft request is sent (ST-173). 0 sends it at once.</summary>
+    [JsonPropertyName("send_hold_seconds")]
+    public int SendHoldSeconds { get; init; } = DefaultSendHoldSeconds;
 
     [JsonPropertyName("ssn")]
     public bool Ssn { get; init; } = true;

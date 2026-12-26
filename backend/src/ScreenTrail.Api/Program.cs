@@ -374,6 +374,31 @@ if (Array.IndexOf(args, "--set-seats") is var seatsAt and >= 0)
     return;
 }
 
+// ST-171: pausing a tenant and bringing it back. Nothing is deleted and no device is revoked.
+if (Array.IndexOf(args, "--suspend-tenant") is var suspendAt and >= 0)
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    Environment.ExitCode = await OperatorCommands.SuspendAsync(
+        scope.ServiceProvider.GetRequiredService<ScreenTrailContext>(),
+        args.ElementAtOrDefault(suspendAt + 1),
+        Array.IndexOf(args, "--confirm") is var nameAt and >= 0 ? args.ElementAtOrDefault(nameAt + 1) ?? string.Empty : null,
+        scope.ServiceProvider.GetRequiredService<TimeProvider>(),
+        Console.Out,
+        Console.Error);
+    return;
+}
+
+if (Array.IndexOf(args, "--resume-tenant") is var resumeAt and >= 0)
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    Environment.ExitCode = await OperatorCommands.ResumeAsync(
+        scope.ServiceProvider.GetRequiredService<ScreenTrailContext>(),
+        args.ElementAtOrDefault(resumeAt + 1),
+        Console.Out,
+        Console.Error);
+    return;
+}
+
 if (Array.IndexOf(args, "--offboard-tenant") is var offboardAt and >= 0)
 {
     var tenantId = args.ElementAtOrDefault(offboardAt + 1) ?? throw new InvalidOperationException(OperatorCommands.OffboardUsage);
