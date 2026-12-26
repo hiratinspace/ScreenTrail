@@ -45,6 +45,13 @@ public sealed class ActivationPanel(IDeviceGateway gateway, string deviceName)
 
     public bool Revoked { get; private set; }
 
+    /// <summary>
+    /// The card asks for a code: this PC has no company, or its access ended and the code of a new invite is
+    /// the way back (ST-198). <see cref="Activated"/> stays true for the second, because the company is still
+    /// this PC's; the setup wizard's rules read that one.
+    /// </summary>
+    public bool NeedsCode => !Activated || Revoked;
+
     /// <summary>The backend's host name, or null when none is set (<see cref="Answered"/> tells that from not knowing).</summary>
     public string? BackendHost { get; private set; }
 
@@ -62,9 +69,9 @@ public sealed class ActivationPanel(IDeviceGateway gateway, string deviceName)
     } = string.Empty;
 
     /// <summary>Why Activate is disabled, or the backend's refusal after a try; null when the code can be sent.</summary>
-    public string? Problem => _refusal ?? (Activated ? null : Validate());
+    public string? Problem => _refusal ?? (NeedsCode ? Validate() : null);
 
-    public bool CanActivate => !_busy && !Activated && Problem is null;
+    public bool CanActivate => !_busy && NeedsCode && Problem is null;
 
     /// <summary>A code is being typed, or is on its way: the shell does not read this card again on a reconnect.</summary>
     public bool HasUnsavedEdits => _busy || !string.IsNullOrWhiteSpace(Code);

@@ -104,6 +104,65 @@ public sealed class ActivationPanelTests
         Assert.Contains("capture service", panel.Standing, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task ARevokedPcTakesANewCode()
+    {
+        // ST-198: the company's name is still known, so it reads as activated to the service, and the way
+        // back is the code from a new invite.
+        var gateway = new FakeDevice { Standing = Revoked, TenantName = "Acme IT" };
+        var panel = new ActivationPanel(gateway, "TECH-LAPTOP");
+        await panel.LoadAsync();
+
+        Assert.True(panel.NeedsCode);
+        Assert.False(panel.CanActivate);
+        Assert.Equal("Enter the code from your invite.", panel.Problem);
+
+        panel.Code = InviteCodes.Example;
+
+        Assert.True(panel.CanActivate);
+        Assert.True(await panel.ActivateAsync());
+        Assert.Equal((InviteCodes.Example, "TECH-LAPTOP"), gateway.Sent);
+        Assert.False(panel.Revoked);
+        Assert.False(panel.NeedsCode);
+        Assert.Equal("Activated with Acme IT.", panel.Standing);
+    }
+
+    [Fact]
+    public async Task ARevokedPcsRefusalIsShownAndItStillTakesAnotherCode()
+    {
+        var gateway = new FakeDevice { Standing = Revoked, Refusal = "This code is for Other IT." };
+        var panel = new ActivationPanel(gateway, "TECH-LAPTOP");
+        await panel.LoadAsync();
+        panel.Code = InviteCodes.Example;
+
+        Assert.False(await panel.ActivateAsync());
+
+        Assert.Equal("This code is for Other IT.", panel.Problem);
+        Assert.True(panel.Revoked);
+        Assert.True(panel.NeedsCode);
+        Assert.False(panel.CanActivate);
+
+        panel.Code = InviteCodes.Example;
+        Assert.True(panel.CanActivate);
+    }
+
+    [Fact]
+    public async Task AnActivatedPcTakesNoCode()
+    {
+        var gateway = new FakeDevice { Standing = new DeviceStanding(true, "Acme IT", 0, false, false, "Activated with Acme IT.") };
+        var panel = new ActivationPanel(gateway, "TECH-LAPTOP");
+        await panel.LoadAsync();
+        panel.Code = InviteCodes.Example;
+
+        Assert.False(panel.NeedsCode);
+        Assert.Null(panel.Problem);
+        Assert.False(panel.CanActivate);
+        Assert.False(await panel.ActivateAsync());
+        Assert.Null(gateway.Sent);
+    }
+
+    private static DeviceStanding Revoked => new(true, "Acme IT", 0, false, true, ScreenTrail.Core.Net.DeviceSession.RevokedStanding);
+
     private sealed class FakeDevice : IDeviceGateway
     {
         public DeviceStanding? Standing { get; set; } = new(false, null, 0, false, false, "Not activated. Enter the code from your invite.");

@@ -110,6 +110,21 @@ public sealed class OnboardingWizardTests
     }
 
     [Fact]
+    public async Task ARevokedPcGoesThroughTheActivateStepAsAnActivatedOneDoes()
+    {
+        // ST-198 changed the card, not the wizard's rules: this PC has a company, so Continue is on and
+        // there is nothing to skip.
+        var wizard = Wizard(device: new FakeDevice(new DeviceStanding(true, "Acme IT", 0, false, true, ScreenTrail.Core.Net.DeviceSession.RevokedStanding)));
+        wizard.Next();
+        await wizard.LoadStepAsync();
+
+        Assert.Equal(OnboardingStep.Activate, wizard.Step);
+        Assert.True(wizard.CanContinue);
+        Assert.Null(wizard.Blocker);
+        Assert.False(wizard.CanSkip);
+    }
+
+    [Fact]
     public async Task ActivationCanBeSkippedBecauseTheStepSaysItCan()
     {
         // The blocker's own words are "or come back to this from Settings later" (ST-010's card), and a
@@ -395,9 +410,9 @@ public sealed class OnboardingWizardTests
             session ?? new FakeTestSession(),
             finished ?? (_ => { }));
 
-    private sealed class FakeDevice : IDeviceGateway
+    private sealed class FakeDevice(DeviceStanding? standing = null) : IDeviceGateway
     {
-        private DeviceStanding _standing = new(false, null, 0, false, false, "Not activated. Enter the code from your invite.");
+        private DeviceStanding _standing = standing ?? new(false, null, 0, false, false, "Not activated. Enter the code from your invite.");
 
         public Task<DeviceStanding?> StandingAsync(CancellationToken ct = default) => Task.FromResult<DeviceStanding?>(_standing);
 

@@ -122,7 +122,9 @@ were doing. Do not send screenshots of a customer's session.
 | ScreenTrail says | What to do |
 |---|---|
 | "This version of ScreenTrail is too old to connect." | Install the current version (part 1). Sessions already on the PC are kept |
-| "This PC's access was revoked." | The admin sends a new invite, if that was not intended |
+| "This PC's access was revoked." | The admin sends a new invite, if that was not intended. Enter its code in **Settings**, **Activation**. Sessions still waiting on the PC are then drafted |
+| "This code is for" another company | The PC keeps the company it was activated with, and the code is used up. Ask that company's admin for a new invite. To move the PC to the other company, choose **Delete everything on this PC** in **Settings**, **Privacy** first. That deletes every session on it for good, the waiting ones too. The other company's owner also presses **Revoke** beside this PC in **Technicians and seats**, which frees the seat the used code took |
+| "A backend address is set on this computer but cannot be used" | Set the address again (part 1): `https://` and a host name, with no user name, password or query. Then sign out of Windows and in again |
 | "The backend has not answered" for some days | Check the PC's internet connection and the backend address. Recording goes on, and drafts wait |
 | "Capture service not running" | Sign out of Windows and in again. If it returns, send a support file |
 
