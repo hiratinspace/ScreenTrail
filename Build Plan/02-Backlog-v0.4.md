@@ -3058,7 +3058,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC3 At 1280 pixels nothing changes.
 - **Blocked By:** Nothing.
 - **Laptop:** Nothing.
-- **Status:** Building.
+- **Status:** Built (2026-12-25), draft pull request #513, not merged.
 
 ---
 
