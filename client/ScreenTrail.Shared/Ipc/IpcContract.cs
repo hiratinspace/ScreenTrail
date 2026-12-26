@@ -120,8 +120,11 @@ namespace ScreenTrail.Shared.Ipc;
 ///
 /// Version 24 (ST-175): the state gains <c>drafts_wait</c>, why no draft can be sent. A new member on an
 /// event, which a v23 UI would fail on, so the version moves.
+///
+/// Version 25 (ST-187): the session gains <c>time_increment_minutes</c> and <c>time_minimum_minutes</c>, how
+/// the tenant rounds a time entry. New members on an event again, so the version moves.
 /// </summary>
 public static class IpcContract
 {
-    public const int Version = 24;
+    public const int Version = 25;
 }

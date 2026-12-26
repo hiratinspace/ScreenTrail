@@ -1,5 +1,8 @@
 using System.Security.Cryptography;
+using ScreenTrail.Core.Intel;
+using ScreenTrail.Core.Net;
 using ScreenTrail.Core.Privacy;
+using ScreenTrail.Core.Review.Publish;
 using ScreenTrail.Core.Review;
 using ScreenTrail.Core.Store;
 using ScreenTrail.Shared.Ipc;
@@ -95,6 +98,55 @@ public sealed class ReviewCommandsTests : IAsyncDisposable
         Assert.True(await _store.MarkPublishedAsync("s1"));
         var older = Assert.IsType<SessionLoaded>(await commands.ReplyToAsync(new GetSessionCommand { RequestId = 3, SessionId = "s1" }));
         Assert.Equal(new Dictionary<string, string> { ["ticket_note"] = "unknown", ["time_entry"] = "unknown", ["kb_article"] = "unknown" }, older.PublishOutcomes);
+    }
+
+    [Fact]
+    public async Task TheSessionCarriesTheCompanysRoundingAndAnOpenPaneKeepsWhatItOpenedWith()
+    {
+        // ST-187, INV-11: the tenant's policy decides the minutes Review suggests. A policy that arrives
+        // while the pane is open changes nothing in it, the technician's own number least of all; the next
+        // session opened is rounded the new way.
+        var policy = TenantPolicy.Default with { Version = "p1", TimeIncrementMinutes = 6, TimeMinimumMinutes = 12 };
+        _store = await SqliteSessionStore.OpenAsync(_path, new FixedKey(_key));
+        var commands = new ReviewCommands(_store, _masker, timeEntries: () => PolicyApplication.TimeEntries(policy));
+        await SeedAsync(redacted: ["f1"], pending: []);
+        await _store.SaveDraftAsync("s1", Draft() with { SuggestedTimeMinutes = 7 });
+
+        var before = await OpenAsync();
+        var untouched = Pane(before);
+        var edited = Pane(before);
+        Assert.Equal(12, edited.Minutes);
+        edited.Minutes = 25;
+
+        policy = policy with { Version = "p2", TimeIncrementMinutes = 30, TimeMinimumMinutes = 60 };
+        var after = Pane(await OpenAsync());
+
+        Assert.Equal((25, 12), (edited.Minutes, untouched.Minutes));
+        Assert.Equal("rounded to 6", edited.RoundingNote);
+        Assert.Equal((60, "rounded to 30"), (after.Minutes, after.RoundingNote));
+
+        async Task<SessionLoaded> OpenAsync() =>
+            Assert.IsType<SessionLoaded>(await commands.ReplyToAsync(new GetSessionCommand { RequestId = 1, SessionId = "s1" }));
+
+        static PublishPanel Pane(SessionLoaded loaded) => new(
+            loaded.Session,
+            ["connectwise"],
+            (_, _) => Task.FromResult<IReadOnlyList<TicketMatch>>([]),
+            (_, _) => Task.FromResult<IReadOnlyList<DestinationResult>>([]),
+            rounding: PipePublisher.Rounding(loaded));
+    }
+
+    [Fact]
+    public async Task WithNoPolicyTheSessionIsRoundedToFifteen()
+    {
+        var commands = await CommandsAsync();
+        await SeedAsync(redacted: ["f1"], pending: []);
+
+        var loaded = Assert.IsType<SessionLoaded>(await commands.ReplyToAsync(new GetSessionCommand { RequestId = 1, SessionId = "s1" }));
+
+        Assert.Equal((15, 15), (loaded.TimeIncrementMinutes, loaded.TimeMinimumMinutes));
+        Assert.Equal(new TimeEntryOptions(), PipePublisher.Rounding(loaded));
+        Assert.Equal(new TimeEntryOptions(), PipePublisher.Rounding(loaded with { TimeIncrementMinutes = 0 }));
     }
 
     [Fact]

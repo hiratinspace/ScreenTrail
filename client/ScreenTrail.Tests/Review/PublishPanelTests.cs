@@ -208,6 +208,18 @@ public sealed class PublishPanelTests
     }
 
     [Fact]
+    public void RoundingADayUpStaysWithinADay()
+    {
+        // ST-187. The backend takes at most a day, and a day is not a whole number of 7 minutes.
+        var panel = Panel(
+            session: Session(draft: Draft() with { SuggestedTimeMinutes = 1440 }),
+            rounding: TimeEntryOptions.OrDefault(7, 0));
+
+        Assert.Equal(1440, panel.Minutes);
+        Assert.Equal("1440 min", panel.TimeNote);
+    }
+
+    [Fact]
     public void TheKbToggleFollowsTheDraftsOpinionAndSaysWhy()
     {
         var candidate = Panel(session: Session(draft: Draft() with { KbCandidate = true, KbReason = "Recurring across three clients" }));

@@ -1028,7 +1028,8 @@ public sealed class IpcServerTests : IAsyncDisposable
 
         var reply = await RawHandshakeAsync(new HelloCommand { RequestId = 1, ContractVersion = 23, Token = IpcToken.Encode(_token), ClientName = "v23-ui" });
 
-        Assert.Equal(24, IpcContract.Version);
+        // v25 (ST-187): the session gains how its time entry is rounded.
+        Assert.Equal(25, IpcContract.Version);
         Assert.Equal(RejectReasons.ContractMismatch, Assert.IsType<Rejected>(reply).Reason);
     }
 

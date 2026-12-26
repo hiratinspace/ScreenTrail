@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using ScreenTrail.Core.Audit;
+using ScreenTrail.Core.Intel;
 using ScreenTrail.Core.Store;
 using ScreenTrail.Shared.Settings;
 
@@ -17,9 +18,12 @@ namespace ScreenTrail.Core.Net;
 /// The four update fields (ST-113) are optional, with the product's defaults, so a backend from before
 /// them still syncs: the stable channel, the technician's to change, a check a day, and no update checks
 /// under local-only. Only the admin can allow those (<paramref name="UpdateChecksUnderLocalOnly"/>).
+/// The two time fields (ST-187) are optional the same way: 15 and 15.
 /// </summary>
 /// <param name="UpdateChannel">"stable" or "pilot"; the admin's choice when <paramref name="UpdateChannelLocked"/>.</param>
 /// <param name="UpdateCheckHours">How often the client checks for an update, in hours; 0 turns checks off.</param>
+/// <param name="TimeIncrementMinutes">What a time entry is rounded up to a multiple of. As it arrived; <see cref="PolicyApplication.TimeEntries"/> is what applies.</param>
+/// <param name="TimeMinimumMinutes">The shortest time entry, 0 for none. As it arrived, the same way.</param>
 public sealed record TenantPolicy(
     string Version,
     int RetentionDays,
@@ -29,7 +33,9 @@ public sealed record TenantPolicy(
     string UpdateChannel = "stable",
     bool UpdateChannelLocked = false,
     int UpdateCheckHours = 24,
-    bool UpdateChecksUnderLocalOnly = false)
+    bool UpdateChecksUnderLocalOnly = false,
+    int TimeIncrementMinutes = 15,
+    int TimeMinimumMinutes = 15)
 {
     /// <summary>What applies until a policy has ever been synced: the product's own defaults, named as such.</summary>
     public static TenantPolicy Default { get; } = new("default", 7, false, false, false);
@@ -103,6 +109,13 @@ public sealed record AppliedPolicy(string Version, TimeSpan Retention, bool Loca
 /// </summary>
 public static class PolicyApplication
 {
+    /// <summary>How this tenant's time entries are rounded (ST-187): the policy's numbers, or 15 and 15 when they are out of range.</summary>
+    public static TimeEntryOptions TimeEntries(TenantPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        return TimeEntryOptions.OrDefault(policy.TimeIncrementMinutes, policy.TimeMinimumMinutes);
+    }
+
     public static AppliedPolicy Resolve(TenantPolicy policy, ClientSettings user)
     {
         ArgumentNullException.ThrowIfNull(policy);

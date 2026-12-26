@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ScreenTrail.Core.Detection;
 using ScreenTrail.Core.Detection.Registry;
+using ScreenTrail.Core.Intel;
 using ScreenTrail.Core.Net;
 
 namespace ScreenTrail.Tests.Net;
@@ -54,7 +55,7 @@ public sealed class PolicySyncTests : IDisposable
         Assert.True(await sync.FetchAsync(TestContext.Current.CancellationToken));
 
         Assert.Equal(
-            new TenantPolicy("p20260925140200000", 3, LocalOnly: true, LocalOnlyLocked: true, CaptureAllWindows: true, UpdateChannel: "pilot", UpdateChannelLocked: true, UpdateCheckHours: 6, UpdateChecksUnderLocalOnly: true),
+            new TenantPolicy("p20260925140200000", 3, LocalOnly: true, LocalOnlyLocked: true, CaptureAllWindows: true, UpdateChannel: "pilot", UpdateChannelLocked: true, UpdateCheckHours: 6, UpdateChecksUnderLocalOnly: true, TimeIncrementMinutes: 6, TimeMinimumMinutes: 12),
             sync.Current);
         using var contract = JsonDocument.Parse(body);
         using var read = JsonDocument.Parse(JsonSerializer.Serialize(sync.Current, WebJson));
@@ -129,6 +130,41 @@ public sealed class PolicySyncTests : IDisposable
         Assert.True(await sync.FetchAsync(TestContext.Current.CancellationToken));
 
         Assert.True(sync.Current.LocalOnlyLocked);
+    }
+
+    [Fact]
+    public async Task ABackendFromBeforeTheTimeFieldsStillSyncsAndRoundsToFifteen()
+    {
+        // ST-187.
+        var body = JsonNode.Parse(Contract("response"))!.AsObject();
+        Assert.True(body.Remove("timeIncrementMinutes"));
+        Assert.True(body.Remove("timeMinimumMinutes"));
+        var sync = new PolicySync(Client(new OneReply(Text(body.ToJsonString()))), () => "token", new FilePolicyCache(Path.Combine(_dir, "policy.json")));
+
+        Assert.True(await sync.FetchAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal(3, sync.Current.RetentionDays);
+        Assert.Equal(new TimeEntryOptions(), PolicyApplication.TimeEntries(sync.Current));
+    }
+
+    [Theory]
+    [InlineData(0, 12)]
+    [InlineData(6, -1)]
+    [InlineData(500, 500)]
+    public async Task ARoundingOutOfRangeFallsBackAndTheRestOfThePolicyApplies(int increment, int minimum)
+    {
+        // ST-187. A lock must not wait on a number about billing (INV-11), and Review opens either way.
+        var body = JsonNode.Parse(Contract("response"))!.AsObject();
+        body["timeIncrementMinutes"] = increment;
+        body["timeMinimumMinutes"] = minimum;
+        var cache = new FilePolicyCache(Path.Combine(_dir, "policy.json"));
+        var sync = new PolicySync(Client(new OneReply(Text(body.ToJsonString()))), () => "token", cache);
+
+        Assert.True(await sync.FetchAsync(TestContext.Current.CancellationToken));
+
+        Assert.True(sync.Current.LocalOnlyLocked);
+        Assert.Equal(new TimeEntryOptions(), PolicyApplication.TimeEntries(sync.Current));
+        Assert.Equal(new TimeEntryOptions(), PolicyApplication.TimeEntries(cache.Load()!));
     }
 
     [Fact]

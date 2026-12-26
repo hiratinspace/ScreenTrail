@@ -362,6 +362,17 @@ public sealed record SessionLoaded : IpcEvent
     /// <summary>What left this PC for the session (ST-166, contract v21). Null when the audit log could not be read.</summary>
     [JsonPropertyName("sent")]
     public SentReported? Sent { get; init; }
+
+    /// <summary>
+    /// What the time entry is rounded up to a multiple of, in minutes: the tenant's policy as it is when the
+    /// session is opened (ST-187, contract v25).
+    /// </summary>
+    [JsonPropertyName("time_increment_minutes")]
+    public int TimeIncrementMinutes { get; init; } = 15;
+
+    /// <summary>The shortest time entry, in minutes, 0 for none (ST-187, contract v25).</summary>
+    [JsonPropertyName("time_minimum_minutes")]
+    public int TimeMinimumMinutes { get; init; } = 15;
 }
 
 /// <summary>One session's audit rows added up: hosts and numbers only (INV-10).</summary>
