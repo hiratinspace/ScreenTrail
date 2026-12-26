@@ -188,15 +188,30 @@ credential. Run it from `deploy/` after the backup and before `migrate`:
 docker compose exec -T postgres psql -U screentail -d screentail -v ON_ERROR_STOP=1 < checks/pre-migration.sql
 ```
 
-What to look for before the ST-180 migration (`TenantKeysAndSettings`):
+What to look for before the ST-180 migration (`TenantKeysAndSettings`) and the ST-194 one after it
+(`ValidateTenantKeys`), which one `migrate` applies in turn:
 
-- **The first table**: rows whose tenant is not in the database. Expect 0 on every line. The migration
-  applies whatever it says and deletes none of them; from then on the database refuses new ones. If a line
-  is not 0, keep the output (the second table lists the rows) and ask before deleting anything.
-- **`transactions_open_over_a_minute`**: expect 0. The migration waits 5 seconds for a lock and then gives
-  up with `canceling statement due to lock timeout`, having changed nothing. Run `migrate` again.
-- **The last table**: empty before that migration. After it, the eight keys that cover the rows written
-  since, and not the ones stored before.
+- **The first table**: rows whose tenant is not in the database. Expect 0 on every line. The first migration
+  applies whatever it says and deletes none of them; from then on the database refuses new ones. The second
+  makes the same keys cover the rows stored before, and stops if a line is not 0.
+- **`transactions_open_over_a_minute`**: expect 0. Each migration waits 5 seconds for a lock and then gives
+  up with `canceling statement due to lock timeout`, having changed nothing. Run `migrate` again. Only the
+  first waits for an open transaction that reads or writes; the second waits only for a schema change or a
+  `VACUUM`, and reads and writes go on while it runs.
+- **The last table**: the keys that do not cover the rows stored before them. Empty before the first
+  migration, eight keys after it, and empty again after the second.
+
+**If `migrate` stops with `ValidateTenantKeys stopped and changed nothing`**, the message says how many rows
+are without their tenant in which table, for example `(invites: 1)`, and nothing about the rows themselves.
+None was changed or deleted, the ST-180 migration stays applied, and the API runs with or without this one,
+so `docker compose up -d` can go ahead. Then:
+
+1. Run the check above and keep its output: its second table lists each row's table, id, tenant id and time.
+   One device can be on two lines, `devices` and `devices without a technician of their tenant`.
+2. Ask before deleting anything. The rows belong to no tenant, or pair a device with another tenant's
+   technician, and which of the two it is decides what is right.
+3. When the first table is 0 on every line, run `migrate` again. It prints
+   `migrations: applied 1: 20261226052448_ValidateTenantKeys`, and the check's last table is empty.
 
 A changed `ADMIN_GOOGLE_CLIENT_ID` or `SCREENTRAIL_DOMAIN` needs `docker compose build proxy` and
 `docker compose up -d`.
