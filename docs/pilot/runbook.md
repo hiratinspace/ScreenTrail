@@ -127,8 +127,8 @@ were doing. Do not send screenshots of a customer's session.
 | "Capture service not running" | Sign out of Windows and in again. If it returns, send a support file |
 
 **What we can see:** your organisation's name, the technicians' names and email addresses, their PCs' names
-and when each last connected, your settings and who changed the connections, how many drafts were written
-and what they cost, and the names of customer companies you matched between ConnectWise and Hudu. For each
+and when each last connected, your settings and who changed the connections, how many drafts were written,
+from which PC and what they cost, and the names of customer companies you matched between ConnectWise and Hudu. For each
 publish, also who sent it, from which PC and when, the ticket's number, the note type, what was sent, the
 minutes and whether it landed. That record is kept for 400 days, and your owner sees it in the web admin
 under **Integrations**. When telemetry is on, also counts and times for each session. **What the backend does not keep:** your

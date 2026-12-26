@@ -13,10 +13,10 @@ public sealed record DeviceShare(Guid DeviceId, int ActiveDevices);
 /// is in flight, and is settled to what the draft cost, as the ledger's is; a device may start a draft
 /// while what it has claimed is under its share, the ledger's rule too.
 ///
-/// In memory, per API instance, and the day is UTC like the ledger's. A restart forgets each device's
-/// spending, but not the tenant's, which the ledger sums from rows: a crash loop gives one device a
-/// fresh share, never a fresh budget. Keeping the share across a restart needs the device on the ledger's
-/// row, a migration (DEC-23).
+/// Kept in memory, per API instance, and the day is UTC like the ledger's. The first time a device drafts
+/// in a day, what it has already spent that day is read from the ledger's rows (ST-189), so its share holds
+/// across a restart. A draft that was under way when the service stopped counts at its full estimate until
+/// the day ends, as it does for the tenant. Rows that name no device count for the tenant only.
 /// </summary>
 public sealed class DeviceDraftShares(TimeProvider time)
 {
@@ -34,19 +34,45 @@ public sealed class DeviceDraftShares(TimeProvider time)
     /// Claims <paramref name="estimate"/> for the device, or null when what it has claimed today already
     /// reaches <paramref name="share"/>. The claim is settled, or given back, through what is returned.
     /// </summary>
-    public Claim? TryClaim(Guid tenantId, Guid deviceId, decimal share, decimal estimate)
+    /// <param name="readSpent">
+    /// What the ledger says the device has spent since a moment. Asked once per device and day, before its
+    /// first claim. If it throws, nothing is claimed or remembered, and the next draft asks again.
+    /// </param>
+    public async Task<Claim?> TryClaimAsync(Guid tenantId, Guid deviceId, decimal share, decimal estimate, Func<DateTimeOffset, Task<decimal>> readSpent)
     {
-        lock (_lock)
+        ArgumentNullException.ThrowIfNull(readSpent);
+        var key = (tenantId, deviceId);
+        (DateOnly Day, decimal Spent)? read = null;
+        while (true)
         {
-            var day = Today();
-            var spent = _spent.GetValueOrDefault((tenantId, deviceId));
-            if (spent >= share)
+            DateOnly day;
+            lock (_lock)
             {
-                return null;
+                day = Today();
+                if (!_spent.TryGetValue(key, out var spent) && read is { } answer && answer.Day == day)
+                {
+                    // Of several first drafts at once, only the first to get here sets the figure. No draft
+                    // writes its row before it has claimed, so that figure holds none of theirs, and a
+                    // later one, which may, is not used: nothing is counted twice.
+                    spent = answer.Spent;
+                    _spent[key] = spent;
+                }
+
+                if (_spent.ContainsKey(key))
+                {
+                    if (spent >= share)
+                    {
+                        return null;
+                    }
+
+                    _spent[key] = spent + estimate;
+                    return new Claim(this, tenantId, deviceId, estimate, day);
+                }
             }
 
-            _spent[(tenantId, deviceId)] = spent + estimate;
-            return new Claim(this, tenantId, deviceId, estimate, day);
+            // Not under the lock: every other device's draft would wait for this one's query. A day that
+            // turns meanwhile makes the answer yesterday's, and it is asked again.
+            read = (day, await readSpent(new DateTimeOffset(day, TimeOnly.MinValue, TimeSpan.Zero)).ConfigureAwait(false));
         }
     }
 

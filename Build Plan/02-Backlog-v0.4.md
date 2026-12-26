@@ -2977,6 +2977,20 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** Nothing.
 - **Status:** Built (2026-12-25), draft pull request #504, not merged. No database migration.
 
+### **ST-189 · A PC's share of the drafting budget holds across a restart**
+- **Why:** One PC may spend at most its share of the company's daily drafting budget, and that share holds for the whole day.
+- **Acceptance criteria:**
+  - AC1 The cost row of a draft names the device that asked for it, from the moment the budget is claimed.
+  - AC2 The first time a device drafts in a UTC day, what it has already spent that day is read from the rows, so its share holds after a restart. It is read once per device and day, not for each draft.
+  - AC3 A row without a device counts for the company's budget and for no device's share.
+  - AC4 Drafts that arrive together, also as the first after a restart, count the rows once and stay within the share.
+  - AC5 If the rows cannot be read, nothing is claimed and the next draft reads them again.
+  - AC6 A draft that was under way when the service stopped counts at its full estimate until the day ends, for the device as for the company.
+  - AC7 The data-flow document and the pilot runbook say the row names the PC.
+- **Blocked By:** ST-180 (the column).
+- **Laptop:** Nothing.
+- **Status:** Built (2026-12-25), draft pull request #505, not merged. No database migration.
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)

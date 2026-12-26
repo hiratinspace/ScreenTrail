@@ -472,7 +472,7 @@ public sealed class SessionMetric
 /// <summary>
 /// What one drafting call cost (ST-063).
 ///
-/// A tenant, a session id, a provider name and a number. No prompt, no draft, no frame: INV-7 holds
+/// A tenant, a device, a session id, a provider name and a number. No prompt, no draft, no frame: INV-7 holds
 /// here as everywhere, and the daily cap is computed by summing this rather than by trusting a counter
 /// that a restart would reset.
 /// </summary>
@@ -490,7 +490,7 @@ public sealed class DraftCost
     [MaxLength(50)]
     public required string Provider { get; set; }
 
-    /// <summary>The device that asked for the draft (ST-180). Null on a row that does not name one.</summary>
+    /// <summary>The device that asked for the draft (ST-180, ST-189). Null on a row that does not name one.</summary>
     public Guid? DeviceId { get; set; }
 
     /// <summary>US dollars. Stored exact rather than as a float, because it is money.</summary>

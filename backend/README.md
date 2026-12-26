@@ -183,7 +183,7 @@ With one, a session gets exactly one model call, and:
 - **Only an outage falls over to a fallback.** A rejected payload is rejected twice, and a revoked key is
   not fixed by spending money somewhere else.
 - **Nothing is stored.** The bundle lives for one call; what is written is a `draft_costs` row holding a
-  tenant, a session id, a provider name and a number.
+  tenant, a device, a session id, a provider name and a number.
 
 `DraftValidator` refuses a draft before it is returned: an invented frame reference, a quotation nobody
 uttered, a credential written back out, or a note that reads as an instruction. That last one is the
