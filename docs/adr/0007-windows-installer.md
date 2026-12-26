@@ -186,8 +186,8 @@ install or upgrade; the service starts at the next sign-in, which is what the ti
     the store's key and the device's credentials first (Delete everything's order), so the delete has
     no more rights than the folder's owner. If that fails, the next rule applies.
   - **A technician who is not signed in** (an RMM uninstall at night): the system account never deletes
-    a folder in somebody else's profile. It removes **only the store's key, the device's refresh token
-    and its temporary file, and the pipe token**, one file at a time: the profile folder is opened
+    a folder in somebody else's profile. It removes **only the store's key, the device's refresh token,
+    its backup and its temporary file, and the pipe token**, one file at a time: the profile folder is opened
     without following a link, each folder below it and then each file is opened by name relative to the
     folder above with links refused, checked through its handle (not a link, the expected kind, the
     same volume, a file with one name) and deleted through that handle. **The encrypted store stays and

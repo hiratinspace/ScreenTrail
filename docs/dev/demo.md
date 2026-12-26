@@ -385,7 +385,9 @@ If this laptop was ever activated with an **invite code** (the wizard's Activate
 start sees that and does not hand it a one-hour development token: an activated device renews its own,
 which also means no hourly restart. If drafts then say the device is not enrolled or was revoked (for
 example because the database was made fresh), go back to the development token: run `stop.cmd`, delete
-the file `%LOCALAPPDATA%\ScreenTrail\device.cred`, and run `start.cmd`.
+the file `%LOCALAPPDATA%\ScreenTrail\device.cred`, and run `start.cmd`. (`device.cred.bak` beside it is
+the sign-in before that one. It is used only when `device.cred` is there and damaged, and the service
+removes it when `device.cred` is gone.)
 
 ## Where things are kept
 

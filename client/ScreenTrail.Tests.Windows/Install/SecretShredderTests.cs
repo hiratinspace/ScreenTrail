@@ -32,6 +32,7 @@ public sealed class SecretShredderTests : IDisposable
         Directory.CreateDirectory(DataFolder);
         File.WriteAllText(Path.Combine(DataFolder, "store.key"), "key");
         File.WriteAllText(Path.Combine(DataFolder, "device.cred"), "credential");
+        File.WriteAllText(Path.Combine(DataFolder, "device.cred.bak"), "the credential before it");
         File.WriteAllText(Path.Combine(DataFolder, "store.db"), "store");
 
         var results = SecretShredder.Shred(Profile);
@@ -40,12 +41,13 @@ public sealed class SecretShredderTests : IDisposable
         for (var i = 0; i < results.Count; i++)
         {
             var name = InstalledFootprint.Secrets[i];
-            var expected = name is "store.key" or "device.cred" ? SecretShredder.Outcome.Removed : SecretShredder.Outcome.Absent;
+            var expected = name is "store.key" or "device.cred" or "device.cred.bak" ? SecretShredder.Outcome.Removed : SecretShredder.Outcome.Absent;
             Assert.True(expected == results[i].Outcome, $"{name}: {results[i].Outcome} ({results[i].Reason})");
         }
 
         Assert.False(File.Exists(Path.Combine(DataFolder, "store.key")));
         Assert.False(File.Exists(Path.Combine(DataFolder, "device.cred")));
+        Assert.False(File.Exists(Path.Combine(DataFolder, "device.cred.bak")));
         Assert.True(File.Exists(Path.Combine(DataFolder, "store.db")));
     }
 

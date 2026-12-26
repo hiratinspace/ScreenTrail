@@ -138,11 +138,12 @@ public static class LocalDataEraser
     /// database used to be first, so a database held open by antivirus left a readable store and a key
     /// beside it, and the technician had been told it was gone.
     ///
-    /// <b>The device's refresh token is next</b> (DpapiDeviceCredentials), with the temporary file a save
-    /// writes before moving it into place. Without it the device can ask the backend for nothing, and
+    /// <b>The device's refresh token is next</b> (DeviceCredentialFile), with the one before it that a save
+    /// keeps as a backup and the temporary file a save writes before moving it into place. The main file
+    /// goes before the backup, which is never read without it. Without it the device can ask the backend for nothing, and
     /// the next start finds it not activated. It used to be left behind altogether.
     /// </summary>
-    private static readonly string[] SecretsFirst = ["store.key", "device.cred", "device.cred.tmp"];
+    private static readonly string[] SecretsFirst = ["store.key", "device.cred", "device.cred.bak", "device.cred.tmp"];
 
     /// <summary>
     /// The one thing kept: the downloaded speech models. Nothing about anybody is in them, and they are

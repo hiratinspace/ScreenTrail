@@ -61,13 +61,13 @@ public sealed class DataRemovalPlanTests
     public void TheFilesRemovedForAUserWhoIsNotSignedInAreTheErasersSecretsInItsOrder()
     {
         // Delete everything's own list (LocalDataEraser): the store's key first, because without it the
-        // store is unreadable, then the device's refresh token and the file a save writes before it, then
+        // store is unreadable, then the device's refresh token, its backup and the file a save writes, then
         // the pipe token. Read from the eraser's source so the two cannot drift apart.
         var eraser = File.ReadAllText(Repo("client", "ScreenTrail.Core", "Store", "RetentionJob.cs"));
 
-        Assert.Contains("SecretsFirst = [\"store.key\", \"device.cred\", \"device.cred.tmp\"]", eraser, StringComparison.Ordinal);
+        Assert.Contains("SecretsFirst = [\"store.key\", \"device.cred\", \"device.cred.bak\", \"device.cred.tmp\"]", eraser, StringComparison.Ordinal);
         Assert.Contains("[.. SecretsFirst, \"ipc.token\",", eraser, StringComparison.Ordinal);
-        Assert.Equal(["store.key", "device.cred", "device.cred.tmp", "ipc.token"], InstalledFootprint.Secrets);
+        Assert.Equal(["store.key", "device.cred", "device.cred.bak", "device.cred.tmp", "ipc.token"], InstalledFootprint.Secrets);
     }
 
     [Fact]
