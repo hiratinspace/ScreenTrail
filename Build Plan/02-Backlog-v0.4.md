@@ -3084,6 +3084,16 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
 - **Laptop:** AC12
 - **Status:** Built (2026-12-25), draft pull request #512, not merged. AC12 needs Windows.
 
+### **ST-196 · The web admin fits a phone whatever the company is called**
+- **Why:** The bar at the top did not wrap, so a long company name or address made every page wider than a phone's screen.
+- **Acceptance criteria:**
+  - AC1 At 390 pixels wide, with a long company name and address, no page is wider than the screen. The browser test checks the Policy page.
+  - AC2 The sections stay directly above the page, however short the page is.
+  - AC3 At 1280 pixels nothing changes.
+- **Blocked By:** Nothing.
+- **Laptop:** Nothing.
+- **Status:** Built (2026-12-25), merged (#513).
+
 ---
 
 ## Part C: Ordered plan (replaces the sprint plan, 2026-09-15)
