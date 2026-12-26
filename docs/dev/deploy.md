@@ -116,6 +116,7 @@ The operator's command line works through the same image:
 docker compose run --rm api --invite new:Acme:5 tech@acme.example   # prints the code once
 docker compose run --rm api --set-seats <tenant-id> 8               # prints the old number, the new one and the seats in use
 docker compose run --rm api --set-policy <tenant-id> retention=7
+docker compose run --rm api --set-policy <tenant-id> time-increment=6 time-minimum=12   # how time entries are rounded
 docker compose run --rm api --suspend-tenant <tenant-id> --confirm "<tenant name>"  # pauses it, deletes nothing
 docker compose run --rm api --resume-tenant <tenant-id>                              # ends the pause
 docker compose run --rm api --offboard-tenant <tenant-id>                          # shows what it holds, deletes nothing
@@ -145,7 +146,10 @@ sign-in after the pause ends. Both exit 0 when done or already so, 1 for an unkn
 `--set-policy` changes only the fields it names and keeps the rest of the tenant's latest policy; it
 prints each field it changed, before and after, and writes nothing when nothing differs. An unknown key or
 a malformed value is refused. Turning `locked` or `local-only` off where it is on also needs
-`--confirm-unlock`, because the tenant's devices then leave local-only within the hour.
+`--confirm-unlock`, because the tenant's devices then leave local-only within the hour. `time-increment`
+(1 to 60 minutes) is what a session's time is rounded up to a multiple of, and `time-minimum` (0 to 240) the
+shortest time entry; the shortest entry is a multiple of the increment, so changing one often means giving
+both. Without them a tenant's PCs use 15 and 15.
 
 ## 7. Updating
 

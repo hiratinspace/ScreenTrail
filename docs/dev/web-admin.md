@@ -85,8 +85,11 @@ Open `http://localhost:5173`, sign in with an address on the allowlist, name the
    the card**, so run a client and a backend from the same build (the demo laptop from `main`).
 2. On a Windows PC with the client, **Settings → This device**, enter the code. Within fifteen seconds
    (or on **Refresh**) the device appears under Technicians and devices, and the seat count goes up.
-3. **Policy**: change retention or lock local-only and **Save policy**. Devices pick it up within the
-   hour (ST-047's sync).
+3. **Policy**: change retention, lock local-only or choose how time entries are rounded, and **Save
+   policy**. Devices pick it up within the hour (ST-047's sync). **Time entries** (ST-187) takes the
+   step time is rounded up to (1 to 60 minutes) and the shortest entry (0 to 240, a multiple of the
+   step), 15 and 15 to begin with, and shows an example that follows the numbers. A page opened before a
+   setting was added is told to reload when it saves, and nothing is saved.
 
 The sign-in page asks the backend for a one-time nonce (`POST /v1/admin/session/nonce`) before it draws
 Google's button, so the backend must be up for the button to appear; without it the page says it could
@@ -197,8 +200,9 @@ browser".
 **What it covers:** the sign-in page with and without a client id, a refused address, first-run signup,
 the single-use token and the CSRF header, an invite (a validation error, the code shown once, copied to
 the clipboard and gone after Done and after a reload), a device activating with that code and connecting
-ConnectWise, revoke on the second click (Cancel revokes nothing), the policy editor (a validation error, a
-save, every-window capture only once confirmed, and the backend refusing it unconfirmed, INV-5),
+ConnectWise, revoke on the second click (Cancel revokes nothing), the policy editor (a validation error,
+how time entries are rounded, a save, every-window capture only once confirmed, and the backend refusing
+it unconfirmed, INV-5),
 Integrations showing no credential, the download link, and sign-out (the cookie gone, and a copy of it
 refused). On every page: the response headers (written out in the test as well as compared with
 `security-headers.ts`), zero CSP violations (a test proves the watch hears one), and axe-core with no

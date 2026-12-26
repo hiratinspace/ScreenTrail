@@ -565,7 +565,9 @@ the idle hooks, the accessibility suite at a scaled display, the stop times, ST-
   #278 the OCR copy is read at up to twice its size, within a pixel budget.
 - **Spec v0.4.1 to v0.4.3** (Q1 to Q6, the contrast adjustments, three S3 wording changes): accepted
   2026-09-15 (Part D, D-6).
-- **A draft reports unrounded active minutes**; the client applies the tenant's billing rounding.
+- **A draft reports unrounded active minutes**; the client applies the tenant's billing rounding, which the
+  policy carries (ST-187): time goes up to a multiple of 1 to 60 minutes, with a shortest entry, 15 and 15
+  unless the owner or `--set-policy` says otherwise.
 - **2026-09-15 sequencing** (Part D, D-1 to D-3).
 - **Model provider: Gemini Flash** (`gemini-3.6-flash`), the backend's default since 2026-09-19.
   **Claude** (`claude-opus-5-5`) was added on 2026-10-29 (#225), the demo's setup offers it first, and

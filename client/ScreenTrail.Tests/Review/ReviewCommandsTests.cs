@@ -2,11 +2,12 @@ using System.Security.Cryptography;
 using ScreenTrail.Core.Intel;
 using ScreenTrail.Core.Net;
 using ScreenTrail.Core.Privacy;
-using ScreenTrail.Core.Review.Publish;
 using ScreenTrail.Core.Review;
+using ScreenTrail.Core.Review.Publish;
 using ScreenTrail.Core.Store;
 using ScreenTrail.Shared.Ipc;
 using ScreenTrail.Shared.Schema;
+using ScreenTrail.Tests.Security;
 using ScreenTrail.Tests.Store;
 using static ScreenTrail.Tests.Review.ReviewFixture;
 
@@ -134,6 +135,17 @@ public sealed class ReviewCommandsTests : IAsyncDisposable
             (_, _) => Task.FromResult<IReadOnlyList<TicketMatch>>([]),
             (_, _) => Task.FromResult<IReadOnlyList<DestinationResult>>([]),
             rounding: PipePublisher.Rounding(loaded));
+    }
+
+    [Fact]
+    public void TheServiceAsksThePolicyAndTheWindowUsesTheAnswer()
+    {
+        // ST-187, INV-11. Neither end runs on this machine, and with either line gone every PC would
+        // quietly go on rounding to 15.
+        var host = File.ReadAllText(ClientSources.Of("ScreenTrail.Service").Single(f => Path.GetFileName(f) == "CaptureHost.cs"));
+        Assert.Contains("frameEdits, logger, () => PolicyApplication.TimeEntries(policySync.Current))", host, StringComparison.Ordinal);
+        var shell = File.ReadAllText(ClientSources.Of("ScreenTrail.UI").Single(f => Path.GetFileName(f) == "LiveShell.cs"));
+        Assert.Contains("rounding: PipePublisher.Rounding(loaded),", shell, StringComparison.Ordinal);
     }
 
     [Fact]
