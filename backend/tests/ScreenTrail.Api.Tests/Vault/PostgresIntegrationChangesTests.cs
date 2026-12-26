@@ -16,7 +16,7 @@ public sealed class PostgresIntegrationChangesTests(PostgresApiFixture api) : IC
     public async Task PruningByAgeKeepsTheLatestOnlyForMappedCompaniesOnPostgres()
     {
         api.RequirePostgres();
-        var tenantId = Guid.NewGuid();
+        var tenantId = await api.UseAsync(db => db.NewTenantAsync());
         var now = DateTimeOffset.UtcNow;
         IntegrationChange Old(string company, int daysAgo) =>
             new() { Id = Guid.NewGuid(), TenantId = tenantId, At = now.AddDays(-daysAgo), Provider = "hudu", Action = IntegrationChanges.Mapped, PsaCompany = company };
@@ -54,7 +54,7 @@ public sealed class PostgresIntegrationChangesTests(PostgresApiFixture api) : IC
     {
         // Twenty first prunes at once: one row (the unique index), and every count added to it.
         api.RequirePostgres();
-        var tenantId = Guid.NewGuid();
+        var tenantId = await api.UseAsync(db => db.NewTenantAsync());
         var now = DateTimeOffset.UtcNow;
         using var start = new ManualResetEventSlim();
         var prunes = Enumerable.Range(0, 20).Select(_ => Task.Run(async () =>
@@ -78,7 +78,7 @@ public sealed class PostgresIntegrationChangesTests(PostgresApiFixture api) : IC
     public async Task CurrentMappingsBesideWhoChoseThemOnPostgres()
     {
         api.RequirePostgres();
-        var tenantId = Guid.NewGuid();
+        var tenantId = await api.UseAsync(db => db.NewTenantAsync());
         var now = DateTimeOffset.UtcNow;
         var chosen = new IntegrationChange { Id = Guid.NewGuid(), TenantId = tenantId, At = now, Provider = "hudu", Action = IntegrationChanges.Mapped, PsaCompany = "Acme Dental", DocCompanyId = "7", DocCompanyName = "Acme Dental Group" };
         _ = await api.UseAsync(db =>

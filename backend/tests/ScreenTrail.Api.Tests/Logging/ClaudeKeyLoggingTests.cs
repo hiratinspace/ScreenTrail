@@ -78,7 +78,7 @@ public sealed class ClaudeKeyLoggingTests(ApiFixture api) : IClassFixture<ApiFix
             Transcript = [new BundleSegment("t1", 1_200, Speech)],
         };
 
-        var result = await service.DraftAsync(Guid.NewGuid(), bundle, TestContext.Current.CancellationToken);
+        var result = await service.DraftAsync(await api.UseAsync(db => db.NewTenantAsync()), bundle, TestContext.Current.CancellationToken);
         var log = Read(sink);
 
         // Not vacuous: the call was made with the key, and the client logged it.
