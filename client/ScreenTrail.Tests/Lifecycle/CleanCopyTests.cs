@@ -127,23 +127,29 @@ public sealed class CleanCopyTests
     [Fact]
     public void ARealCopyGetsTheArgumentsAndNoneOfTheSettings()
     {
-        // A shell in the service's place, so the arguments and the environment are read back from a real
-        // child. The Windows suite does the same with cmd.
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "The Windows suite has its own.");
+        // The system's own shell in the service's place, so the arguments and the environment are read back
+        // from a real child. cmd echoes the rest of its command line, quotes and all.
+        var windows = OperatingSystem.IsWindows();
+        string[] args = windows
+            ? ["/d", "/c", "set&echo", "arg=", "two words"]
+            : ["-c", "for a in \"$@\"; do echo \"arg=$a\"; done; env", "sh", "two words"];
+        var shell = windows ? Path.Combine(Environment.SystemDirectory, "cmd.exe") : "/bin/sh";
         var output = string.Empty;
 
-        Assert.True(CleanCopy.TryStart(installerBuild: true, ["-c", "for a in \"$@\"; do echo \"arg=$a\"; done; env", "sh", "two words"], "/bin/sh", start =>
+        Assert.True(CleanCopy.TryStart(installerBuild: true, args, shell, start =>
         {
             start.RedirectStandardOutput = true;
+            start.CreateNoWindow = true;
             using var child = Process.Start(start)!;
             output = child.StandardOutput.ReadToEnd();
             return child.WaitForExit(30_000);
         }));
 
-        var lines = output.Split('\n');
-        Assert.Equal(["arg=two words", "arg=" + CleanCopy.Flag], lines.Where(line => line.StartsWith("arg=", StringComparison.Ordinal)));
+        var lines = output.Split('\n').Select(line => line.Trim()).ToArray();
+        string[] arrived = windows ? [$"arg= \"two words\" {CleanCopy.Flag}"] : ["arg=two words", "arg=" + CleanCopy.Flag];
+        Assert.Equal(arrived, lines.Where(line => line.StartsWith("arg=", StringComparison.Ordinal)));
         Assert.Contains("DOTNET_EnableDiagnostics=0", lines);
-        Assert.Single(lines, line => line.StartsWith("DOTNET_", StringComparison.Ordinal) || line.StartsWith("CORECLR_", StringComparison.Ordinal) || line.StartsWith("COMPlus_", StringComparison.Ordinal));
+        Assert.Single(lines, line => line.StartsWith("DOTNET_", StringComparison.OrdinalIgnoreCase) || line.StartsWith("CORECLR_", StringComparison.OrdinalIgnoreCase) || line.StartsWith("COMPlus_", StringComparison.OrdinalIgnoreCase));
     }
 
     private static Func<ProcessStartInfo, bool> Starts(List<ProcessStartInfo> started) => start =>
