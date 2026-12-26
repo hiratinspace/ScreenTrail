@@ -2990,7 +2990,7 @@ The no-code review of the client and installer against a Linear, Raycast and 1Pa
   - AC8 The browser tests ask for reduced motion.
 - **Blocked By:** Nothing.
 - **Laptop:** The Windows pipe tests use the changed step helper; the hosted Windows run covers them.
-- **Status:** Building.
+- **Status:** Built (2026-12-26), draft pull request #518, not merged. 
 
 ### **ST-189 · A PC's share of the drafting budget holds across a restart**
 - **Why:** One PC may spend at most its share of the company's daily drafting budget, and that share holds for the whole day.
