@@ -15,6 +15,9 @@ namespace ScreenTrail.Api.Data;
 /// it explicitly rather than relying on a global filter, because a global query filter is silent when
 /// somebody writes a raw SQL query around it, and returning another MSP's data is the worst thing this
 /// service could do.
+///
+/// The database holds the same line (ST-180): every such row's <c>TenantId</c> is a key to its tenant, and
+/// a row that names a device or a technician through one of the composite keys names one of the same tenant.
 /// </summary>
 public sealed class ScreenTrailContext(DbContextOptions<ScreenTrailContext> options) : DbContext(options)
 {
@@ -25,6 +28,8 @@ public sealed class ScreenTrailContext(DbContextOptions<ScreenTrailContext> opti
     public DbSet<Owner> Owners => Set<Owner>();
 
     public DbSet<Device> Devices => Set<Device>();
+
+    public DbSet<DeviceToken> DeviceTokens => Set<DeviceToken>();
 
     public DbSet<Integration> Integrations => Set<Integration>();
 
@@ -41,6 +46,8 @@ public sealed class ScreenTrailContext(DbContextOptions<ScreenTrailContext> opti
     public DbSet<SessionMetric> SessionMetrics => Set<SessionMetric>();
 
     public DbSet<DraftCost> DraftCosts => Set<DraftCost>();
+
+    public DbSet<PublishEvent> PublishEvents => Set<PublishEvent>();
 
     public DbSet<AdminSignInNonce> AdminSignInNonces => Set<AdminSignInNonce>();
 
@@ -107,6 +114,9 @@ public sealed class ScreenTrailContext(DbContextOptions<ScreenTrailContext> opti
             user.ToTable("users");
             user.HasKey(u => u.Id);
 
+            // What a device's key names, so that its technician is one of its own tenant.
+            user.HasAlternateKey(u => new { u.TenantId, u.Id });
+
             // One address per tenant, not per system: the same person may work for two MSPs.
             user.HasIndex(u => new { u.TenantId, u.Email }).IsUnique();
             user.HasOne(u => u.Tenant).WithMany(t => t.Users).HasForeignKey(u => u.TenantId).OnDelete(DeleteBehavior.Cascade);
@@ -137,12 +147,36 @@ public sealed class ScreenTrailContext(DbContextOptions<ScreenTrailContext> opti
         {
             device.ToTable("devices");
             device.HasKey(d => d.Id);
+
+            // What every row about a device names, so that the device is one of the row's own tenant.
+            device.HasAlternateKey(d => new { d.TenantId, d.Id });
             device.HasIndex(d => d.TenantId);
 
             // The lookup every authenticated request makes. Unique because two devices sharing a token
             // hash would mean a collision or a copied token, and both should fail loudly.
             device.HasIndex(d => d.TokenHash).IsUnique();
-            device.HasOne(d => d.User).WithMany(u => u.Devices).HasForeignKey(d => d.UserId).OnDelete(DeleteBehavior.Cascade);
+            device.HasOne<Tenant>().WithMany().HasForeignKey(d => d.TenantId).OnDelete(DeleteBehavior.Cascade);
+            device.HasOne(d => d.User).WithMany(u => u.Devices)
+                .HasForeignKey(d => new { d.TenantId, d.UserId }).HasPrincipalKey(u => new { u.TenantId, u.Id })
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<DeviceToken>(token =>
+        {
+            token.ToTable("device_tokens");
+            token.HasKey(t => t.Id);
+            token.HasIndex(t => t.TokenHash).IsUnique();
+            token.HasIndex(t => new { t.DeviceId, t.RetiredAt });
+
+            // One current token per device: presented at least once and not replaced.
+            token.HasIndex(t => t.DeviceId)
+                .IsUnique()
+                .HasFilter("\"RetiredAt\" IS NULL AND \"FirstUsedAt\" IS NOT NULL")
+                .HasDatabaseName("IX_device_tokens_one_current");
+            token.HasOne<Tenant>().WithMany().HasForeignKey(t => t.TenantId).OnDelete(DeleteBehavior.Cascade);
+            token.HasOne<Device>().WithMany()
+                .HasForeignKey(t => new { t.TenantId, t.DeviceId }).HasPrincipalKey(d => new { d.TenantId, d.Id })
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<Integration>(integration =>
@@ -150,6 +184,7 @@ public sealed class ScreenTrailContext(DbContextOptions<ScreenTrailContext> opti
             integration.ToTable("integrations");
             integration.HasKey(i => i.Id);
             integration.HasIndex(i => new { i.TenantId, i.Provider }).IsUnique();
+            integration.HasOne<Tenant>().WithMany().HasForeignKey(i => i.TenantId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<IntegrationChange>(change =>
@@ -165,6 +200,7 @@ public sealed class ScreenTrailContext(DbContextOptions<ScreenTrailContext> opti
                 .IsUnique()
                 .HasFilter("\"Action\" = 'mappings_pruned'")
                 .HasDatabaseName("IX_integration_changes_one_pruned_row");
+            change.HasOne<Tenant>().WithMany().HasForeignKey(c => c.TenantId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<VaultState>(state =>
@@ -182,6 +218,7 @@ public sealed class ScreenTrailContext(DbContextOptions<ScreenTrailContext> opti
 
             // The lookup activation makes. Unique for the same reason a device token's hash is.
             invite.HasIndex(i => i.CodeHash).IsUnique();
+            invite.HasOne<Tenant>().WithMany().HasForeignKey(i => i.TenantId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<CompanyMapping>(mapping =>
@@ -192,6 +229,7 @@ public sealed class ScreenTrailContext(DbContextOptions<ScreenTrailContext> opti
             // One answer per PSA name per tenant: the lookup before every article, and the row a person
             // edits in Settings.
             mapping.HasIndex(m => new { m.TenantId, m.PsaCompany }).IsUnique();
+            mapping.HasOne<Tenant>().WithMany().HasForeignKey(m => m.TenantId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<Policy>(policy =>
@@ -210,6 +248,27 @@ public sealed class ScreenTrailContext(DbContextOptions<ScreenTrailContext> opti
             // The daily cap's query: everything one tenant spent since midnight.
             cost.HasIndex(c => new { c.TenantId, c.At });
             cost.Property(c => c.CostUsd).HasPrecision(12, 6);
+            cost.HasOne<Tenant>().WithMany().HasForeignKey(c => c.TenantId).OnDelete(DeleteBehavior.Cascade);
+            cost.HasOne<Device>().WithMany()
+                .HasForeignKey(c => new { c.TenantId, c.DeviceId }).HasPrincipalKey(d => new { d.TenantId, d.Id })
+                .IsRequired(false)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<PublishEvent>(publish =>
+        {
+            publish.ToTable("publish_events");
+            publish.HasKey(p => p.Id);
+
+            // One tenant's publishes, newest first.
+            publish.HasIndex(p => new { p.TenantId, p.At });
+            publish.HasOne<Tenant>().WithMany().HasForeignKey(p => p.TenantId).OnDelete(DeleteBehavior.Cascade);
+            publish.HasOne<Device>().WithMany()
+                .HasForeignKey(p => new { p.TenantId, p.DeviceId }).HasPrincipalKey(d => new { d.TenantId, d.Id })
+                .OnDelete(DeleteBehavior.Cascade);
+            publish.HasOne<User>().WithMany()
+                .HasForeignKey(p => new { p.TenantId, p.UserId }).HasPrincipalKey(u => new { u.TenantId, u.Id })
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<SessionMetric>(metric =>
@@ -221,6 +280,7 @@ public sealed class ScreenTrailContext(DbContextOptions<ScreenTrailContext> opti
             // the pilot's headline number.
             metric.HasIndex(m => new { m.TenantId, m.SessionId }).IsUnique();
             metric.HasIndex(m => new { m.TenantId, m.StartedAt });
+            metric.HasOne<Tenant>().WithMany().HasForeignKey(m => m.TenantId).OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

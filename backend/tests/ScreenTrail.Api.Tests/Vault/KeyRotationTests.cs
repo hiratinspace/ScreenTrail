@@ -23,6 +23,7 @@ public sealed class KeyRotationTests : IAsyncDisposable
         var tenant = Guid.NewGuid();
         await using (var db = await OpenAsync())
         {
+            await db.AddTenantsAsync(tenant);
             var before = new IntegrationVault(db, Options(current: _old), TimeProvider.System);
             await before.StoreAsync(tenant, "connectwise", "https://na", "cw-secret-0001", TestContext.Current.CancellationToken);
             await before.StoreAsync(tenant, "hudu", "https://h", "hudu-key-0002", TestContext.Current.CancellationToken);
@@ -57,6 +58,7 @@ public sealed class KeyRotationTests : IAsyncDisposable
         var tenant = Guid.NewGuid();
         await using (var db = await OpenAsync())
         {
+            await db.AddTenantsAsync(tenant);
             var before = new IntegrationVault(db, Options(current: _old), TimeProvider.System);
             await before.StoreAsync(tenant, "connectwise", "https://na", "cw-secret-0001", TestContext.Current.CancellationToken);
         }
@@ -82,6 +84,7 @@ public sealed class KeyRotationTests : IAsyncDisposable
         var tenant = Guid.NewGuid();
         await using (var db = await OpenAsync())
         {
+            await db.AddTenantsAsync(tenant);
             await new IntegrationVault(db, Options(current: _old), TimeProvider.System).StoreAsync(tenant, "connectwise", "https://na", "cw-secret-0001", TestContext.Current.CancellationToken);
         }
 
@@ -98,6 +101,7 @@ public sealed class KeyRotationTests : IAsyncDisposable
     {
         var tenant = Guid.NewGuid();
         await using var db = await OpenAsync();
+        await db.AddTenantsAsync(tenant);
         var vault = new IntegrationVault(db, Options(current: _new), TimeProvider.System);
         await vault.StoreAsync(tenant, "hudu", "https://h", "hudu-key-0002", TestContext.Current.CancellationToken);
         var wrappedBefore = (await db.Integrations.SingleAsync(cancellationToken: TestContext.Current.CancellationToken)).DataKeyWrapped;
@@ -117,6 +121,7 @@ public sealed class KeyRotationTests : IAsyncDisposable
         var tenant = Guid.NewGuid();
         await using (var db = await OpenAsync())
         {
+            await db.AddTenantsAsync(tenant);
             await VaultBindingTests.SeedLegacyAsync(db, tenant, "connectwise", "https://na.myconnectwise.net", "cw-secret-0001", _old);
             await VaultBindingTests.SeedLegacyAsync(db, tenant, "hudu", "https://acme.huducloud.com", "hudu-key-0002", _new);
         }
@@ -150,6 +155,7 @@ public sealed class KeyRotationTests : IAsyncDisposable
         byte[]? before;
         await using (var db = await OpenAsync())
         {
+            await db.AddTenantsAsync(tenant);
             await VaultBindingTests.SeedLegacyAsync(db, tenant, "connectwise", "https://na.myconnectwise.net", "cw-secret-0001", _old);
             await new IntegrationVault(db, Options(current: _old), TimeProvider.System).StoreAsync(tenant, "hudu", "https://acme.huducloud.com", "hudu-key-0002", TestContext.Current.CancellationToken);
             var legacy = await db.Integrations.AsNoTracking().SingleAsync(i => i.Provider == "connectwise", TestContext.Current.CancellationToken);
@@ -185,6 +191,7 @@ public sealed class KeyRotationTests : IAsyncDisposable
         byte[]? damagedWrapped;
         await using (var db = await OpenAsync())
         {
+            await db.AddTenantsAsync(tenant);
             var before = new IntegrationVault(db, Options(current: _old), TimeProvider.System);
             await before.StoreAsync(tenant, "connectwise", "https://na", "cw-secret-0001", TestContext.Current.CancellationToken);
             await before.StoreAsync(tenant, "hudu", "https://h", "hudu-key-0002", TestContext.Current.CancellationToken);
@@ -225,6 +232,7 @@ public sealed class KeyRotationTests : IAsyncDisposable
         var third = RandomNumberGenerator.GetBytes(32);
         await using (var db = await OpenAsync())
         {
+            await db.AddTenantsAsync(tenant);
             await new IntegrationVault(db, Options(current: _old), TimeProvider.System).StoreAsync(tenant, "connectwise", "https://na", "cw-secret-0001", TestContext.Current.CancellationToken);
             await new IntegrationVault(db, Options(current: third), TimeProvider.System).StoreAsync(tenant, "hudu", "https://h", "hudu-key-0002", TestContext.Current.CancellationToken);
         }

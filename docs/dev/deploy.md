@@ -157,6 +157,30 @@ docker compose run --rm migrate
 docker compose up -d
 ```
 
+`migrate` prints the migrations it applied. Each one is a transaction of its own: if one fails, nothing of
+it is left, the ones before it stay applied, and running `migrate` again goes on from there. The API that is
+still running goes on working either way, so nothing has to be undone first.
+
+### Look at the database before a migration
+
+`deploy/checks/pre-migration.sql` says what a database holds before `migrate` changes it. It only reads
+(its transaction is `READ ONLY`), and prints counts, ids and times, never an address, a company's name or a
+credential. Run it from `deploy/` after the backup and before `migrate`:
+
+```bash
+docker compose exec -T postgres psql -U screentail -d screentail -v ON_ERROR_STOP=1 < checks/pre-migration.sql
+```
+
+What to look for before the ST-180 migration (`TenantKeysAndSettings`):
+
+- **The first table**: rows whose tenant is not in the database. Expect 0 on every line. The migration
+  applies whatever it says and deletes none of them; from then on the database refuses new ones. If a line
+  is not 0, keep the output (the second table lists the rows) and ask before deleting anything.
+- **`transactions_open_over_a_minute`**: expect 0. The migration waits 5 seconds for a lock and then gives
+  up with `canceling statement due to lock timeout`, having changed nothing. Run `migrate` again.
+- **The last table**: empty before that migration. After it, the eight keys that cover the rows written
+  since, and not the ones stored before.
+
 A changed `ADMIN_GOOGLE_CLIENT_ID` or `SCREENTRAIL_DOMAIN` needs `docker compose build proxy` and
 `docker compose up -d`.
 

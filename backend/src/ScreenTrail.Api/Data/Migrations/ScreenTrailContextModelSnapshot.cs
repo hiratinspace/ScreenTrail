@@ -17,7 +17,7 @@ namespace ScreenTrail.Api.Data.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.12")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -90,6 +90,10 @@ namespace ScreenTrail.Api.Data.Migrations
                     b.Property<DateTimeOffset>("ActivatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("ClientVersion")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<DateTimeOffset?>("LastSeenAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -101,6 +105,10 @@ namespace ScreenTrail.Api.Data.Migrations
                     b.Property<DateTimeOffset?>("RevokedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("RevokedReason")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
 
@@ -108,6 +116,9 @@ namespace ScreenTrail.Api.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset?>("TokenReuseSeenAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid");
@@ -119,9 +130,52 @@ namespace ScreenTrail.Api.Data.Migrations
                     b.HasIndex("TokenHash")
                         .IsUnique();
 
-                    b.HasIndex("UserId");
+                    b.HasIndex("TenantId", "UserId");
 
                     b.ToTable("devices", (string)null);
+                });
+
+            modelBuilder.Entity("ScreenTrail.Api.Data.DeviceToken", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("FirstUsedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("IssuedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("RetiredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DeviceId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_device_tokens_one_current")
+                        .HasFilter("\"RetiredAt\" IS NULL AND \"FirstUsedAt\" IS NOT NULL");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.HasIndex("DeviceId", "RetiredAt");
+
+                    b.HasIndex("TenantId", "DeviceId");
+
+                    b.ToTable("device_tokens", (string)null);
                 });
 
             modelBuilder.Entity("ScreenTrail.Api.Data.DraftCost", b =>
@@ -136,6 +190,9 @@ namespace ScreenTrail.Api.Data.Migrations
                     b.Property<decimal>("CostUsd")
                         .HasPrecision(12, 6)
                         .HasColumnType("numeric(12,6)");
+
+                    b.Property<Guid?>("DeviceId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("Provider")
                         .IsRequired()
@@ -153,6 +210,8 @@ namespace ScreenTrail.Api.Data.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("TenantId", "At");
+
+                    b.HasIndex("TenantId", "DeviceId");
 
                     b.ToTable("draft_costs", (string)null);
                 });
@@ -388,11 +447,38 @@ namespace ScreenTrail.Api.Data.Migrations
                     b.Property<bool>("LocalOnlyLocked")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("RedactApiKeysRequired")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("RedactCardsRequired")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("RedactEmailsRequired")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("RedactPasswordsRequired")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("RedactSsnRequired")
+                        .HasColumnType("boolean");
+
                     b.Property<int>("RetentionDays")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("ReviewBeforeDrafting")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("SendHoldSeconds")
                         .HasColumnType("integer");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
+
+                    b.Property<int>("TimeIncrementMinutes")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("TimeMinimumMinutes")
+                        .HasColumnType("integer");
 
                     b.Property<string>("UpdateChannel")
                         .IsRequired()
@@ -419,6 +505,64 @@ namespace ScreenTrail.Api.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("policies", (string)null);
+                });
+
+            modelBuilder.Entity("ScreenTrail.Api.Data.PublishEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Destinations")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Failed")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Landed")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Minutes")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("NoteType")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("SessionId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("TicketId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "At");
+
+                    b.HasIndex("TenantId", "DeviceId");
+
+                    b.HasIndex("TenantId", "UserId");
+
+                    b.ToTable("publish_events", (string)null);
                 });
 
             modelBuilder.Entity("ScreenTrail.Api.Data.SessionMetric", b =>
@@ -542,15 +686,89 @@ namespace ScreenTrail.Api.Data.Migrations
                     b.ToTable("vault_state", (string)null);
                 });
 
+            modelBuilder.Entity("ScreenTrail.Api.Data.CompanyMapping", b =>
+                {
+                    b.HasOne("ScreenTrail.Api.Data.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("ScreenTrail.Api.Data.Device", b =>
                 {
+                    b.HasOne("ScreenTrail.Api.Data.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
                     b.HasOne("ScreenTrail.Api.Data.User", "User")
                         .WithMany("Devices")
-                        .HasForeignKey("UserId")
+                        .HasForeignKey("TenantId", "UserId")
+                        .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("ScreenTrail.Api.Data.DeviceToken", b =>
+                {
+                    b.HasOne("ScreenTrail.Api.Data.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ScreenTrail.Api.Data.Device", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "DeviceId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ScreenTrail.Api.Data.DraftCost", b =>
+                {
+                    b.HasOne("ScreenTrail.Api.Data.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ScreenTrail.Api.Data.Device", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "DeviceId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade);
+                });
+
+            modelBuilder.Entity("ScreenTrail.Api.Data.Integration", b =>
+                {
+                    b.HasOne("ScreenTrail.Api.Data.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ScreenTrail.Api.Data.IntegrationChange", b =>
+                {
+                    b.HasOne("ScreenTrail.Api.Data.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ScreenTrail.Api.Data.Invite", b =>
+                {
+                    b.HasOne("ScreenTrail.Api.Data.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("ScreenTrail.Api.Data.Owner", b =>
@@ -573,6 +791,38 @@ namespace ScreenTrail.Api.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Tenant");
+                });
+
+            modelBuilder.Entity("ScreenTrail.Api.Data.PublishEvent", b =>
+                {
+                    b.HasOne("ScreenTrail.Api.Data.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ScreenTrail.Api.Data.Device", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "DeviceId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ScreenTrail.Api.Data.User", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "UserId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ScreenTrail.Api.Data.SessionMetric", b =>
+                {
+                    b.HasOne("ScreenTrail.Api.Data.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("ScreenTrail.Api.Data.User", b =>
